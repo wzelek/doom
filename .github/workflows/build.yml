@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Install dependencies
         run: |
@@ -25,7 +25,7 @@ jobs:
         run: cmake --build ${{ github.workspace }}/build --parallel
 
       - name: Upload Linux binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: doom-linux
           path: ${{ github.workspace }}/build/doom
@@ -35,10 +35,10 @@ jobs:
     runs-on: windows-2025
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup vcpkg
-        uses: lukka/run-vcpkg@v11
+        uses: lukka/run-vcpkg@v12
         with:
           vcpkgGitUrl: https://github.com/microsoft/vcpkg
           vcpkgGitCommitId: d07e37a8b507a250a09696253b41e1a82df0240e
@@ -92,7 +92,7 @@ jobs:
           Compress-Archive -Path "$dist\*" -DestinationPath "${{ github.workspace }}/doom-windows.zip" -Force
 
       - name: Upload Windows binary
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: doom-windows
           path: ${{ github.workspace }}/doom-windows.zip
