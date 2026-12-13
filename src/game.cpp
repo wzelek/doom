@@ -30,8 +30,7 @@ bool Game::init() {
         renderer_.loadTextureFromFile("", i);
     }
 
-    // Sound
-    soundManager_.init(22050);
+    // (no audio - SDL_mixer build issues)
 
     // Spawn enemies
     for (int i = 0; i < NUM_ENEMY_SPAWNS && i < MAX_ENEMIES; i++) {
@@ -55,7 +54,6 @@ bool Game::init() {
 }
 
 void Game::shutdown() {
-    soundManager_.shutdown();
     renderer_.destroy();
 }
 
@@ -145,11 +143,10 @@ void Game::handleInput() {
                                 while (angleDiff < -180) angleDiff += 360;
                                 if (fabsf(angleDiff) < 3.0f) {
                                     e.takeDamage(25);
-                                    soundManager_.playHit();
                                 }
                             }
                         }
-                        soundManager_.playShoot(WEAPON_PISTOL);
+                        
                     }
                     break;
                 case WEAPON_SHOTGUN:
@@ -170,7 +167,7 @@ void Game::handleInput() {
                                 }
                             }
                         }
-                        soundManager_.playShoot(WEAPON_SHOTGUN);
+
                     }
                     break;
                 case WEAPON_ROCKET_LAUNCHER:
@@ -184,7 +181,7 @@ void Game::handleInput() {
                         p.speed = 6; p.damage = 50; p.lifetime = 5;
                         p.active = true; p.owner = 1; p.type = 0;
                         projectiles_.push_back(p);
-                        soundManager_.playShoot(WEAPON_ROCKET_LAUNCHER);
+
                     }
                     break;
                 case WEAPON_PLASMA:
@@ -198,11 +195,10 @@ void Game::handleInput() {
                         p.speed = 10; p.damage = 15; p.lifetime = 3;
                         p.active = true; p.owner = 1; p.type = 1;
                         projectiles_.push_back(p);
-                        soundManager_.playShoot(WEAPON_PLASMA);
+
                     }
                     break;
                 default:
-                    soundManager_.playShoot(wp);
                     break;
             }
 
@@ -251,7 +247,6 @@ void Game::updateProjectiles(float dt) {
             if (dx*dx + dy*dy < 1.0f) {
                 e.takeDamage(p.damage);
                 p.active = false;
-                soundManager_.playHit();
             }
         }
     }
@@ -265,7 +260,6 @@ void Game::updatePickups(float dt) {
         float dx = p.x - player_.x, dy = p.y - player_.y;
         if (dx*dx + dy*dy < 1.0f) {
             p.active = false;
-            soundManager_.playPickup();
             switch (p.type) {
                 case 1: player_.health = std::min(100.0f, player_.health + 25); break;
                 case 2: player_.armor = std::min(100.0f, player_.armor + 50); break;

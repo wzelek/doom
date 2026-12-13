@@ -16,7 +16,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libsdl2-dev libsdl2-mixer-dev libsdl2-ttf-dev cmake g++
+          sudo apt-get install -y libsdl2-dev libsdl2-ttf-dev cmake g++
 
       - name: Configure
         run: cmake -B ${{ github.workspace }}/build
@@ -44,7 +44,7 @@ jobs:
           vcpkgGitCommitId: d07e37a8b507a250a09696253b41e1a82df0240e
 
       - name: Install dependencies via vcpkg
-        run: vcpkg install sdl2 sdl2-mixer sdl2-ttf --triplet x64-windows
+        run: vcpkg install sdl2 sdl2-ttf --triplet x64-windows
 
       - name: Configure
         run: >
@@ -60,15 +60,9 @@ jobs:
         run: |
           $dist = "${{ github.workspace }}/dist"
           New-Item -ItemType Directory -Path $dist -Force
-
-          # Copy executable
           Copy-Item "${{ github.workspace }}/build/Release/doom.exe" "$dist/"
-
-          # Copy ALL DLLs from vcpkg bin directory
           $bins = "${{ github.workspace }}/vcpkg/installed/x64-windows/bin"
           Copy-Item "$bins/*.dll" $dist -ErrorAction SilentlyContinue
-
-          # Create readme
           @"
           DOOM - Raycasting Engine
 
@@ -82,7 +76,6 @@ jobs:
           P: Pause
           ESC: Quit
           "@ | Out-File -FilePath "$dist/README.txt" -Encoding ascii
-
           Compress-Archive -Path "$dist\\*" -DestinationPath "${{ github.workspace }}/doom-windows.zip" -Force
 
       - name: Upload Windows binary
