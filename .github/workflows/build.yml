@@ -53,8 +53,27 @@ jobs:
           -DCMAKE_BUILD_TYPE=Release
           -DVCPKG_TARGET_TRIPLET=x64-windows
 
+      - name: List installed packages (debug)
+        shell: pwsh
+        run: |
+          Write-Host "=== vcpkg installed/x64-windows/lib ==="
+          Get-ChildItem "${{ github.workspace }}/vcpkg/installed/x64-windows/lib" -Filter "*.lib" | Select-Object -ExpandProperty Name
+          Write-Host "=== vcpkg installed/x64-windows/bin ==="
+          Get-ChildItem "${{ github.workspace }}/vcpkg/installed/x64-windows/bin" -Filter "SDL*.dll" | Select-Object -ExpandProperty Name
+
       - name: Build
-        run: cmake --build ${{ github.workspace }}/build --config Release --parallel
+        shell: pwsh
+        run: |
+          cmake --build ${{ github.workspace }}/build --config Release --parallel --verbose | Tee-Object -FilePath ${{ github.workspace }}/build/build.log
+          if (-not $?) { exit 1 }
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: windows-build-log
+          path: ${{ github.workspace }}/build/build.log
+          retention-days: 7
 
       - name: Package
         run: |

@@ -19,4 +19,4 @@ add_executable(doom
 )
 
 target_include_directories(doom PRIVATE include)
-target_link_libraries(doom PRIVATE SDL2::SDL2 SDL2_ttf)
+target_link_libraries(doom PRIVATE SDL2::SDL2 SDL2_ttf::SDL2_ttf)
