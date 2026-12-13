@@ -7,6 +7,7 @@
 #include "map.h"
 #include "renderer.h"
 #include "raycaster.h"
+#include "sound.h"
 
 class Game {
 public:
@@ -51,6 +52,7 @@ private:
 
     Renderer renderer_;
     Raycaster raycaster_;
+    SoundManager soundManager_;
 
     float frameTime_ = 0.0f;
     int frameCount_ = 0;

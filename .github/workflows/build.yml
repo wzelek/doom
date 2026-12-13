@@ -24,7 +24,7 @@ jobs:
       - name: Install dependencies via vcpkg
         run: |
           cd ${{ github.workspace }}/vcpkg
-          .\vcpkg.exe install sdl2 sdl2-ttf --triplet x64-windows
+          .\vcpkg.exe install sdl2 sdl2-ttf sdl2-mixer --triplet x64-windows
 
       - name: Configure
         run: >
@@ -81,3 +81,28 @@ jobs:
           name: doom-windows
           path: "${{ github.workspace }}/doom-windows.zip"
           retention-days: 14
+
+      - name: Create Release
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "DOOM v${{ github.run_number }}"
+          tag_name: "v${{ github.run_number }}"
+          files: "${{ github.workspace }}/doom-windows.zip"
+          body: |
+            ## DOOM - Raycasting Engine
+            
+            Windows build #${{ github.run_number }}
+            
+            **Changelog:**
+            ${{ github.event.head_commit.message }}
+            
+            **Controls:**
+            - WASD / Arrows: Move
+            - Mouse: Look
+            - Space / LMB: Shoot
+            - 1-7: Weapons
+            - P: Pause
+            - ESC: Quit
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

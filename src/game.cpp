@@ -30,7 +30,7 @@ bool Game::init() {
         renderer_.loadTextureFromFile("", i);
     }
 
-    // (no audio - SDL_mixer build issues)
+    soundManager_.init(22050);
 
     // Spawn enemies
     for (int i = 0; i < NUM_ENEMY_SPAWNS && i < MAX_ENEMIES; i++) {
@@ -54,6 +54,7 @@ bool Game::init() {
 }
 
 void Game::shutdown() {
+    soundManager_.shutdown();
     renderer_.destroy();
 }
 
@@ -143,6 +144,7 @@ void Game::handleInput() {
                                 while (angleDiff < -180) angleDiff += 360;
                                 if (fabsf(angleDiff) < 3.0f) {
                                     e.takeDamage(25);
+                                    soundManager_.playShoot(WEAPON_PISTOL);
                                 }
                             }
                         }
