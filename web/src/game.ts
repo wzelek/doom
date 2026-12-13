@@ -30,6 +30,7 @@ export class Game {
   public deathScreen = false;
   public started = false;
   private mouseRotAccum = 0;
+  private _loopRunning = false;
 
   onMouseMove(dx: number) {
     this.mouseRotAccum += dx * 0.2; // Mouse sensitivity
@@ -293,7 +294,7 @@ export class Game {
     this.renderer.clear();
 
     // Render raycasted world
-    this.raycaster.render(this.renderer as any, this.player, this.map,
+    this.raycaster.render(this.renderer.ctx, this.player, this.map,
                           this.enemies, this.projectiles);
 
     // Minimap
@@ -352,7 +353,11 @@ export class Game {
     }
   }
 
-  run() {
+  startGameLoop() {
+    // Public method to start the game loop (for Puppeteer/testing)
+    if (this._loopRunning) return;
+    this._loopRunning = true;
+    this.started = true;
     let lastTime = performance.now();
     const loop = (now: number) => {
       if (!this.started) { requestAnimationFrame(loop); return; }

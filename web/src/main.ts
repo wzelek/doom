@@ -1,7 +1,7 @@
 import { SCREEN_W, SCREEN_H } from './types.js';
 import { Game, keys } from './game.js';
 
-const canvas = document.getElementById('game') as HTMLCanvasElement;
+const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 canvas.width = SCREEN_W;
 canvas.height = SCREEN_H;
 
@@ -12,11 +12,14 @@ keys.init();
 export const game = new Game();
 game.init(canvas);
 
+// Expose on window for Puppeteer / external access
+(window as any).game = game;
+
 overlay.addEventListener('click', () => {
   overlay.style.display = 'none';
   canvas.requestPointerLock();
   game.setRunning(true);
-  game.run();
+  game.startGameLoop();
 });
 
 // Mouse look
@@ -34,9 +37,10 @@ document.addEventListener('mousedown', (e) => {
 });
 
 // Click to restart pointer lock
-canvas.addEventListener('click', () => {
-  if (game.started && document.pointerLockElement !== canvas) {
-    canvas.requestPointerLock();
+const gameCanvas = document.getElementById('game-canvas') as HTMLCanvasElement;
+gameCanvas.addEventListener('click', () => {
+  if (game.started && document.pointerLockElement !== gameCanvas) {
+    gameCanvas.requestPointerLock();
   }
 });
 

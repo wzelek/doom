@@ -15,10 +15,6 @@
       overflow: hidden;
       font-family: monospace;
     }
-    canvas {
-      image-rendering: pixelated;
-      image-rendering: crisp-edges;
-    }
     #overlay {
       position: absolute;
       top: 0; left: 0; right: 0; bottom: 0;
@@ -31,6 +27,10 @@
       cursor: pointer;
       z-index: 10;
     }
+    #game-canvas {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
     #overlay h1 { font-size: 72px; color: #c00; text-shadow: 0 0 30px #f00; margin-bottom: 20px; }
     #overlay p { font-size: 18px; color: #aaa; margin: 4px 0; }
     #overlay .start { font-size: 28px; color: #ff0; margin-top: 30px; animation: blink 1s infinite; }
@@ -38,7 +38,7 @@
   </style>
 </head>
 <body>
-  <canvas id="game"></canvas>
+  <canvas id="game-canvas"></canvas>
   <div id="overlay">
     <h1>DOOM</h1>
     <p>WASD / Arrows: Move</p>

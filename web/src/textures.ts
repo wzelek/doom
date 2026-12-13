@@ -30,122 +30,122 @@ function setPx(px: Pixel[][], x: number, y: number, r: number, g: number, b: num
   px[y][x] = { r: Math.max(0, Math.min(255, r)), g: Math.max(0, Math.min(255, g)), b: Math.max(0, Math.min(255, b)), a };
 }
 
-function makeTex(fill: (x: number, y: number) => void): TextureData {
+function makeTex(fill: (x: number, y: number, px: Pixel[][]) => void): TextureData {
   const px: Pixel[][] = [];
   for (let y = 0; y < TEX_SIZE; y++) {
     px[y] = [];
     for (let x = 0; x < TEX_SIZE; x++) {
       px[y][x] = { r: 0, g: 0, b: 0, a: 0 };
     }
-    for (let x = 0; x < TEX_SIZE; x++) fill(x, y);
+    for (let x = 0; x < TEX_SIZE; x++) fill(x, y, px);
   }
   return px;
 }
 
 // Wall textures
 function genWallStone(): TextureData {
-  return makeTex((x, y) => {
+  return makeTex((x, y, px) => {
     const n = smoothNoise(x * 0.15, y * 0.15) * 0.5 + smoothNoise(x * 0.3, y * 0.3) * 0.25;
     const v = Math.floor(100 + n * 60);
-    setPx(null as any, x, y, v, v, v + 5);
+    setPx(px, x, y, v, v, v + 5);
   }) as TextureData;
 }
 
 function genWallBrick(): TextureData {
-  return makeTex((x, y) => {
+  return makeTex((x, y, px) => {
     const brickH = 8, brickW = 16;
     const row = Math.floor(y / brickH);
     const offset = (row % 2) * Math.floor(brickW / 2);
     const bx = (x + offset) % brickW;
     const by = y % brickH;
-    if (by === 0 || bx === 0) { setPx(null as any, x, y, 80, 70, 65); return; }
+    if (by === 0 || bx === 0) { setPx(px, x, y, 80, 70, 65); return; }
     const r = Math.floor(140 + smoothNoise(x * 0.3, y * 0.3) * 30);
-    setPx(null as any, x, y, r, Math.floor(50 + r * 0.3), Math.floor(30 + r * 0.2));
+    setPx(px, x, y, r, Math.floor(50 + r * 0.3), Math.floor(30 + r * 0.2));
   }) as TextureData;
 }
 
 function genWallMetal(): TextureData {
-  return makeTex((x, y) => {
+  return makeTex((x, y, px) => {
     const grid = x % 16 < 1 || y % 16 < 1;
-    if (grid) { setPx(null as any, x, y, 60, 65, 70); return; }
+    if (grid) { setPx(px, x, y, 60, 65, 70); return; }
     const n = smoothNoise(x * 0.2, y * 0.2) * 20;
     const shine = Math.sin(x * 0.5 + y * 0.3) * 15;
     const v = Math.floor(140 + n + shine);
-    setPx(null as any, x, y, v, v + 5, v + 10);
+    setPx(px, x, y, v, v + 5, v + 10);
   }) as TextureData;
 }
 
 function genWallWood(): TextureData {
-  return makeTex((x, y) => {
+  return makeTex((x, y, px) => {
     const grain = Math.sin(y * 0.5 + noise2d(x, y) * 3) * 0.5 + 0.5;
     const plank = x % 16 < 1 ? 0.4 : 1.0;
     const base = Math.floor(120 + grain * 40);
-    setPx(null as any, x, y, Math.floor(base * plank), Math.floor(base * 0.7 * plank), Math.floor(base * 0.4 * plank));
+    setPx(px, x, y, Math.floor(base * plank), Math.floor(base * 0.7 * plank), Math.floor(base * 0.4 * plank));
   }) as TextureData;
 }
 
 function genWallConcrete(): TextureData {
-  return makeTex((x, y) => {
+  return makeTex((x, y, px) => {
     const n = smoothNoise(x * 0.2, y * 0.2) * 30 + smoothNoise(x * 0.5, y * 0.5) * 15;
     const v = Math.floor(160 + n);
-    setPx(null as any, x, y, v, v, v - 5);
+    setPx(px, x, y, v, v, v - 5);
   }) as TextureData;
 }
 
 function genWallGrate(): TextureData {
-  return makeTex((x, y) => {
+  return makeTex((x, y, px) => {
     const bar = x % 8 < 1 || y % 8 < 1;
     const cross = x % 16 === 8 && y % 16 === 8;
-    if (bar || cross) setPx(null as any, x, y, 70, 75, 80);
-    else setPx(null as any, x, y, 20, 22, 25);
+    if (bar || cross) setPx(px, x, y, 70, 75, 80);
+    else setPx(px, x, y, 20, 22, 25);
   }) as TextureData;
 }
 
 function genWallDoor(): TextureData {
-  return makeTex((x, y) => {
+  return makeTex((x, y, px) => {
     const frame = x < 2 || x >= 62 || y < 2;
     const handle = x === 58 && y > 25 && y < 38;
-    if (frame) { setPx(null as any, x, y, 60, 60, 65); return; }
-    if (handle) { setPx(null as any, x, y, 180, 160, 50); return; }
+    if (frame) { setPx(px, x, y, 60, 60, 65); return; }
+    if (handle) { setPx(px, x, y, 180, 160, 50); return; }
     const v = 100 + Math.floor(smoothNoise(x * 0.1, y * 0.1) * 20);
-    setPx(null as any, x, y, v, v - 10, v - 20);
+    setPx(px, x, y, v, v - 10, v - 20);
   }) as TextureData;
 }
 
 function genWallCornerOut(): TextureData {
-  return makeTex((x, y) => {
+  return makeTex((x, y, px) => {
     const nx = x / TEX_SIZE, ny = y / TEX_SIZE;
     const dist = Math.sqrt((nx - 0.5) ** 2 + (ny - 0.5) ** 2);
     const v = Math.floor(130 + (1 - dist) * 60);
-    setPx(null as any, x, y, v, v + 3, v);
+    setPx(px, x, y, v, v + 3, v);
   }) as TextureData;
 }
 
 function genWallCornerIn(): TextureData {
-  return makeTex((x, y) => {
+  return makeTex((x, y, px) => {
     const nx = x / TEX_SIZE, ny = y / TEX_SIZE;
     const dist = Math.sqrt((nx - 0.5) ** 2 + (ny - 0.5) ** 2);
     const v = Math.floor(80 + dist * 80);
-    setPx(null as any, x, y, v, v, v + 5);
+    setPx(px, x, y, v, v, v + 5);
   }) as TextureData;
 }
 
 function genWallTall(): TextureData {
-  return makeTex((x, y) => {
+  return makeTex((x, y, px) => {
     const stripe = Math.sin(y * 0.8 + smoothNoise(x * 0.05, y * 0.1) * 2) * 0.5 + 0.5;
     const v = Math.floor(90 + stripe * 50);
-    setPx(null as any, x, y, v, v, v + 8);
+    setPx(px, x, y, v, v, v + 8);
   }) as TextureData;
 }
 
 function genWallLava(): TextureData {
-  return makeTex((x, y) => {
+  return makeTex((x, y, px) => {
     const n = smoothNoise(x * 0.1 + 100, y * 0.1) * 0.5;
     const n2 = smoothNoise(x * 0.2 + 200, y * 0.2) * 0.3;
     const r = Math.floor(200 + 55 * (n + 0.5));
     const g = Math.floor(60 + 80 * n2);
     const b = Math.floor(10 + 20 * n2);
-    setPx(null as any, x, y, r, g, b);
+    setPx(px, x, y, r, g, b);
   }) as TextureData;
 }
 
@@ -223,7 +223,7 @@ function genPickup(type: number): TextureData {
 }
 
 function genFlat(r: number, g: number, b: number): TextureData {
-  return makeTex((x, y) => setPx(null as any, x, y, r, g, b)) as TextureData;
+  return makeTex((x, y, px) => setPx(px, x, y, r, g, b)) as TextureData;
 }
 
 // Global textures

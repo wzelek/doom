@@ -6,7 +6,7 @@ import { Enemy } from './entities.js';
 import { Map } from './map.js';
 
 export class Renderer {
-  private ctx!: CanvasRenderingContext2D;
+  public ctx!: CanvasRenderingContext2D;
 
   init(canvas: HTMLCanvasElement) {
     this.ctx = canvas.getContext('2d', { alpha: false })!;
