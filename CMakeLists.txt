@@ -10,6 +10,10 @@ set(SDL2_MIXER_DISABLE_FLUIDSYNTH ON CACHE BOOL "")
 set(SDL2_MIXER_DISABLE_LIBMODPLUG ON CACHE BOOL "")
 set(SDL2_MIXER_DISABLE_LIBSNDFILE ON CACHE BOOL "")
 
+# ── Point CMake to vcpkg so find_* works ──
+set(VCPKG_INSTALLED "${CMAKE_SOURCE_DIR}/vcpkg/installed/x64-windows")
+set(CMAKE_PREFIX_PATH "${VCPKG_INSTALLED}" ${CMAKE_PREFIX_PATH})
+
 find_package(SDL2 REQUIRED)
 find_package(SDL2_mixer REQUIRED)
 find_package(SDL2_ttf REQUIRED)
