@@ -12,19 +12,36 @@ set(SDL2_MIXER_DISABLE_LIBSNDFILE ON CACHE BOOL "")
 
 find_package(SDL2 REQUIRED)
 
-# ── Manually find SDL2_mixer and SDL2_ttf (vcpkg toolchain sets search paths) ──
-find_path(SDL2_MIXER_INCLUDE_DIR SDL_mixer.h)
-find_library(SDL2_MIXER_LIBRARY SDL2_mixer)
+# ── Hardcoded vcpkg paths (toolchain may not set CMAKE_*_PATH correctly) ──
+set(VCPKG_ROOT "${CMAKE_SOURCE_DIR}/vcpkg")
+set(VCPKG_INSTALLED "${VCPKG_ROOT}/installed/x64-windows")
 
-find_path(SDL2_TTF_INCLUDE_DIR SDL_ttf.h)
-find_library(SDL2_TTF_LIBRARY SDL2_ttf)
+# ── SDL2_mixer ──
+find_path(SDL2_MIXER_INCLUDE_DIR SDL_mixer.h
+    PATHS "${VCPKG_INSTALLED}/include"
+    NO_DEFAULT_PATH
+)
+find_library(SDL2_MIXER_LIBRARY SDL2_mixer
+    PATHS "${VCPKG_INSTALLED}/lib"
+    NO_DEFAULT_PATH
+)
+
+# ── SDL2_ttf ──
+find_path(SDL2_TTF_INCLUDE_DIR SDL_ttf.h
+    PATHS "${VCPKG_INSTALLED}/include"
+    NO_DEFAULT_PATH
+)
+find_library(SDL2_TTF_LIBRARY SDL2_ttf
+    PATHS "${VCPKG_INSTALLED}/lib"
+    NO_DEFAULT_PATH
+)
 
 # Verify
-if(NOT SDL2_MIXER_LIBRARY)
-    message(FATAL_ERROR "SDL2_mixer library not found. Check vcpkg installation.")
+if(NOT SDL2_MIXER_INCLUDE_DIR OR NOT SDL2_MIXER_LIBRARY)
+    message(FATAL_ERROR "SDL2_mixer not found. Check vcpkg install.")
 endif()
-if(NOT SDL2_TTF_LIBRARY)
-    message(FATAL_ERROR "SDL2_ttf library not found. Check vcpkg installation.")
+if(NOT SDL2_TTF_INCLUDE_DIR OR NOT SDL2_TTF_LIBRARY)
+    message(FATAL_ERROR "SDL2_ttf not found. Check vcpkg install.")
 endif()
 
 add_executable(doom
