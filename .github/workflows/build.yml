@@ -37,14 +37,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v5
 
-      - name: Setup vcpkg
-        uses: lukka/run-vcpkg@v11
-        with:
-          vcpkgGitUrl: https://github.com/microsoft/vcpkg
-          vcpkgGitCommitId: d07e37a8b507a250a09696253b41e1a82df0240e
+      - name: Bootstrap vcpkg
+        run: |
+          cd ${{ github.workspace }}
+          git clone https://github.com/microsoft/vcpkg
+          cd vcpkg
+          .\bootstrap-vcpkg.bat
+          git checkout d07e37a8b507a250a09696253b41e1a82df0240e
 
       - name: Install dependencies via vcpkg
-        run: vcpkg install sdl2 sdl2-ttf --triplet x64-windows
+        run: |
+          cd ${{ github.workspace }}/vcpkg
+          .\vcpkg.exe install sdl2 sdl2-ttf --triplet x64-windows
 
       - name: Configure
         run: >
@@ -52,14 +56,6 @@ jobs:
           -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake
           -DCMAKE_BUILD_TYPE=Release
           -DVCPKG_TARGET_TRIPLET=x64-windows
-
-      - name: List installed packages (debug)
-        shell: pwsh
-        run: |
-          Write-Host "=== vcpkg installed/x64-windows/lib ==="
-          Get-ChildItem "${{ github.workspace }}/vcpkg/installed/x64-windows/lib" -Filter "*.lib" | Select-Object -ExpandProperty Name
-          Write-Host "=== vcpkg installed/x64-windows/bin ==="
-          Get-ChildItem "${{ github.workspace }}/vcpkg/installed/x64-windows/bin" -Filter "SDL*.dll" | Select-Object -ExpandProperty Name
 
       - name: Build
         shell: pwsh
@@ -107,5 +103,5 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: doom-windows
-          path: ${{ github.workspace }}/doom-windows.zip
+          path: "${{ github.workspace }}/doom-windows.zip"
           retention-days: 14
