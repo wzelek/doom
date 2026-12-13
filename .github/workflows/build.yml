@@ -84,11 +84,41 @@ jobs:
 
       - name: Create Release
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+        shell: pwsh
         run: |
-          gh release create "v${{ github.run_number }}" \
-            "${{ github.workspace }}/doom-windows.zip" \
-            --title "DOOM v${{ github.run_number }}" \
-            --prerelease \
-            --generate-notes
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          $zipPath = "${{ github.workspace }}/doom-windows.zip"
+          $tagName = "v${{ github.run_number }}"
+          $releaseName = "DOOM v${{ github.run_number }}"
+          $body = "Windows build #${{ github.run_number }}"
+          
+          # Create release via API
+          $headers = @{
+            "Authorization" = "token ${{ secrets.GITHUB_TOKEN }}"
+            "Content-Type" = "application/json"
+          }
+          $bodyJson = @{
+            tag_name = $tagName
+            name = $releaseName
+            body = $body
+            prerelease = $true
+          } | ConvertTo-Json
+          
+          $response = Invoke-RestMethod -Uri "https://api.github.com/repos/${{ github.repository }}/releases" `
+            -Headers $headers `
+            -Method Post `
+            -Body $bodyJson
+          
+          $uploadUrl = $response.upload_url -replace "\{.*$", ""
+          
+          # Upload asset
+          $assetHeaders = @{
+            "Authorization" = "token ${{ secrets.GITHUB_TOKEN }}"
+            "Content-Type" = "application/zip"
+          }
+          $assetBytes = [System.IO.File]::ReadAllBytes($zipPath)
+          Invoke-RestMethod -Uri "${uploadUrl}?name=doom-windows.zip&label=doom-windows.zip" `
+            -Headers $assetHeaders `
+            -Method Post `
+            -Body $assetBytes
+          
+          Write-Host "Release created: $($response.html_url)"
