@@ -1,0 +1,14 @@
+build/
+*.o
+*.a
+*.so
+*.dll
+*.exe
+*.exe~
+*.log
+*.swp
+*.swo
+*~
+.DS_Store
+.vscode/
+.idea/
