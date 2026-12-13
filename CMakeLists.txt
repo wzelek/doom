@@ -4,9 +4,11 @@ project(doom LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# ── Static SDL2 preference (must be set BEFORE find_package) ──
-set(SDL2_BUILDING_LIBRARY OFF)
-option(SDL2_STATIC ON)
+# ── SDL2_mixer: disable heavy optional backends ──
+set(SDL2_MIXER_DISABLE_FLAC ON CACHE BOOL "")
+set(SDL2_MIXER_DISABLE_FLUIDSYNTH ON CACHE BOOL "")
+set(SDL2_MIXER_DISABLE_LIBMODPLUG ON CACHE BOOL "")
+set(SDL2_MIXER_DISABLE_LIBSNDFILE ON CACHE BOOL "")
 
 find_package(SDL2 REQUIRED)
 find_package(SDL2_mixer REQUIRED)
@@ -27,8 +29,6 @@ add_executable(doom
 target_include_directories(doom PRIVATE include)
 
 # ── Link libraries ──
-# SDL2 provides SDL2::SDL2 (shared) and SDL2::SDL2static (static) imported targets
-# SDL2_mixer and SDL2_ttf do not export namespaced targets; link by library name
 if(TARGET SDL2::SDL2static)
     target_link_libraries(doom PRIVATE SDL2::SDL2static SDL2_mixer SDL2_ttf)
 else()

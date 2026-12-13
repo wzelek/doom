@@ -43,22 +43,49 @@ jobs:
           vcpkgGitUrl: https://github.com/microsoft/vcpkg
           vcpkgGitCommitId: d07e37a8b507a250a09696253b41e1a82df0240e
 
-      - name: Install dependencies via vcpkg (static)
-        run: vcpkg install sdl2 sdl2-mixer sdl2-ttf --triplet x64-windows-static
+      - name: Install dependencies via vcpkg
+        run: vcpkg install sdl2 sdl2-mixer sdl2-ttf --triplet x64-windows
 
       - name: Configure
         run: >
           cmake -B ${{ github.workspace }}/build
           -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake
           -DCMAKE_BUILD_TYPE=Release
-          -DVCPKG_TARGET_TRIPLET=x64-windows-static
+          -DVCPKG_TARGET_TRIPLET=x64-windows
 
       - name: Build
         run: cmake --build ${{ github.workspace }}/build --config Release --parallel
+
+      - name: Package
+        run: |
+          $dist = "${{ github.workspace }}/dist"
+          New-Item -ItemType Directory -Path $dist -Force
+          Copy-Item "${{ github.workspace }}/build/Release/doom.exe" "$dist/"
+
+          # Copy runtime DLLs from vcpkg
+          $bins = "${{ github.workspace }}/vcpkg/installed/x64-windows/bin"
+          Get-ChildItem $bins -Filter "*.dll" | Copy-Item -Destination $dist -ErrorAction SilentlyContinue
+
+          # Create readme
+          @"
+          DOOM - Raycasting Engine
+
+          To play: .\\doom.exe
+
+          Controls:
+          WASD / Arrows: Move
+          Mouse: Look
+          Space / LMB: Shoot
+          1-7: Weapons
+          P: Pause
+          ESC: Quit
+          "@ | Out-File -FilePath "$dist/README.txt" -Encoding ascii
+
+          Compress-Archive -Path "$dist\\*" -DestinationPath "${{ github.workspace }}/doom-windows.zip" -Force
 
       - name: Upload Windows binary
         uses: actions/upload-artifact@v5
         with:
           name: doom-windows
-          path: ${{ github.workspace }}/build/Release/doom.exe
+          path: ${{ github.workspace }}/doom-windows.zip
           retention-days: 14
