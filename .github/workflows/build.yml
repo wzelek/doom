@@ -96,18 +96,20 @@ jobs:
           # Create release
           RESPONSE=$(curl -s -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
             -H "Accept: application/vnd.github.v3+json" \
+            -H "Content-Type: application/json" \
             -d "{\"tag_name\":\"$TAG_NAME\",\"name\":\"$RELEASE_NAME\",\"body\":\"Windows build #${{ github.run_number }}\",\"prerelease\":true}" \
             "https://api.github.com/repos/${{ github.repository }}/releases")
           
           echo "Create release response: $RESPONSE"
           
-          # Upload asset
-          UPLOAD_URL=$(echo "$RESPONSE" | grep -o '"upload_url":"[^"]*' | cut -d'"' -f4)
-          UPLOAD_URL=$(echo "$UPLOAD_URL" | sed 's/}$//')
+          # Upload asset using jq for reliable JSON parsing
+          UPLOAD_URL=$(echo "$RESPONSE" | jq -r '.upload_url | sub("\\{.*$";"")')
+          echo "Upload URL: $UPLOAD_URL"
           
           curl -s -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
             -H "Content-Type: application/zip" \
             --data-binary @"$ZIP_PATH" \
-            "$UPLOAD_URL?name=doom-windows.zip&label=doom-windows.zip"
+            -H "Accept: application/vnd.github.v3+json" \
+            "$UPLOAD_URL?name=doom-windows.zip"
           
-          echo "Release created successfully"
+          echo "Asset upload completed"
