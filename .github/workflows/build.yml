@@ -41,7 +41,7 @@ jobs:
         uses: lukka/run-vcpkg@v11
         with:
           vcpkgGitUrl: https://github.com/microsoft/vcpkg
-          vcpkgGitCommitId: 7932a52e72102df9b3e14d47db702bcb4ba3130c
+          vcpkgGitCommitId: 2024.11.16
 
       - name: Install dependencies via vcpkg
         run: vcpkg install sdl2 sdl2-mixer sdl2-ttf --triplet x64-windows
@@ -58,18 +58,38 @@ jobs:
 
       - name: Package
         run: |
-          mkdir "${{ github.workspace }}/dist"
-          cp ${{ github.workspace }}/build/Release/doom.exe "${{ github.workspace }}/dist/doom.exe"
-          # Copy SDL2 DLLs
-          Copy-Item "${env:VCPKG_INSTALLATION_ROOT}/installed/x64-windows/bin/SDL2.dll" "${{ github.workspace }}/dist/"
-          Copy-Item "${env:VCPKG_INSTALLATION_ROOT}/installed/x64-windows/bin/SDL2_mixer-2.dll" "${{ github.workspace }}/dist/" 2>$null
-          Copy-Item "${env:VCPKG_INSTALLATION_ROOT}/installed/x64-windows/bin/SDL2_ttf.dll" "${{ github.workspace }}/dist/" 2>$null
-          Copy-Item "${env:VCPKG_INSTALLATION_ROOT}/installed/x64-windows/bin/libopus-0.dll" "${{ github.workspace }}/dist/" 2>$null
-          Copy-Item "${env:VCPKG_INSTALLATION_ROOT}/installed/x64-windows/bin/libvorbisfile-3.dll" "${{ github.workspace }}/dist/" 2>$null
-          Copy-Item "${env:VCPKG_INSTALLATION_ROOT}/installed/x64-windows/bin/libvorbisenc2.dll" "${{ github.workspace }}/dist/" 2>$null
+          $dist = "${{ github.workspace }}/dist"
+          New-Item -ItemType Directory -Path $dist -Force
+          Copy-Item "${{ github.workspace }}/build/Release/doom.exe" "$dist/doom.exe"
+
+          # Copy SDL2 + dependencies DLLs from vcpkg
+          $bins = "${env:VCPKG_INSTALLATION_ROOT}/installed/x64-windows/bin"
+          Get-ChildItem $bins -Filter "SDL2*.dll" | Copy-Item -Destination $dist
+          Get-ChildItem $bins -Filter "SDL2_mixer*.dll" | Copy-Item -Destination $dist
+          Get-ChildItem $bins -Filter "SDL2_ttf*.dll" | Copy-Item -Destination $dist
+          Get-ChildItem $bins -Filter "libopus*.dll" | Copy-Item -Destination $dist
+          Get-ChildItem $bins -Filter "libvorbis*.dll" | Copy-Item -Destination $dist
+          Get-ChildItem $bins -Filter "libogg*.dll" | Copy-Item -Destination $dist
+          Get-ChildItem $bins -Filter "libmodplug*.dll" | Copy-Item -Destination $dist
+          Get-ChildItem $bins -Filter "libsndfile*.dll" | Copy-Item -Destination $dist
+          Get-ChildItem $bins -Filter "libvpx*.dll" | Copy-Item -Destination $dist
+
           # Create readme
-          Add-Content -Path "${{ github.workspace }}/dist/README.txt" -Value "DOOM - Raycasting Engine`n`nTo play: .\doom.exe`n`nControls:`nWASD / Arrows: Move`nMouse: Look`nSpace / LMB: Shoot`n1-7: Weapons`nP: Pause`nESC: Quit"
-          Compress-Archive -Path "${{ github.workspace }}/dist/*" -DestinationPath "${{ github.workspace }}/doom-windows.zip" -Force
+          @"
+          DOOM - Raycasting Engine
+
+          To play: .\doom.exe
+
+          Controls:
+          WASD / Arrows: Move
+          Mouse: Look
+          Space / LMB: Shoot
+          1-7: Weapons
+          P: Pause
+          ESC: Quit
+          "@ | Out-File -FilePath "$dist/README.txt" -Encoding ascii
+
+          Compress-Archive -Path "$dist\*" -DestinationPath "${{ github.workspace }}/doom-windows.zip" -Force
 
       - name: Upload Windows binary
         uses: actions/upload-artifact@v4
