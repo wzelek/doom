@@ -43,6 +43,7 @@ add_executable(doom
     src/textures.cpp
     src/entities.cpp
     src/game.cpp
+    src/sound.cpp
 )
 
 target_include_directories(doom PRIVATE include 
