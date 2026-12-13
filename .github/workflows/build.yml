@@ -1,0 +1,79 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev libsdl2-mixer-dev libsdl2-ttf-dev cmake g++
+
+      - name: Configure
+        run: cmake -B ${{ github.workspace }}/build
+
+      - name: Build
+        run: cmake --build ${{ github.workspace }}/build --parallel
+
+      - name: Upload Linux binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: doom-linux
+          path: ${{ github.workspace }}/build/doom
+          retention-days: 14
+
+  build-windows:
+    runs-on: windows-2025
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup vcpkg
+        uses: lukka/run-vcpkg@v11
+        with:
+          vcpkgGitUrl: https://github.com/microsoft/vcpkg
+          vcpkgGitCommitId: 7932a52e72102df9b3e14d47db702bcb4ba3130c
+
+      - name: Install dependencies via vcpkg
+        run: vcpkg install sdl2 sdl2-mixer sdl2-ttf --triplet x64-windows
+
+      - name: Configure
+        run: >
+          cmake -B ${{ github.workspace }}/build
+          -DCMAKE_TOOLCHAIN_FILE=${env:VCPKG_INSTALLATION_ROOT}/scripts/buildsystems/vcpkg.cmake
+          -DCMAKE_BUILD_TYPE=Release
+          -DVCPKG_TARGET_TRIPLET=x64-windows
+
+      - name: Build
+        run: cmake --build ${{ github.workspace }}/build --config Release --parallel
+
+      - name: Package
+        run: |
+          mkdir "${{ github.workspace }}/dist"
+          cp ${{ github.workspace }}/build/Release/doom.exe "${{ github.workspace }}/dist/doom.exe"
+          # Copy SDL2 DLLs
+          Copy-Item "${env:VCPKG_INSTALLATION_ROOT}/installed/x64-windows/bin/SDL2.dll" "${{ github.workspace }}/dist/"
+          Copy-Item "${env:VCPKG_INSTALLATION_ROOT}/installed/x64-windows/bin/SDL2_mixer-2.dll" "${{ github.workspace }}/dist/" 2>$null
+          Copy-Item "${env:VCPKG_INSTALLATION_ROOT}/installed/x64-windows/bin/SDL2_ttf.dll" "${{ github.workspace }}/dist/" 2>$null
+          Copy-Item "${env:VCPKG_INSTALLATION_ROOT}/installed/x64-windows/bin/libopus-0.dll" "${{ github.workspace }}/dist/" 2>$null
+          Copy-Item "${env:VCPKG_INSTALLATION_ROOT}/installed/x64-windows/bin/libvorbisfile-3.dll" "${{ github.workspace }}/dist/" 2>$null
+          Copy-Item "${env:VCPKG_INSTALLATION_ROOT}/installed/x64-windows/bin/libvorbisenc2.dll" "${{ github.workspace }}/dist/" 2>$null
+          # Create readme
+          Add-Content -Path "${{ github.workspace }}/dist/README.txt" -Value "DOOM - Raycasting Engine`n`nTo play: .\doom.exe`n`nControls:`nWASD / Arrows: Move`nMouse: Look`nSpace / LMB: Shoot`n1-7: Weapons`nP: Pause`nESC: Quit"
+          Compress-Archive -Path "${{ github.workspace }}/dist/*" -DestinationPath "${{ github.workspace }}/doom-windows.zip" -Force
+
+      - name: Upload Windows binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: doom-windows
+          path: ${{ github.workspace }}/doom-windows.zip
+          retention-days: 14
