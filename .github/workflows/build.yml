@@ -84,41 +84,27 @@ jobs:
 
       - name: Create Release
         if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-        shell: pwsh
+        shell: bash
         run: |
-          $zipPath = "${{ github.workspace }}/doom-windows.zip"
-          $tagName = "v${{ github.run_number }}"
-          $releaseName = "DOOM v${{ github.run_number }}"
-          $body = "Windows build #${{ github.run_number }}"
+          ZIP_PATH="${{ github.workspace }}/doom-windows.zip"
+          TAG_NAME="v${{ github.run_number }}"
+          RELEASE_NAME="DOOM v${{ github.run_number }}"
           
-          # Create release via API
-          $headers = @{
-            "Authorization" = "token ${{ secrets.GITHUB_TOKEN }}"
-            "Content-Type" = "application/json"
-          }
-          $bodyJson = @{
-            tag_name = $tagName
-            name = $releaseName
-            body = $body
-            prerelease = $true
-          } | ConvertTo-Json
+          # Create release
+          RESPONSE=$(curl -s -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Accept: application/vnd.github.v3+json" \
+            -d "{\"tag_name\":\"$TAG_NAME\",\"name\":\"$RELEASE_NAME\",\"body\":\"Windows build #${{ github.run_number }}\",\"prerelease\":true}" \
+            "https://api.github.com/repos/${{ github.repository }}/releases")
           
-          $response = Invoke-RestMethod -Uri "https://api.github.com/repos/${{ github.repository }}/releases" `
-            -Headers $headers `
-            -Method Post `
-            -Body $bodyJson
-          
-          $uploadUrl = $response.upload_url -replace "\{.*$", ""
+          echo "Create release response: $RESPONSE"
           
           # Upload asset
-          $assetHeaders = @{
-            "Authorization" = "token ${{ secrets.GITHUB_TOKEN }}"
-            "Content-Type" = "application/zip"
-          }
-          $assetBytes = [System.IO.File]::ReadAllBytes($zipPath)
-          Invoke-RestMethod -Uri "${uploadUrl}?name=doom-windows.zip&label=doom-windows.zip" `
-            -Headers $assetHeaders `
-            -Method Post `
-            -Body $assetBytes
+          UPLOAD_URL=$(echo "$RESPONSE" | grep -o '"upload_url":"[^"]*' | cut -d'"' -f4)
+          UPLOAD_URL=$(echo "$UPLOAD_URL" | sed 's/}$//')
           
-          Write-Host "Release created: $($response.html_url)"
+          curl -s -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
+            -H "Content-Type: application/zip" \
+            --data-binary @"$ZIP_PATH" \
+            "$UPLOAD_URL?name=doom-windows.zip&label=doom-windows.zip"
+          
+          echo "Release created successfully"
