@@ -11,21 +11,22 @@ set(SDL2_MIXER_DISABLE_LIBMODPLUG ON CACHE BOOL "")
 set(SDL2_MIXER_DISABLE_LIBSNDFILE ON CACHE BOOL "")
 
 find_package(SDL2 REQUIRED)
-find_package(SDL2_mixer REQUIRED)
-find_package(SDL2_ttf REQUIRED)
 
-# ── Debug output: what did find_package actually find? ──
-message(STATUS "=== SDL2 ===")
-message(STATUS "  SDL2_INCLUDE_DIRS = ${SDL2_INCLUDE_DIRS}")
-message(STATUS "  SDL2_LIBRARIES = ${SDL2_LIBRARIES}")
+# ── SDL2_mixer / SDL2_ttf: find_library z wprost podanymi ścieżkami (vcpkg config nie eksportuje lib) ──
+set(VCPKG_INSTALLED "${CMAKE_SOURCE_DIR}/vcpkg/installed/x64-windows")
 
-message(STATUS "=== SDL2_mixer ===")
-message(STATUS "  SDL2_mixer_INCLUDE_DIRS = ${SDL2_mixer_INCLUDE_DIRS}")
-message(STATUS "  SDL2_mixer_LIBRARIES = ${SDL2_mixer_LIBRARIES}")
+find_library(SDL2_MIXER_LIB SDL2_mixer PATHS "${VCPKG_INSTALLED}/lib" NO_DEFAULT_PATH)
+find_path(SDL2_MIXER_INC SDL_mixer.h PATHS "${VCPKG_INSTALLED}/include" NO_DEFAULT_PATH)
 
-message(STATUS "=== SDL2_ttf ===")
-message(STATUS "  SDL2_ttf_INCLUDE_DIRS = ${SDL2_ttf_INCLUDE_DIRS}")
-message(STATUS "  SDL2_ttf_LIBRARIES = ${SDL2_ttf_LIBRARIES}")
+find_library(SDL2_TTF_LIB SDL2_ttf PATHS "${VCPKG_INSTALLED}/lib" NO_DEFAULT_PATH)
+find_path(SDL2_TTF_INC SDL_ttf.h PATHS "${VCPKG_INSTALLED}/include" NO_DEFAULT_PATH)
+
+if(NOT SDL2_MIXER_LIB)
+    message(FATAL_ERROR "SDL2_mixer.lib not found at ${VCPKG_INSTALLED}/lib. vcpkg install might be broken.")
+endif()
+if(NOT SDL2_TTF_LIB)
+    message(FATAL_ERROR "SDL2_ttf.lib not found at ${VCPKG_INSTALLED}/lib. vcpkg install might be broken.")
+endif()
 
 add_executable(doom
     src/main.cpp
@@ -39,5 +40,5 @@ add_executable(doom
     src/game.cpp
 )
 
-target_include_directories(doom PRIVATE include ${SDL2_INCLUDE_DIRS} ${SDL2_mixer_INCLUDE_DIRS} ${SDL2_ttf_INCLUDE_DIRS})
-target_link_libraries(doom PRIVATE ${SDL2_LIBRARIES} ${SDL2_mixer_LIBRARIES} ${SDL2_ttf_LIBRARIES})
+target_include_directories(doom PRIVATE include ${SDL2_MIXER_INC} ${SDL2_TTF_INC})
+target_link_libraries(doom PRIVATE SDL2::SDL2 ${SDL2_MIXER_LIB} ${SDL2_TTF_LIB})
