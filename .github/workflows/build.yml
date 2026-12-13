@@ -41,7 +41,7 @@ jobs:
         uses: lukka/run-vcpkg@v11
         with:
           vcpkgGitUrl: https://github.com/microsoft/vcpkg
-          vcpkgGitCommitId: 2024.11.16
+          vcpkgGitCommitId: d07e37a8b507a250a09696253b41e1a82df0240e
 
       - name: Install dependencies via vcpkg
         run: vcpkg install sdl2 sdl2-mixer sdl2-ttf --triplet x64-windows
