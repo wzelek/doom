@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DOOM - Raycasting Engine</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #000;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      overflow: hidden;
+      font-family: monospace;
+    }
+    canvas {
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
+    }
+    #overlay {
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      color: #fff;
+      background: rgba(0,0,0,0.85);
+      cursor: pointer;
+      z-index: 10;
+    }
+    #overlay h1 { font-size: 72px; color: #c00; text-shadow: 0 0 30px #f00; margin-bottom: 20px; }
+    #overlay p { font-size: 18px; color: #aaa; margin: 4px 0; }
+    #overlay .start { font-size: 28px; color: #ff0; margin-top: 30px; animation: blink 1s infinite; }
+    @keyframes blink { 50% { opacity: 0.3; } }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="overlay">
+    <h1>DOOM</h1>
+    <p>WASD / Arrows: Move</p>
+    <p>Mouse: Look</p>
+    <p>Left Click / Space: Shoot</p>
+    <p>1-7: Weapons</p>
+    <p>P: Pause &nbsp; R: Restart</p>
+    <p class="start">▶ Click to Start ◀</p>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
