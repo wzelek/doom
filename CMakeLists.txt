@@ -4,12 +4,9 @@ project(doom LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# ── Prefer static SDL libraries (works with vcpkg -static triplet) ──
+# ── Static SDL2 preference (must be set BEFORE find_package) ──
+set(SDL2_BUILDING_LIBRARY OFF)
 option(SDL2_STATIC ON)
-set(SDL2_MIXER_DISABLE_FLAC ON CACHE BOOL "")
-set(SDL2_MIXER_DISABLE_FLUIDSYNTH ON CACHE BOOL "")
-set(SDL2_MIXER_DISABLE_LIBMODPLUG ON CACHE BOOL "")
-set(SDL2_MIXER_DISABLE_LIBSNDFILE ON CACHE BOOL "")
 
 find_package(SDL2 REQUIRED)
 find_package(SDL2_mixer REQUIRED)
@@ -29,15 +26,10 @@ add_executable(doom
 
 target_include_directories(doom PRIVATE include)
 
-# Use static targets when available (vcpkg static triplet)
-if(TARGET SDL2-static)
-    set(SDL_LIB SDL2-static)
+# ── Link using vcpkg imported targets ──
+# vcpkg provides SDL2::SDL2 (shared) and SDL2::SDL2static (static)
+if(TARGET SDL2::SDL2static)
+    target_link_libraries(doom PRIVATE SDL2::SDL2static SDL2_mixer::SDL2_mixer SDL2_ttf::SDL2_ttf)
 else()
-    set(SDL_LIB SDL2)
+    target_link_libraries(doom PRIVATE SDL2::SDL2 SDL2_mixer::SDL2_mixer SDL2_ttf::SDL2_ttf)
 endif()
-
-target_link_libraries(doom PRIVATE
-    ${SDL_LIB}
-    SDL2_mixer
-    SDL2_ttf
-)
