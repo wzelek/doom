@@ -11,8 +11,21 @@ set(SDL2_MIXER_DISABLE_LIBMODPLUG ON CACHE BOOL "")
 set(SDL2_MIXER_DISABLE_LIBSNDFILE ON CACHE BOOL "")
 
 find_package(SDL2 REQUIRED)
-find_package(SDL2_mixer REQUIRED)
-find_package(SDL2_ttf REQUIRED)
+
+# ── Manually find SDL2_mixer and SDL2_ttf (vcpkg toolchain sets search paths) ──
+find_path(SDL2_MIXER_INCLUDE_DIR SDL_mixer.h)
+find_library(SDL2_MIXER_LIBRARY SDL2_mixer)
+
+find_path(SDL2_TTF_INCLUDE_DIR SDL_ttf.h)
+find_library(SDL2_TTF_LIBRARY SDL2_ttf)
+
+# Verify
+if(NOT SDL2_MIXER_LIBRARY)
+    message(FATAL_ERROR "SDL2_mixer library not found. Check vcpkg installation.")
+endif()
+if(NOT SDL2_TTF_LIBRARY)
+    message(FATAL_ERROR "SDL2_ttf library not found. Check vcpkg installation.")
+endif()
 
 add_executable(doom
     src/main.cpp
@@ -26,11 +39,11 @@ add_executable(doom
     src/game.cpp
 )
 
-target_include_directories(doom PRIVATE include)
+target_include_directories(doom PRIVATE include ${SDL2_MIXER_INCLUDE_DIR} ${SDL2_TTF_INCLUDE_DIR})
 
 # ── Link libraries ──
 if(TARGET SDL2::SDL2static)
-    target_link_libraries(doom PRIVATE SDL2::SDL2static SDL2_mixer SDL2_ttf)
+    target_link_libraries(doom PRIVATE SDL2::SDL2static ${SDL2_MIXER_LIBRARY} ${SDL2_TTF_LIBRARY})
 else()
-    target_link_libraries(doom PRIVATE SDL2::SDL2 SDL2_mixer SDL2_ttf)
+    target_link_libraries(doom PRIVATE SDL2::SDL2 ${SDL2_MIXER_LIBRARY} ${SDL2_TTF_LIBRARY})
 endif()
