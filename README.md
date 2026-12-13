@@ -124,3 +124,36 @@ All textures are generated mathematically in code:
 ## 📝 License
 
 Public Domain — do whatever you want.
+
+## 🎮 Quick Play
+
+Download pre-built binaries from GitHub Actions artifacts:
+
+1. Go to the [Actions tab](https://github.com/wzelek/doom/actions)
+2. Click the latest build run
+3. Download `doom-windows.zip` (Windows) or `doom-linux` (Linux)
+
+### Running on Windows with Wine
+
+If you're on Linux and want to run the Windows build:
+
+```bash
+sudo apt install wine64
+wine doom.exe
+```
+
+Or use [WinArk](https://github.com/bottles-org/winark) / [Bottles](https://usebottles.com/) for a managed Wine environment:
+
+```bash
+# With Bottles
+bottles -e "doom.exe" --prefix "Doom"
+```
+
+## 🏗 Continuous Integration
+
+This project uses GitHub Actions to automatically build on every push to `main`:
+
+- **Linux** (Ubuntu 24.04) — builds with system SDL2 packages → uploads binary artifact
+- **Windows** (Windows 2025) — builds with vcpkg → uploads `.zip` with executable + DLLs
+
+Artifacts are available for 14 days in the [Actions → Artifacts](https://github.com/wzelek/doom/actions) section.
