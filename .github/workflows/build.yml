@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Install dependencies
         run: |
@@ -50,7 +50,7 @@ jobs:
           cd dist && zip -r doom-linux.zip doom-linux/
 
       - name: Upload Linux binary
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: doom-linux
           path: dist/doom-linux.zip
@@ -60,7 +60,7 @@ jobs:
     runs-on: windows-2025
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Bootstrap vcpkg
         run: |
@@ -90,7 +90,7 @@ jobs:
 
       - name: Upload build log on failure
         if: failure()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: windows-build-log
           path: ${{ github.workspace }}/build/build.log
@@ -126,7 +126,7 @@ jobs:
           Compress-Archive -Path "$dist\*" -DestinationPath "${{ github.workspace }}/doom-windows.zip" -Force
 
       - name: Upload Windows binary
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: doom-windows
           path: "${{ github.workspace }}/doom-windows.zip"
@@ -139,10 +139,10 @@ jobs:
         working-directory: web
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -159,7 +159,7 @@ jobs:
           zip -r ../doom-web.zip .
 
       - name: Upload Web build
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: doom-web
           path: web/doom-web.zip
@@ -169,10 +169,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -182,7 +182,7 @@ jobs:
         run: cd web && npm ci && npm run build
 
       - name: Setup Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '17'
@@ -194,7 +194,7 @@ jobs:
         run: cd web/android && ./gradlew assembleDebug --no-daemon
 
       - name: Upload APK
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v7
         with:
           name: doom-android
           path: web/android/app/build/outputs/apk/debug/app-debug.apk
@@ -206,25 +206,25 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Download Windows package
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: doom-windows
 
       - name: Download Linux package
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: doom-linux
 
       - name: Download Web package
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: doom-web
 
       - name: Download Android package
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v8
         with:
           name: doom-android
 
