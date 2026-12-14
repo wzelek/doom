@@ -144,14 +144,13 @@ Public Domain — do whatever you want.
 
 ## 🎮 Quick Play
 
-Download pre-built binaries from GitHub Actions artifacts:
+Download pre-built binaries from GitHub [Releases](https://github.com/wzelek/doom/releases):
 
-1. Go to the [Actions tab](https://github.com/wzelek/doom/actions)
-2. Click the latest build run
-3. Download `doom-windows.zip`
+- `doom-windows.zip` — run `doom.exe` (SDL2 DLLs included)
+- `doom-linux.zip` — run `./doom` (needs `libsdl2`, `libsdl2-mixer`)
+- `doom-web.zip` — serve with any static server, e.g. `npx serve`
 
-The web version can be played after `npm run build` — serve the `dist/` folder
-with any static server.
+Or build everything from source (see [Building](#-building) above).
 
 ## 🏗 Continuous Integration
 
