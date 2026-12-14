@@ -25,6 +25,8 @@ struct Player {
     float bobAmount;
     bool moving;
 
+    float pitch;        // vertical look offset in pixels (horizon shift)
+
     int kills;
     int totalEnemies;
 

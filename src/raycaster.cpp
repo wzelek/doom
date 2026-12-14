@@ -33,6 +33,7 @@ struct SpriteItem {
     bool windup;      // enemy telegraphing an attack: tint red
     float z;          // height above floor (world units); 0 = standing on floor
     uint8_t pr, pg, pb; // particle colour
+    float hpFrac;     // enemy health 0..1, -1 = no bar (non-enemy / full health)
 };
 
 void Raycaster::render(const Player& player, const Map& map,
@@ -49,7 +50,7 @@ void Raycaster::render(const Player& player, const Map& map,
     const float dirX = cosf(rad), dirY = sinf(rad);
     const float tanHalf = tanf((FOV / 2.0f) * (float)M_PI / 180.0f);
     const float planeX = -dirY * tanHalf, planeY = dirX * tanHalf;
-    const float horizon = H / 2.0f; // no pitch in C++ version
+    const float horizon = H / 2.0f + player.pitch; // vertical mouse look
 
     // ---- sky ----------------------------------------------------------------
     const float degPerPx = FOV / W;
@@ -84,6 +85,7 @@ void Raycaster::render(const Player& player, const Map& map,
     const float stepX = (2 * planeX) / W, stepY = (2 * planeY) / W;
     for (int y = (int)horizon + 1; y < H; y++) {
         float dy = y - horizon;
+        if (dy <= 0) continue;
         float rowDist = (0.5f * H) / dy;
         if (rowDist > 60) continue;
         float shade = 1.0f / (1.0f + rowDist * 0.075f);
@@ -196,14 +198,15 @@ void Raycaster::render(const Player& player, const Map& map,
         int frame = (e.state == ENTITY_WALKING && ((int)e.animPhase & 1)) ? 1 : 0;
         items.push_back({e.x, e.y, TEX_ENEMY_BASE + e.type * 2 + frame,
                          ENEMY_SCALE[e.type & 7], dx * dx + dy * dy, e.hitFlash,
-                         e.state == ENTITY_DYING, 0, e.windupTimer > 0, 0, 0, 0, 0});
+                         e.state == ENTITY_DYING, 0, e.windupTimer > 0, 0, 0, 0, 0,
+                         e.health < e.maxHealth ? std::max(0.0f, e.health / e.maxHealth) : -1.0f});
     }
     for (int i = 0; i < projCount; i++) {
         const Projectile& p = projectiles[i];
         if (!p.active) continue;
         float dx = p.x - player.x, dy = p.y - player.y;
         items.push_back({p.x, p.y, TEX_PROJ_BASE + std::min(2, (int)p.type),
-                         0.16f, dx * dx + dy * dy, 0, false, 0, false, 0.42f, 0, 0, 0});
+                         0.16f, dx * dx + dy * dy, 0, false, 0, false, 0.42f, 0, 0, 0, -1.0f});
     }
     for (int i = 0; i < pickupCount; i++) {
         const Pickup& pk = pickups[i];
@@ -211,14 +214,14 @@ void Raycaster::render(const Player& player, const Map& map,
         float dx = pk.x - player.x, dy = pk.y - player.y;
         items.push_back({pk.x, pk.y,
                          TEX_PICKUP_BASE + std::max(0, std::min(8, (int)pk.type - 1)),
-                         0.32f, dx * dx + dy * dy, 0, false, pk.bobPhase, false, 0, 0, 0, 0});
+                         0.32f, dx * dx + dy * dy, 0, false, pk.bobPhase, false, 0, 0, 0, 0, -1.0f});
     }
     for (int i = 0; i < particleCount; i++) {
         const Particle& pa = particles[i];
         float dx = pa.x - player.x, dy = pa.y - player.y;
         float sz = pa.size * std::min(1.0f, pa.life / 0.35f); // fade out at end of life
         items.push_back({pa.x, pa.y, -1, sz, dx * dx + dy * dy, 0, false, 0, false,
-                         pa.z, pa.r, pa.g, pa.b});
+                         pa.z, pa.r, pa.g, pa.b, -1.0f});
     }
     std::sort(items.begin(), items.end(),
               [](const SpriteItem& a, const SpriteItem& b) { return a.distSq > b.distSq; });
@@ -284,6 +287,27 @@ void Raycaster::render(const Player& player, const Map& map,
                 }
                 buf[sy * W + sx] = 0xff000000u | (((int)b << 16) & 0xff0000) |
                                    (((int)g << 8) & 0xff00) | ((int)r & 0xff);
+            }
+        }
+
+        // Health bar above damaged enemies (hidden when occluded)
+        if (it.hpFrac >= 0 && !it.dying) {
+            int barY = std::max(1, drawStartY - 3);
+            int cx = (int)screenX;
+            if (cx >= 0 && cx < W && transformY < zbuf[cx]) {
+                int bw = std::max(6, std::min(24, (int)(spriteW * 0.7f)));
+                int bx = cx - bw / 2;
+                int fill = std::max(1, (int)std::round(bw * it.hpFrac));
+                uint32_t col = it.hpFrac > 0.5f ? 0xff50e050u :
+                               it.hpFrac > 0.25f ? 0xff40d0e0u : 0xff3030f0u;
+                for (int sx = bx; sx < bx + bw; sx++) {
+                    if (sx < 0 || sx >= W) continue;
+                    buf[barY * W + sx] = 0xff101010u; // dark backdrop
+                }
+                for (int sx = bx; sx < bx + fill; sx++) {
+                    if (sx < 0 || sx >= W) continue;
+                    buf[barY * W + sx] = col;
+                }
             }
         }
     }

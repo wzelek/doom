@@ -25,7 +25,7 @@ overlay.addEventListener('click', () => {
 // Mouse look
 document.addEventListener('mousemove', (e) => {
   if (document.pointerLockElement !== canvas) return;
-  game.onMouseMove(e.movementX);
+  game.onMouseMove(e.movementX, e.movementY);
 });
 
 // Shoot: left mouse button or Space

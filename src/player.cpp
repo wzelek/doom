@@ -18,6 +18,7 @@ void Player::reset(float startX, float startY, float startAngle) {
     currentWeapon = WEAPON_PISTOL; weaponFrame = 0;
     weaponTimer = 0; shootTimer = 0;
     bobPhase = 0; bobAmount = 0; moving = false;
+    pitch = 0;
     kills = 0;
     hurtTimer = 0;
     ownsShotgun = true; ownsRocket = false; ownsPlasma = false; ownsBfg = false;

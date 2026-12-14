@@ -77,6 +77,7 @@ private:
     float hitMarker_ = 0.0f;   // crosshair flashes when an enemy is hit
     float shakeTimer_ = 0.0f;  // screen shake
     float shakeMag_ = 0.0f;
+    int lastStepBucket_ = 0;   // footstep trigger (bobPhase / PI)
 
     // Input state
     float fwd_ = 0, strafe_ = 0, turn_ = 0;

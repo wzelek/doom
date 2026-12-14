@@ -35,6 +35,7 @@ interface SpriteItem {
   windup: boolean;    // enemy telegraphing an attack: tint red
   z: number;          // height above floor (world units); 0 = standing on floor
   pr: number; pg: number; pb: number; // particle colour
+  hpFrac: number;     // enemy health 0..1, -1 = no bar (non-enemy / full health)
 }
 
 export class Raycaster {
@@ -237,6 +238,7 @@ export class Raycaster {
         bobPhase: 0,
         windup: e.windupTimer > 0,
         z: 0, pr: 0, pg: 0, pb: 0,
+        hpFrac: e.health < e.maxHealth ? Math.max(0, e.health / e.maxHealth) : -1,
       });
     }
     for (const p of projectiles) {
@@ -248,7 +250,7 @@ export class Raycaster {
         scale: 0.16,
         distSq: dx * dx + dy * dy,
         hitFlash: 0, dying: false, bobPhase: 0,
-        windup: false, z: 0.42, pr: 0, pg: 0, pb: 0,
+        windup: false, z: 0.42, pr: 0, pg: 0, pb: 0, hpFrac: -1,
       });
     }
     for (const pk of pickups) {
@@ -260,7 +262,7 @@ export class Raycaster {
         scale: 0.32,
         distSq: dx * dx + dy * dy,
         hitFlash: 0, dying: false, bobPhase: pk.bobPhase,
-        windup: false, z: 0, pr: 0, pg: 0, pb: 0,
+        windup: false, z: 0, pr: 0, pg: 0, pb: 0, hpFrac: -1,
       });
     }
     for (const pa of particles) {
@@ -270,7 +272,7 @@ export class Raycaster {
         x: pa.x, y: pa.y, texIndex: -1, scale: sz,
         distSq: dx * dx + dy * dy,
         hitFlash: 0, dying: false, bobPhase: 0,
-        windup: false, z: pa.z, pr: pa.r, pg: pa.g, pb: pa.b,
+        windup: false, z: pa.z, pr: pa.r, pg: pa.g, pb: pa.b, hpFrac: -1,
       });
     }
     items.sort((a, b) => b.distSq - a.distSq); // far to near
@@ -348,6 +350,26 @@ export class Raycaster {
             b += (SKY_HORIZON[2] - b) * fog;
           }
           buf[sy * W + sx] = 0xff000000 | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0);
+        }
+      }
+
+      // Health bar above damaged enemies (hidden when occluded)
+      if (it.hpFrac >= 0 && !it.dying) {
+        const barY = Math.max(1, drawStartY - 3);
+        const cx = Math.floor(screenX);
+        if (cx >= 0 && cx < W && transformY < zbuf[cx]) {
+          const bw = Math.max(6, Math.min(24, Math.floor(spriteW * 0.7)));
+          const bx = cx - Math.floor(bw / 2);
+          const fill = Math.max(1, Math.round(bw * it.hpFrac));
+          const col = it.hpFrac > 0.5 ? 0xff50e050 : it.hpFrac > 0.25 ? 0xff40d0e0 : 0xff3030f0;
+          for (let sx = bx; sx < bx + bw; sx++) {
+            if (sx < 0 || sx >= W) continue;
+            buf[barY * W + sx] = 0xff101010; // dark backdrop
+          }
+          for (let sx = bx; sx < bx + fill; sx++) {
+            if (sx < 0 || sx >= W) continue;
+            buf[barY * W + sx] = col;
+          }
         }
       }
     }

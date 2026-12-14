@@ -32,6 +32,7 @@ export class Game {
   hitMarker = 0;     // crosshair flashes when an enemy is hit
   shakeTimer = 0;    // screen shake
   shakeMag = 0;
+  private lastStepBucket = 0; // footstep trigger (bobPhase / PI)
 
   private frameTime = 0;
   private frameCount = 0;
@@ -45,11 +46,16 @@ export class Game {
   private _loopRunning = false;
 
   // Mouse look: direct rotation in degrees, applied immediately
-  onMouseMove(dx: number) {
+  onMouseMove(dx: number, dy = 0) {
     if (this.paused || !this.gameActive || this.deathScreen) return;
     this.player.angle += dx * MOUSE_SENS;
     while (this.player.angle < 0) this.player.angle += 360;
     while (this.player.angle >= 360) this.player.angle -= 360;
+    // Vertical look (pixels of horizon shift), clamped
+    this.player.pitch -= dy * 0.25;
+    const pitchLimit = RENDER_H / 3;
+    if (this.player.pitch > pitchLimit) this.player.pitch = pitchLimit;
+    if (this.player.pitch < -pitchLimit) this.player.pitch = -pitchLimit;
   }
 
   init(canvas: HTMLCanvasElement) {
@@ -314,6 +320,15 @@ export class Game {
 
     this.player.update(dt, fwd, strafe, turn, sprint);
 
+    // Footsteps: one step per half cycle of the head-bob
+    if (this.player.moving) {
+      const bucket = Math.floor(this.player.bobPhase / PI);
+      if (bucket !== this.lastStepBucket) {
+        this.lastStepBucket = bucket;
+        this.soundManager.playStep();
+      }
+    }
+
     for (const e of this.enemies) e.update(dt, this.player);
 
     // Ranged enemies release fireballs; count kills + blood on death
@@ -499,7 +514,8 @@ export class Game {
     }
 
     this.raycaster.render(r.frame, this.zbuf, cam, this.map,
-      this.enemies, this.projectiles, this.pickups, this.particles, this.gameTime, 0);
+      this.enemies, this.projectiles, this.pickups, this.particles, this.gameTime,
+      this.player.pitch);
 
     r.drawWeapon(this.player);
     this.applyDamageFlash(r);

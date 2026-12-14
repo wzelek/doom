@@ -98,6 +98,11 @@ void Game::handleInput() {
         player_.angle += mdx * MOUSE_SENS;
         while (player_.angle < 0) player_.angle += 360.0f;
         while (player_.angle >= 360.0f) player_.angle -= 360.0f;
+        // Vertical look (pixels of horizon shift), clamped
+        player_.pitch -= mdy * 0.25f;
+        const float pitchLimit = RENDER_H / 3.0f;
+        if (player_.pitch > pitchLimit) player_.pitch = pitchLimit;
+        if (player_.pitch < -pitchLimit) player_.pitch = -pitchLimit;
     }
 
     // Weapon selection (only owned weapons; blocked on end screens)
@@ -469,6 +474,16 @@ void Game::update(float dt) {
     gameTime_ += dt;
 
     player_.update(dt, fwd_, strafe_, turn_, sprint_);
+
+    // Footsteps: one step per half cycle of the head-bob
+    if (player_.moving) {
+        int bucket = (int)(player_.bobPhase / (float)M_PI);
+        if (bucket != lastStepBucket_) {
+            lastStepBucket_ = bucket;
+            soundManager_.playStep();
+        }
+    }
+
     updateEnemies(dt);
     updateProjectiles(dt);
     updatePickups(dt);

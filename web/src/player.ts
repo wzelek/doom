@@ -8,6 +8,7 @@ export class Player {
   currentWeapon = WEAPON_PISTOL;
   weaponFrame = 0; weaponTimer = 0; shootTimer = 0;
   bobPhase = 0; bobAmount = 0; moving = false;
+  pitch = 0;               // vertical look offset in pixels (horizon shift)
   kills = 0; totalEnemies = 0;
   // Combat feedback / progression
   hurtTimer = 0;          // >0: i-frames after taking damage (drives red flash)
@@ -21,6 +22,7 @@ export class Player {
     this.currentWeapon = WEAPON_PISTOL; this.weaponFrame = 0;
     this.weaponTimer = 0; this.shootTimer = 0;
     this.bobPhase = 0; this.bobAmount = 0; this.moving = false;
+    this.pitch = 0;
     this.kills = 0;
     this.hurtTimer = 0;
     this.ownsShotgun = true; this.ownsRocket = false; this.ownsPlasma = false; this.ownsBfg = false;
