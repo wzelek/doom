@@ -132,8 +132,41 @@ jobs:
           path: "${{ github.workspace }}/doom-windows.zip"
           retention-days: 14
 
+  build-web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build
+        run: |
+          npm ci
+          npm run build
+
+      - name: Package
+        run: |
+          cd dist
+          zip -r ../doom-web.zip .
+
+      - name: Upload Web build
+        uses: actions/upload-artifact@v5
+        with:
+          name: doom-web
+          path: web/doom-web.zip
+          retention-days: 14
+
   release:
-    needs: [build-linux, build-windows]
+    needs: [build-linux, build-windows, build-web]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
@@ -147,6 +180,11 @@ jobs:
         with:
           name: doom-linux
 
+      - name: Download Web package
+        uses: actions/download-artifact@v5
+        with:
+          name: doom-web
+
       - name: Create release with packages
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -154,9 +192,13 @@ jobs:
           set -x
           ls -la
           gh release create "v${{ github.run_number }}" \
-            doom-windows.zip doom-linux.zip \
+            doom-windows.zip doom-linux.zip doom-web.zip \
             --title "DOOM v${{ github.run_number }}" \
-            --notes "Windows and Linux builds #${{ github.run_number }}
+            --notes "Windows, Linux and Web builds #${{ github.run_number }}
+
+          - doom-windows.zip: run doom.exe (needs SDL2 DLLs from the archive)
+          - doom-linux.zip: run ./doom (needs libsdl2, libsdl2-mixer)
+          - doom-web.zip: serve with any static server, e.g. npx serve
 
           Controls: W/S forward-back, A/D strafe, arrows/mouse turn, Space/LMB shoot, 1-7 weapons, P/ESC pause, R restart." \
             --prerelease
