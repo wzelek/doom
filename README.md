@@ -11,11 +11,12 @@ No external rendering or asset libraries — everything (textures, mobs, sounds)
 
 | | |
 |---|---|
-| ![Start](web/screenshots/01_start.png) | ![Moving](web/screenshots/02_moving.png) |
-| ![Exploring](web/screenshots/03_exploring.png) | ![Combat](web/screenshots/04_combat.png) |
-| ![Rocket launcher](web/screenshots/05_rocket_launcher.png) | ![Shotgun](web/screenshots/06_shotgun.png) |
-| ![Different angle](web/screenshots/07_different_angle.png) | ![Chaingun](web/screenshots/08_chaingun.png) |
-| ![Deep map](web/screenshots/09_deep_map.png) | ![BFG](web/screenshots/10_bfg.png) |
+| ![Start screen](web/screenshots/01_start.png) | ![Gameplay](web/screenshots/02_gameplay.png) |
+| ![Mouse pitch: look up](web/screenshots/03_look_up.png) | ![Mouse pitch: look down](web/screenshots/04_look_down.png) |
+| ![Combat: enemy health bars, blood, hit marker](web/screenshots/05_combat.png) | ![Muzzle flash light](web/screenshots/06_muzzle_flash.png) |
+| ![Shotgun](web/screenshots/07_shotgun.png) | ![Rocket explosion](web/screenshots/08_rocket_explosion.png) |
+| ![Plasma gun](web/screenshots/09_plasma.png) | ![BFG](web/screenshots/10_bfg.png) |
+| ![Victory screen with stats](web/screenshots/11_victory.png) | |
 
 ## 🎮 Features
 

@@ -1,13 +1,22 @@
+// Regenerates README screenshots from the built web game.
+// Usage:  cd web && npm run build && npx esbuild screenshot.ts --bundle \
+//           --platform=node --format=esm --external:puppeteer \
+//           --outfile=/tmp/opencode/screenshot.mjs && node /tmp/opencode/screenshot.mjs
 import puppeteer from 'puppeteer';
-import { mkdirSync, readdirSync } from 'fs';
+import { mkdirSync, existsSync, statSync, createReadStream } from 'fs';
+import { createServer } from 'http';
+import { join, extname } from 'path';
 
 const SCREENSHOT_DIR = './screenshots';
 mkdirSync(SCREENSHOT_DIR, { recursive: true });
 
-function sleep(ms: number) {
-  return new Promise(r => setTimeout(r, ms));
-}
+const MIME: Record<string, string> = {
+  '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png',
+};
 
+function sleep(ms: number) { return new Promise(r => setTimeout(r, ms)); }
+
+/** Screenshot the (full-viewport) game canvas. */
 async function ss(page: puppeteer.Page, name: string) {
   // Keep the player alive so screenshots show live gameplay, not the death screen
   await page.evaluate(() => {
@@ -18,196 +27,236 @@ async function ss(page: puppeteer.Page, name: string) {
   console.log(`  ${name}.png`);
 }
 
-async function holdKeys(page: puppeteer.Page, keys: string[], ms: number) {
-  for (const k of keys) await page.keyboard.down(k);
-  await sleep(ms);
-  for (const k of keys) await page.keyboard.up(k);
-  await sleep(100);
+/** Put the player at a fixed spot, optionally facing a direction. */
+async function place(page: puppeteer.Page, x: number, y: number, angle: number, pitch = 0) {
+  await page.evaluate((x, y, a, p) => {
+    const g = (window as any).game;
+    g.player.x = x; g.player.y = y; g.player.angle = a; g.player.pitch = p;
+    g.player.hurtTimer = 0;
+  }, x, y, angle, pitch);
 }
 
-async function shoot(page: puppeteer.Page) {
-  await page.evaluate(() => {
+/** Give the player a weapon with ammo and equip it. */
+async function arm(page: puppeteer.Page, weapon: number) {
+  await page.evaluate((w) => {
     const g = (window as any).game;
-    if (g) g.shoot();
-  });
+    const p = g.player;
+    p.ownsShotgun = true; p.ownsRocket = true; p.ownsPlasma = true; p.ownsBfg = true;
+    p.rocketAmmo = 20; p.plasmaAmmo = 40; p.bfgAmmo = 10; p.ammo = 99;
+    p.currentWeapon = w; p.weaponTimer = 0; p.shootTimer = 0;
+  }, weapon);
+}
+
+/** Run N game frames (projectiles, particles, AI). */
+async function frames(page: puppeteer.Page, n: number, dt = 1 / 60) {
+  await page.evaluate((n, dt) => {
+    const g = (window as any).game;
+    for (let i = 0; i < n; i++) g.update(dt);
+    g.render();
+  }, n, dt);
+}
+
+/** Freeze the RAF loop so screenshots are deterministic. */
+async function freeze(page: puppeteer.Page) {
+  await page.evaluate(() => { (window as any).game.started = false; });
+  await sleep(150);
 }
 
 async function main() {
+  // Static server for the built game (no dev server needed)
+  const root = join(process.cwd(), 'dist');
+  if (!existsSync(join(root, 'index.html'))) {
+    console.error('dist/index.html missing — run `npm run build` first'); process.exit(1);
+  }
+  const server = createServer((req, res) => {
+    const urlPath = decodeURIComponent(req.url!.split('?')[0]);
+    const p = join(root, urlPath === '/' ? 'index.html' : urlPath);
+    if (!existsSync(p) || statSync(p).isDirectory()) { res.writeHead(404); res.end(); return; }
+    res.writeHead(200, { 'Content-Type': MIME[extname(p)] || 'application/octet-stream' });
+    createReadStream(p).pipe(res);
+  });
+  await new Promise(r => server.listen(8932, r));
+
   console.log('Launching browser...');
   const browser = await puppeteer.launch({
     headless: 'new',
     args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
-    executablePath: '/root/.cache/puppeteer/chrome/linux-159.0.8154.59/chrome-linux64/chrome'
   });
 
   const page = await browser.newPage();
   await page.setViewport({ width: 1024, height: 768 });
   await page.setCacheEnabled(false);
+  page.on('console', (m) => console.log('[page]', m.text()));
+  page.on('pageerror', (e) => console.log('[pageerror]', e.message));
+  page.on('requestfailed', (r) => console.log('[reqfail]', r.url()));
 
-  // Load the game
   console.log('Loading game...');
-  await page.goto('http://localhost:5173/?t=' + Date.now(), { waitUntil: 'networkidle0', timeout: 10000 });
-  await sleep(2000);
+  await page.goto('http://localhost:8932/?t=' + Date.now(), { waitUntil: 'networkidle0', timeout: 10000 });
+  await sleep(1500);
+  console.log('HTML head:', (await page.content()).slice(0, 300));
 
-  // Verify game loaded
-  const initCheck = await page.evaluate(() => {
-    const g = (window as any).game;
-    return {
-      hasGame: !!g,
-      hasCanvas: !!document.getElementById('game-canvas'),
-      hasOverlay: !!document.getElementById('overlay'),
-    };
-  });
+  const initCheck = await page.evaluate(() => ({
+    hasGame: !!(window as any).game,
+    hasOverlay: !!document.getElementById('overlay'),
+  }));
   console.log('Game init:', initCheck);
   if (!initCheck.hasGame) { console.error('Game not loaded!'); process.exit(1); }
 
+  // 01: title overlay
+  console.log('01: start overlay');
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/01_start.png` });
+
   // Start the game programmatically
-  console.log('Starting game...');
   await page.evaluate(() => {
     const overlay = document.getElementById('overlay');
-    if (overlay) overlay.remove();
+    if (overlay) overlay.style.display = 'none';
     const g = (window as any).game;
-    if (g) {
-      g.started = true;
-      g.gameActive = true;
-      g.deathScreen = false;
-      g.startGameLoop();
-    }
+    g.setRunning(true);
+    g.startGameLoop();
   });
-  await sleep(500);
+  await sleep(600);
 
-  // Screenshot 1: Starting position in the map
-  console.log('Screenshot 1: Start position');
-  await ss(page, '01_start');
-  await sleep(50);
+  // 02: neutral gameplay view at spawn
+  console.log('02: gameplay');
+  await place(page, 5.5, 5.5, 0, 0);
+  await frames(page, 5);
+  await ss(page, '02_gameplay');
 
-  // Move forward and slightly right
-  console.log('Moving forward-right...');
-  await holdKeys(page, ['KeyW', 'KeyD'], 3000);
+  // 03/04: mouse pitch (look up / look down)
+  console.log('03/04: pitch up + down');
+  await place(page, 5.5, 5.5, 0, 55);
+  await frames(page, 2);
+  await ss(page, '03_look_up');
+  await place(page, 5.5, 5.5, 0, -55);
+  await frames(page, 2);
+  await ss(page, '04_look_down');
+  await place(page, 5.5, 5.5, 0, 0);
 
-  // Screenshot 2: Moving through map
-  console.log('Screenshot 2: Moving through map');
-  await ss(page, '02_moving');
-  await sleep(50);
+  // Freeze the RAF loop: everything below is deterministic
+  await freeze(page);
 
-  // Move forward more
-  console.log('Moving forward...');
-  await holdKeys(page, ['KeyW'], 2000);
-  await sleep(50);
+  // 05: combat — wounded enemies with health bars, blood, hit marker
+  console.log('05: combat');
+  await page.evaluate(() => {
+    const g = (window as any).game;
+    const p = g.player;
+    g.particles.length = 0;
+    p.x = 5.5; p.y = 5.5; p.angle = 0; p.pitch = 0;
+    const e0 = g.enemies[0];
+    e0.x = p.x + 2.2; e0.y = p.y;
+    e0.takeDamage(e0.maxHealth * 0.55); // orange bar
+    e0.hitFlash = 0;
+    const e1 = g.enemies[1];
+    e1.x = p.x + 3.0; e1.y = p.y + 0.4;
+    e1.takeDamage(e1.maxHealth * 0.8);  // red bar
+    e1.hitFlash = 0;
+    g.spawnBlood(e0.x, e0.y, 8);        // fresh blood in the air
+    g.hitMarker = 0.3;                  // crosshair flash
+    g.render();
+  });
+  await ss(page, '05_combat');
 
-  // Screenshot 3: Further into the map
-  console.log('Screenshot 3: Exploring the map');
-  await ss(page, '03_exploring');
-  await sleep(50);
+  // 06: muzzle flash (frame captured while weaponTimer is still high)
+  console.log('06: muzzle flash');
+  await page.evaluate(() => {
+    const g = (window as any).game;
+    g.particles.length = 0;
+    g.projectiles.length = 0;
+    g.player.kills = 0;
+    g.player.shootTimer = 0;
+    g.shoot();
+    g.render();
+  });
+  await ss(page, '06_muzzle_flash');
 
-  // Shoot (pistol)
-  console.log('Shooting pistol...');
-  await shoot(page);
-  await sleep(400);
+  // 07: shotgun blast
+  console.log('07: shotgun');
+  await page.evaluate(() => {
+    const g = (window as any).game;
+    g.particles.length = 0;
+    g.projectiles.length = 0;
+    g.player.kills = 0;
+    g.player.currentWeapon = 2; g.player.shootTimer = 0; g.player.weaponTimer = 0;
+    g.shoot();
+  });
+  await frames(page, 3);
+  await ss(page, '07_shotgun');
 
-  // Screenshot 4: Combat
-  console.log('Screenshot 4: Combat');
-  await ss(page, '04_combat');
-  await sleep(50);
+  // 08: rocket launcher — move enemies out of the line of fire, then capture
+  // the moment of impact (rocket explodes against the far wall)
+  console.log('08: rocket explosion');
+  await page.evaluate(() => {
+    const g = (window as any).game;
+    const p = g.player;
+    g.particles.length = 0;
+    g.projectiles.length = 0;
+    g.player.kills = 0;
+    p.x = 8.5; p.y = 5.5; p.angle = 0; p.pitch = 0; // close to the wall: big blast
+    g.enemies.forEach((e: any, i: number) => { e.x = 27.5; e.y = 2.5 + (i % 5) * 0.5; });
+    p.ownsRocket = true; p.rocketAmmo = 20;
+    p.currentWeapon = 4; p.shootTimer = 0; p.weaponTimer = 0;
+    g.shoot();
+    // step until the rocket is gone (impact), then a couple of frames of fresh fire
+    for (let i = 0; i < 120; i++) {
+      g.update(1 / 60);
+      if (!g.projectiles.some((q: any) => q.active)) break;
+    }
+    g.update(1 / 60);
+    g.render();
+  });
+  await ss(page, '08_rocket_explosion');
 
-  // Switch to rocket launcher and fire
-  console.log('Switching to rocket launcher...');
-  await page.keyboard.press('Digit5');
-  await sleep(150);
-  await shoot(page);
-  await sleep(400);
+  // 09: plasma gun — projectile in flight
+  console.log('09: plasma');
+  await page.evaluate(() => {
+    const g = (window as any).game;
+    const p = g.player;
+    g.particles.length = 0;
+    g.projectiles.length = 0;
+    g.player.kills = 0;
+    p.x = 5.5; p.y = 5.5; p.angle = 0; p.pitch = 0;
+    p.ownsPlasma = true; p.plasmaAmmo = 40;
+    p.currentWeapon = 5; p.shootTimer = 0; p.weaponTimer = 0;
+    g.shoot();
+  });
+  await frames(page, 8);
+  await ss(page, '09_plasma');
 
-  // Screenshot 5: Rocket launcher
-  console.log('Screenshot 5: Rocket launcher');
-  await ss(page, '05_rocket_launcher');
-  await sleep(50);
-
-  // Switch to shotgun
-  console.log('Switching to shotgun...');
-  await page.keyboard.press('Digit3');
-  await sleep(150);
-  await shoot(page);
-  await sleep(400);
-
-  // Screenshot 6: Shotgun
-  console.log('Screenshot 6: Shotgun');
-  await ss(page, '06_shotgun');
-  await sleep(50);
-
-  // Turn left and move
-  console.log('Turning left...');
-  await holdKeys(page, ['KeyA', 'KeyW'], 2000);
-  await sleep(50);
-
-  // Screenshot 7: Different angle
-  console.log('Screenshot 7: Different angle');
-  await ss(page, '07_different_angle');
-  await sleep(50);
-
-  // Move forward-right
-  await holdKeys(page, ['KeyW', 'KeyD'], 2000);
-  await sleep(50);
-
-  // Switch to chaingun
-  console.log('Switching to chaingun...');
-  await page.keyboard.press('Digit4');
-  await sleep(150);
-
-  // Screenshot 8: Chaingun
-  console.log('Screenshot 8: Chaingun');
-  await ss(page, '08_chaingun');
-  await sleep(50);
-
-  // Move more
-  console.log('Moving forward...');
-  await holdKeys(page, ['KeyW'], 1500);
-  await sleep(50);
-
-  // Screenshot 9: Deep in map
-  console.log('Screenshot 9: Deep in map');
-  await ss(page, '09_deep_map');
-  await sleep(50);
-
-  // Switch to BFG
-  console.log('Switching to BFG...');
-  await page.keyboard.press('Digit7');
-  await sleep(150);
-
-  // Screenshot 10: BFG
-  console.log('Screenshot 10: BFG');
+  // 10: BFG — hitscan blast into a crowd: blood, screen shake, hit flash
+  console.log('10: BFG');
+  await page.evaluate(() => {
+    const g = (window as any).game;
+    const p = g.player;
+    g.particles.length = 0;
+    g.projectiles.length = 0;
+    g.player.kills = 0;
+    p.x = 5.5; p.y = 5.5; p.angle = 0; p.pitch = 0;
+    const e0 = g.enemies[0];
+    e0.state = 0; e0.x = p.x + 2.4; e0.y = p.y; e0.health = e0.maxHealth;
+    const e1 = g.enemies[1];
+    e1.state = 0; e1.x = p.x + 3.2; e1.y = p.y + 0.3; e1.health = e1.maxHealth;
+    p.ownsBfg = true; p.bfgAmmo = 10;
+    p.currentWeapon = 6; p.shootTimer = 0; p.weaponTimer = 0;
+    g.shoot();
+    g.update(1 / 60); // shake kicks in
+    g.render();
+  });
   await ss(page, '10_bfg');
 
-  // Final debug
-  const debug2 = await page.evaluate(() => {
+  // 11: victory screen with stats
+  console.log('11: victory');
+  await page.evaluate(() => {
     const g = (window as any).game;
-    const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
-    const ctx = canvas?.getContext('2d');
-    const img = ctx?.getImageData(0, 0, 4, 4);
-    return {
-      angle: g?.player?.angle,
-      x: g?.player?.x,
-      y: g?.player?.y,
-      weapon: g?.player?.currentWeapon,
-      health: g?.player?.health,
-      ammo: g?.player?.ammo,
-      kills: g?.player?.kills,
-      pixelCenter: img ? {
-        r: img.data[(384 * 4 + 512) * 4],
-        g: img.data[(384 * 4 + 512) * 4 + 1],
-        b: img.data[(384 * 4 + 512) * 4 + 2],
-      } : null,
-    };
+    g.player.kills = g.player.totalEnemies;
+    g.player.shotsFired = 42; g.player.shotsHit = 33;
+    g.update(1 / 60);
+    g.render();
   });
-  console.log('Final state:', debug2);
+  await ss(page, '11_victory');
 
   await browser.close();
-
-  const files = readdirSync(SCREENSHOT_DIR).sort();
-  console.log(`\nDone! ${files.length} screenshots saved to ${SCREENSHOT_DIR}/`);
-  for (const f of files) console.log(`  ${f}`);
+  server.close();
+  console.log('\nDone! Screenshots saved to ' + SCREENSHOT_DIR + '/');
 }
 
-main().catch(err => {
-  console.error('Error:', err);
-  process.exit(1);
-});
+main().catch(err => { console.error('Error:', err); process.exit(1); });
