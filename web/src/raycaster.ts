@@ -80,7 +80,7 @@ export class Raycaster {
         if (y < horizon * 0.8) {
           const az = rad * 180 / PI + (x - W / 2) * degPerPx;
           const cu = Math.floor(az / 5);
-          const cv = Math.floor(y / 6);
+          const cv = Math.floor(y / 12);
           const h = hash(cu, cv, 31);
           if (h > 0.74) {
             const fade = Math.min(1, (horizon * 0.8 - y) / (horizon * 0.35));
@@ -355,20 +355,22 @@ export class Raycaster {
 
       // Health bar above damaged enemies (hidden when occluded)
       if (it.hpFrac >= 0 && !it.dying) {
-        const barY = Math.max(1, drawStartY - 3);
+        const barY = Math.max(2, drawStartY - 6);
         const cx = Math.floor(screenX);
         if (cx >= 0 && cx < W && transformY < zbuf[cx]) {
-          const bw = Math.max(6, Math.min(24, Math.floor(spriteW * 0.7)));
+          const bw = Math.max(12, Math.min(48, Math.floor(spriteW * 0.7)));
           const bx = cx - Math.floor(bw / 2);
           const fill = Math.max(1, Math.round(bw * it.hpFrac));
           const col = it.hpFrac > 0.5 ? 0xff50e050 : it.hpFrac > 0.25 ? 0xff40d0e0 : 0xff3030f0;
           for (let sx = bx; sx < bx + bw; sx++) {
             if (sx < 0 || sx >= W) continue;
             buf[barY * W + sx] = 0xff101010; // dark backdrop
+            buf[(barY + 1) * W + sx] = 0xff101010;
           }
           for (let sx = bx; sx < bx + fill; sx++) {
             if (sx < 0 || sx >= W) continue;
             buf[barY * W + sx] = col;
+            buf[(barY + 1) * W + sx] = col;
           }
         }
       }

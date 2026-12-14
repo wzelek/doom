@@ -21,7 +21,7 @@ No external rendering or asset libraries — everything (textures, mobs, sounds)
 ## 🎮 Features
 
 - **DDA Raycasting** — real-time pseudo-3D rendering with dir/plane camera
-- **Minecraft-style visuals** — 256×192 internal resolution upscaled 4× (crisp pixels), blocky 16×16-grid procedural textures
+- **Minecraft-style visuals** — 512×384 internal resolution upscaled 2× (crisp pixels), blocky 16×16-grid procedural textures
 - **11 wall types** — stone, brick, metal, planks, sandstone, bars, door, cobble, mossy cobble, log, animated lava
 - **8 enemy types** — zombie, creeper, imp, demon, baron, skeleton, berserk, cyborg
 - **7 weapons** — fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG
@@ -122,7 +122,7 @@ Each screen column is rendered independently:
 6. Sprite casting: enemies, projectiles and pickups sorted far→near with a float z-buffer
 
 ### Retro pipeline
-All rendering writes into a 256×192 software back-buffer (ABGR pixels), which is
+All rendering writes into a 512×384 software back-buffer (ABGR pixels), which is
 upscaled to the window with nearest-neighbour filtering — giving the chunky
 Minecraft-style look on both Canvas 2D (`imageSmoothingEnabled = false`) and SDL2
 (`SDL_HINT_RENDER_SCALE_QUALITY = 0`).

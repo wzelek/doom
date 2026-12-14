@@ -1,12 +1,12 @@
 // === Constants ===
 export const SCREEN_W = 1024;
 export const SCREEN_H = 768;
-// Internal retro resolution, upscaled 4x with nearest-neighbour (Minecraft-style chunky pixels)
-export const RENDER_W = 256;
-export const RENDER_H = 192;
-export const RENDER_SCALE = 4;
-export const TEX_SIZE = 64;
-export const TEX_LOGICAL = 16; // textures are designed on a 16x16 grid (4px blocks)
+// Internal retro resolution, upscaled 2x with nearest-neighbour (Minecraft-style chunky pixels)
+export const RENDER_W = 512;
+export const RENDER_H = 384;
+export const RENDER_SCALE = 2;
+export const TEX_SIZE = 128;
+export const TEX_LOGICAL = 16; // textures are designed on a 16x16 grid (8px blocks)
 export const MAP_W = 32;
 export const MAP_H = 32;
 export const FOV = 66;

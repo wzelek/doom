@@ -8,7 +8,7 @@
 
 uint32_t gTextures[TEX_ATLAS_COUNT][TEX_SIZE * TEX_SIZE];
 
-static const int B = 4; // block size: logical pixel -> 4x4 real pixels
+static const int B = TEX_SIZE / TEX_LOGICAL; // block size: logical pixel -> BxB real pixels
 
 static inline void px(uint32_t* t, int x, int y, int r, int g, int b, int a = 255) {
     if (x < 0 || y < 0 || x >= TEX_SIZE || y >= TEX_SIZE) return;

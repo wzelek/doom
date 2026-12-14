@@ -1,5 +1,5 @@
-// Retro renderer: draws into a 256x192 Uint32 back-buffer, then upscales
-// 4x to a 1024x768 canvas with nearest-neighbour (chunky Minecraft look).
+// Retro renderer: draws into a 512x384 Uint32 back-buffer, then upscales
+// 2x to a 1024x768 canvas with nearest-neighbour (chunky Minecraft look).
 // Includes a bitmap pixel font for HUD text (no TTF dependency).
 
 import {
@@ -141,16 +141,23 @@ export class Renderer {
   drawCrosshair(hitMarker = 0) {
     const cx = RENDER_W / 2, cy = RENDER_H / 2;
     const c = hitMarker > 0 ? 0xff4040ff : 0xffe0e0e0; // red flash on hit
-    const reach = hitMarker > 0 ? 2 : 1;
+    const dot = (x: number, y: number) => { // 2x2 pixel dot
+      const px = cx + x, py = cy + y;
+      this.frame[py * RENDER_W + px] = c;
+      this.frame[py * RENDER_W + px + 1] = c;
+      this.frame[(py + 1) * RENDER_W + px] = c;
+      this.frame[(py + 1) * RENDER_W + px + 1] = c;
+    };
+    const g1 = 2, g2 = hitMarker > 0 ? 6 : 4;
     for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-      this.frame[(cy + dy) * RENDER_W + (cx + dx)] = c;
-      this.frame[(cy + dy * (reach + 1)) * RENDER_W + (cx + dx * (reach + 1))] = c;
+      dot(dx * g1, dy * g1);
+      dot(dx * g2, dy * g2);
     }
-    if (hitMarker > 0) { // X-shaped marker
-      this.frame[(cy - 1) * RENDER_W + (cx - 1)] = c;
-      this.frame[(cy + 1) * RENDER_W + (cx + 1)] = c;
-      this.frame[(cy - 1) * RENDER_W + (cx + 1)] = c;
-      this.frame[(cy + 1) * RENDER_W + (cx - 1)] = c;
+    if (hitMarker > 0) { // X-shaped marker (4 arms of 2x2 dots)
+      dot(-4, -4);
+      dot(3, 3);
+      dot(3, -4);
+      dot(-4, 3);
     }
   }
 
@@ -158,25 +165,25 @@ export class Renderer {
   drawHUD(player: Player, fps = 0, hitMarker = 0) {
     const hp = Math.max(0, Math.ceil(player.health));
     const hpCol = hp > 60 ? 0xff50e050 : hp > 25 ? 0xff50d0e0 : 0xff4040f0;
-    this.drawTextShadow(8, 8, 'HP ' + hp, hpCol, 2);
-    let ty = 26;
+    this.drawTextShadow(16, 16, 'HP ' + hp, hpCol, 4);
+    let ty = 52;
     if (player.armor > 0) {
-      this.drawTextShadow(8, ty, 'ARM ' + Math.ceil(player.armor), 0xff40c0e0, 1);
-      ty += 10;
+      this.drawTextShadow(16, ty, 'ARM ' + Math.ceil(player.armor), 0xff40c0e0, 2);
+      ty += 20;
     }
-    if (fps > 0) this.drawTextShadow(8, ty, 'FPS ' + Math.floor(fps), 0xff909090, 1);
+    if (fps > 0) this.drawTextShadow(16, ty, 'FPS ' + Math.floor(fps), 0xff909090, 2);
     const wn = WEAPON_NAMES[player.currentWeapon] ?? '?';
-    this.drawTextShadow(RENDER_W - 8 - this.textWidth(wn, 1), RENDER_H - 20, wn, 0xff30a0f0, 1);
+    this.drawTextShadow(RENDER_W - 16 - this.textWidth(wn, 2), RENDER_H - 40, wn, 0xff30a0f0, 2);
     let ammo = player.ammo;
     if (player.currentWeapon === WEAPON_ROCKET_LAUNCHER) ammo = player.rocketAmmo;
     else if (player.currentWeapon === WEAPON_PLASMA) ammo = player.plasmaAmmo;
     else if (player.currentWeapon === WEAPON_BFG) ammo = player.bfgAmmo;
     if (player.currentWeapon !== WEAPON_FIST) {
-      this.drawTextShadow(RENDER_W - 8 - this.textWidth('AMMO ' + ammo, 1), RENDER_H - 11,
-        'AMMO ' + ammo, 0xffe8e8e8, 1);
+      this.drawTextShadow(RENDER_W - 16 - this.textWidth('AMMO ' + ammo, 2), RENDER_H - 22,
+        'AMMO ' + ammo, 0xffe8e8e8, 2);
     }
-    this.drawTextShadow(8, RENDER_H - 11, 'KILLS ' + player.kills + '/' + player.totalEnemies,
-      0xffd0d0d0, 1);
+    this.drawTextShadow(16, RENDER_H - 22, 'KILLS ' + player.kills + '/' + player.totalEnemies,
+      0xffd0d0d0, 2);
     this.drawCrosshair(hitMarker);
   }
 
@@ -185,10 +192,10 @@ export class Renderer {
     const rgb = (r: number, g: number, b: number) =>
       0xff000000 | (b << 16) | (g << 8) | r;
     const bob = Math.sin(player.bobPhase) * player.bobAmount * 0.5;
-    const kick = player.weaponTimer > 0 ? player.weaponTimer * 30 : 0;
-    const S = 2; // pixel scale
+    const kick = player.weaponTimer > 0 ? player.weaponTimer * 60 : 0;
+    const S = 4; // pixel scale
     const ox = Math.floor(RENDER_W / 2 - 24 * S);
-    const oy = Math.floor(RENDER_H - 46 * S + Math.abs(bob) * 2 + kick);
+    const oy = Math.floor(RENDER_H - 46 * S + Math.abs(bob) * 4 + kick);
     const w = player.currentWeapon;
     const buf = this.frame;
     const set = (x: number, y: number, col: number) => {

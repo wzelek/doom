@@ -7,11 +7,11 @@
 constexpr int SCREEN_WIDTH = 1024;
 constexpr int SCREEN_HEIGHT = 768;
 // Internal retro resolution, upscaled with nearest-neighbour (Minecraft-style chunky pixels)
-constexpr int RENDER_W = 256;
-constexpr int RENDER_H = 192;
-constexpr int RENDER_SCALE = 4;
-constexpr int TEX_SIZE = 64;
-constexpr int TEX_LOGICAL = 16; // textures designed on a 16x16 grid (4px blocks)
+constexpr int RENDER_W = 512;
+constexpr int RENDER_H = 384;
+constexpr int RENDER_SCALE = 2;
+constexpr int TEX_SIZE = 128;
+constexpr int TEX_LOGICAL = 16; // textures designed on a 16x16 grid (8px blocks)
 constexpr int NUM_WALL_TYPES = 12;
 constexpr int NUM_SPRITE_TYPES = 8;
 constexpr int MAX_ENEMIES = 20;

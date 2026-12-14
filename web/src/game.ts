@@ -566,11 +566,11 @@ export class Game {
         buf[i] = 0xff000000 | ((bb | 0) << 16) | ((gg | 0) << 8) | (rr | 0);
       }
       const t1 = 'YOU DIED';
-      r.drawTextShadow((RENDER_W - r.textWidth(t1, 3)) / 2, RENDER_H / 2 - 24, t1, 0xff3030e0, 3);
+      r.drawTextShadow((RENDER_W - r.textWidth(t1, 6)) / 2, RENDER_H / 2 - 48, t1, 0xff3030e0, 6);
       const t2 = this.touchDevice ? 'TAP TO RESTART' : 'PRESS R TO RESTART';
-      r.drawTextShadow((RENDER_W - r.textWidth(t2, 1)) / 2, RENDER_H / 2 + 4, t2, 0xffe8e8e8, 1);
+      r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 + 8, t2, 0xffe8e8e8, 2);
       const t3 = 'KILLS ' + this.player.kills + '/' + this.player.totalEnemies;
-      r.drawTextShadow((RENDER_W - r.textWidth(t3, 1)) / 2, RENDER_H / 2 + 14, t3, 0xffd0d0d0, 1);
+      r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 28, t3, 0xffd0d0d0, 2);
     }
 
     if (this.victoryScreen) {
@@ -583,16 +583,16 @@ export class Game {
         buf[i] = 0xff000000 | ((bb | 0) << 16) | ((gg | 0) << 8) | (rr | 0);
       }
       const t1 = 'LEVEL CLEAR!';
-      r.drawTextShadow((RENDER_W - r.textWidth(t1, 3)) / 2, RENDER_H / 2 - 32, t1, 0xff50e050, 3);
+      r.drawTextShadow((RENDER_W - r.textWidth(t1, 6)) / 2, RENDER_H / 2 - 64, t1, 0xff50e050, 6);
       const mins = Math.floor(this.gameTime / 60), secs = Math.floor(this.gameTime % 60);
       const t2 = 'TIME ' + mins + ':' + String(secs).padStart(2, '0');
-      r.drawTextShadow((RENDER_W - r.textWidth(t2, 1)) / 2, RENDER_H / 2 - 8, t2, 0xffe8e8e8, 1);
+      r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 - 16, t2, 0xffe8e8e8, 2);
       const pl = this.player;
       const acc = pl.shotsFired > 0 ? Math.min(100, Math.round(pl.shotsHit * 100 / pl.shotsFired)) : 100;
       const t3 = 'KILLS ' + pl.kills + '/' + pl.totalEnemies + '  ACC ' + acc + '%';
-      r.drawTextShadow((RENDER_W - r.textWidth(t3, 1)) / 2, RENDER_H / 2 + 4, t3, 0xffe8e8e8, 1);
+      r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 8, t3, 0xffe8e8e8, 2);
       const t4 = this.touchDevice ? 'TAP TO PLAY AGAIN' : 'PRESS R TO PLAY AGAIN';
-      r.drawTextShadow((RENDER_W - r.textWidth(t4, 1)) / 2, RENDER_H / 2 + 18, t4, 0xffd0d0d0, 1);
+      r.drawTextShadow((RENDER_W - r.textWidth(t4, 2)) / 2, RENDER_H / 2 + 36, t4, 0xffd0d0d0, 2);
     }
 
     if (this.paused) {
@@ -605,7 +605,7 @@ export class Game {
         buf[i] = 0xff000000 | ((bb | 0) << 16) | ((gg | 0) << 8) | (rr | 0);
       }
       const t = this.touchDevice ? 'PAUSED' : 'PAUSED - PRESS P';
-      r.drawTextShadow((RENDER_W - r.textWidth(t, 2)) / 2, RENDER_H / 2 - 7, t, 0xfff0f0f0, 2);
+      r.drawTextShadow((RENDER_W - r.textWidth(t, 4)) / 2, RENDER_H / 2 - 14, t, 0xfff0f0f0, 4);
     }
 
     r.present();
@@ -649,10 +649,10 @@ export class Game {
   }
 
   private drawMessages(r: Renderer) {
-    let y = 44;
+    let y = 88;
     for (const m of this.messages) {
-      r.drawTextShadow(8, y, m.text, m.color, 1);
-      y += 10;
+      r.drawTextShadow(16, y, m.text, m.color, 2);
+      y += 20;
     }
   }
 

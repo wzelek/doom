@@ -523,10 +523,10 @@ void Game::drawWeapon() {
     };
 
     float bob = sinf(player_.bobPhase) * player_.bobAmount * 0.5f;
-    float kick = player_.weaponTimer > 0 ? player_.weaponTimer * 30 : 0;
-    const int S = 2;
+    float kick = player_.weaponTimer > 0 ? player_.weaponTimer * 60 : 0;
+    const int S = 4;
     const int ox = RENDER_W / 2 - 24 * S;
-    const int oy = (int)(RENDER_H - 46 * S + fabsf(bob) * 2 + kick);
+    const int oy = (int)(RENDER_H - 46 * S + fabsf(bob) * 4 + kick);
     WeaponType w = player_.currentWeapon;
 
     // scale logical coords by S
@@ -602,17 +602,17 @@ void Game::drawHUD() {
     int hp = (int)(player_.health + 0.5f);
     if (hp < 0) hp = 0;
     uint32_t hpCol = hp > 60 ? 0xff50e050u : hp > 25 ? 0xff50d0e0u : 0xff4040f0u;
-    renderer_.drawTextShadow(8, 8, snprintf(buf, sizeof(buf), "HP %d", hp) ? buf : buf, hpCol, 2);
-    int ty = 26;
+    renderer_.drawTextShadow(16, 16, snprintf(buf, sizeof(buf), "HP %d", hp) ? buf : buf, hpCol, 4);
+    int ty = 52;
     if (player_.armor > 0) {
-        renderer_.drawTextShadow(8, ty, snprintf(buf, sizeof(buf), "ARM %d", (int)player_.armor) ? buf : buf, 0xff40c0e0u, 1);
-        ty += 10;
+        renderer_.drawTextShadow(16, ty, snprintf(buf, sizeof(buf), "ARM %d", (int)player_.armor) ? buf : buf, 0xff40c0e0u, 2);
+        ty += 20;
     }
     if (fps_ > 0) {
-        renderer_.drawTextShadow(8, ty, snprintf(buf, sizeof(buf), "FPS %d", (int)fps_) ? buf : buf, 0xff909090u, 1);
+        renderer_.drawTextShadow(16, ty, snprintf(buf, sizeof(buf), "FPS %d", (int)fps_) ? buf : buf, 0xff909090u, 2);
     }
     const char* wn = WEAPON_NAMES[player_.currentWeapon];
-    renderer_.drawTextShadow(RENDER_W - 8 - renderer_.textWidth(wn, 1), RENDER_H - 20, wn, 0xff30a0f0u, 1);
+    renderer_.drawTextShadow(RENDER_W - 16 - renderer_.textWidth(wn, 2), RENDER_H - 40, wn, 0xff30a0f0u, 2);
     int ammo = player_.ammo;
     switch (player_.currentWeapon) {
         case WEAPON_ROCKET_LAUNCHER: ammo = player_.rocketAmmo; break;
@@ -622,36 +622,42 @@ void Game::drawHUD() {
     }
     if (player_.currentWeapon != WEAPON_FIST) {
         snprintf(buf, sizeof(buf), "AMMO %d", ammo);
-        renderer_.drawTextShadow(RENDER_W - 8 - renderer_.textWidth(buf, 1), RENDER_H - 11,
-            buf, 0xffe8e8e8u, 1);
+        renderer_.drawTextShadow(RENDER_W - 16 - renderer_.textWidth(buf, 2), RENDER_H - 22,
+            buf, 0xffe8e8e8u, 2);
     }
-    renderer_.drawTextShadow(8, RENDER_H - 11,
+    renderer_.drawTextShadow(16, RENDER_H - 22,
         snprintf(buf, sizeof(buf), "KILLS %d/%d", player_.kills, player_.totalEnemies) ? buf : buf,
-        0xffd0d0d0u, 1);
+        0xffd0d0d0u, 2);
 
-    // crosshair (+ hit marker flash when an enemy is hit)
+    // crosshair (+ hit marker flash when an enemy is hit), 2x2 pixel dots
     uint32_t* fb = renderer_.frame();
     int cx = RENDER_W / 2, cy = RENDER_H / 2;
     uint32_t chCol = hitMarker_ > 0 ? 0xff4040ffu : 0xffe0e0e0u; // red flash on hit
     int dxs[4] = {-1, 1, 0, 0}, dys[4] = {0, 0, -1, 1};
-    int reach = hitMarker_ > 0 ? 2 : 1;
+    auto dot = [&](int x, int y) {
+        fb[y * RENDER_W + x] = chCol;
+        fb[y * RENDER_W + x + 1] = chCol;
+        fb[(y + 1) * RENDER_W + x] = chCol;
+        fb[(y + 1) * RENDER_W + x + 1] = chCol;
+    };
+    int g1 = 2, g2 = hitMarker_ > 0 ? 6 : 4;
     for (int i = 0; i < 4; i++) {
-        fb[(cy + dys[i]) * RENDER_W + (cx + dxs[i])] = chCol;
-        fb[(cy + dys[i] * (reach + 1)) * RENDER_W + (cx + dxs[i] * (reach + 1))] = chCol;
+        dot(cx + dxs[i] * g1, cy + dys[i] * g1);
+        dot(cx + dxs[i] * g2, cy + dys[i] * g2);
     }
-    if (hitMarker_ > 0) {
-        fb[(cy - 1) * RENDER_W + (cx - 1)] = chCol;
-        fb[(cy + 1) * RENDER_W + (cx + 1)] = chCol;
-        fb[(cy - 1) * RENDER_W + (cx + 1)] = chCol;
-        fb[(cy + 1) * RENDER_W + (cx - 1)] = chCol;
+    if (hitMarker_ > 0) { // X-shaped marker (4 arms of 2x2 dots)
+        dot(cx - 4, cy - 4);
+        dot(cx + 3, cy + 3);
+        dot(cx + 3, cy - 4);
+        dot(cx - 4, cy + 3);
     }
 }
 
 void Game::drawMessages() {
-    int y = 44;
+    int y = 88;
     for (const auto& m : messages_) {
-        renderer_.drawTextShadow(8, y, m.text.c_str(), m.color, 1);
-        y += 10;
+        renderer_.drawTextShadow(16, y, m.text.c_str(), m.color, 2);
+        y += 20;
     }
 }
 
@@ -686,8 +692,8 @@ void Game::applyDamageFlash() {
 
 void Game::drawMinimap() {
     // 11x11 cell window around the player, top-right corner of the back-buffer
-    const int cell = 1;
-    const int ox = RENDER_W - 13, oy = 2;
+    const int cell = 2;
+    const int ox = RENDER_W - 13 * cell, oy = 2;
     static const uint32_t wallCols[12] = {
         0xff000000u, 0xff7d7d7du, 0xff3c5496u, 0xffaca5a5u, 0xff487da0u,
         0xff94c9d4u, 0xff5e5555u, 0xff42769bu, 0xff706e6eu, 0xff4a7a5du,
@@ -707,9 +713,9 @@ void Game::drawMinimap() {
         if (e.state == ENTITY_DEAD) continue;
         float gx = e.x - player_.x, gy = e.y - player_.y;
         if (fabsf(gx) > 5.5f || fabsf(gy) > 5.5f) continue;
-        renderer_.fillRect(ox + (int)(gx + 5.5f), oy + (int)(gy + 5.5f), cell, cell, 0xff4040e0u);
+        renderer_.fillRect(ox + (int)((gx + 5.5f) * cell), oy + (int)((gy + 5.5f) * cell), cell, cell, 0xff4040e0u);
     }
-    renderer_.fillRect(ox + 5, oy + 5, cell, cell, 0xff70e040u);
+    renderer_.fillRect(ox + 5 * cell, oy + 5 * cell, cell, cell, 0xff70e040u);
 }
 
 void Game::render() {
@@ -745,11 +751,11 @@ void Game::render() {
             int bb = (int)(((c >> 16) & 255) * 0.25f);
             buf[i] = 0xff000000u | ((bb << 16) & 0xff0000) | ((gg << 8) & 0xff00) | (rr & 0xff);
         }
-        renderer_.drawTextCentered("YOU DIED", RENDER_H / 2 - 24, 0xff3030e0u, 3);
-        renderer_.drawTextCentered("PRESS R TO RESTART", RENDER_H / 2 + 4, 0xffe8e8e8u, 1);
+        renderer_.drawTextCentered("YOU DIED", RENDER_H / 2 - 48, 0xff3030e0u, 6);
+        renderer_.drawTextCentered("PRESS R TO RESTART", RENDER_H / 2 + 8, 0xffe8e8e8u, 2);
         char tbuf[64];
         snprintf(tbuf, sizeof(tbuf), "KILLS %d/%d", player_.kills, player_.totalEnemies);
-        renderer_.drawTextCentered(tbuf, RENDER_H / 2 + 14, 0xffd0d0d0u, 1);
+        renderer_.drawTextCentered(tbuf, RENDER_H / 2 + 28, 0xffd0d0d0u, 2);
     }
 
     if (victoryScreen_) {
@@ -761,14 +767,14 @@ void Game::render() {
             int bb = (int)(((c >> 16) & 255) * 0.45f);
             vbuf[i] = 0xff000000u | ((bb << 16) & 0xff0000) | ((gg << 8) & 0xff00) | (rr & 0xff);
         }
-        renderer_.drawTextCentered("LEVEL CLEAR!", RENDER_H / 2 - 32, 0xff50e050u, 3);
+        renderer_.drawTextCentered("LEVEL CLEAR!", RENDER_H / 2 - 64, 0xff50e050u, 6);
         char tbuf[64];
         snprintf(tbuf, sizeof(tbuf), "TIME %d:%02d", (int)gameTime_ / 60, (int)gameTime_ % 60);
-        renderer_.drawTextCentered(tbuf, RENDER_H / 2 - 8, 0xffe8e8e8u, 1);
+        renderer_.drawTextCentered(tbuf, RENDER_H / 2 - 16, 0xffe8e8e8u, 2);
         int acc = player_.shotsFired > 0 ? player_.shotsHit * 100 / player_.shotsFired : 100;
         snprintf(tbuf, sizeof(tbuf), "KILLS %d/%d  ACC %d%%", player_.kills, player_.totalEnemies, std::min(100, acc));
-        renderer_.drawTextCentered(tbuf, RENDER_H / 2 + 4, 0xffe8e8e8u, 1);
-        renderer_.drawTextCentered("PRESS R TO PLAY AGAIN", RENDER_H / 2 + 18, 0xffd0d0d0u, 1);
+        renderer_.drawTextCentered(tbuf, RENDER_H / 2 + 8, 0xffe8e8e8u, 2);
+        renderer_.drawTextCentered("PRESS R TO PLAY AGAIN", RENDER_H / 2 + 36, 0xffd0d0d0u, 2);
     }
 
     if (paused_) {
@@ -780,7 +786,7 @@ void Game::render() {
             int bb = (int)(((c >> 16) & 255) * 0.3f);
             buf[i] = 0xff000000u | ((bb << 16) & 0xff0000) | ((gg << 8) & 0xff00) | (rr & 0xff);
         }
-        renderer_.drawTextCentered("PAUSED - PRESS P", RENDER_H / 2 - 7, 0xfff0f0f0u, 2);
+        renderer_.drawTextCentered("PAUSED - PRESS P", RENDER_H / 2 - 14, 0xfff0f0f0u, 4);
     }
 
     drawMinimap();

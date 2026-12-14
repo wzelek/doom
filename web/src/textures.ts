@@ -10,7 +10,7 @@ import {
 
 export type Texture = Uint32Array;
 
-const B = 4; // block size: logical pixel -> 4x4 real pixels
+const B = TEX_SIZE / TEX_LOGICAL; // block size: logical pixel -> BxB real pixels
 
 // ---- helpers -------------------------------------------------------------
 

@@ -65,7 +65,7 @@ void Raycaster::render(const Player& player, const Map& map,
             if (y < horizon * 0.8f) {
                 float az = rad * 180.0f / (float)M_PI + (x - W / 2) * degPerPx;
                 int cu = (int)floorf(az / 5.0f);
-                int cv = (int)floorf(y / 6.0f);
+                int cv = (int)floorf(y / 12.0f);
                 float h = hashf(cu, cv, 31);
                 if (h > 0.74f) {
                     float fade = std::min(1.0f, (horizon * 0.8f - y) / (horizon * 0.35f));
@@ -292,10 +292,10 @@ void Raycaster::render(const Player& player, const Map& map,
 
         // Health bar above damaged enemies (hidden when occluded)
         if (it.hpFrac >= 0 && !it.dying) {
-            int barY = std::max(1, drawStartY - 3);
+            int barY = std::max(2, drawStartY - 6);
             int cx = (int)screenX;
             if (cx >= 0 && cx < W && transformY < zbuf[cx]) {
-                int bw = std::max(6, std::min(24, (int)(spriteW * 0.7f)));
+                int bw = std::max(12, std::min(48, (int)(spriteW * 0.7f)));
                 int bx = cx - bw / 2;
                 int fill = std::max(1, (int)std::round(bw * it.hpFrac));
                 uint32_t col = it.hpFrac > 0.5f ? 0xff50e050u :
@@ -303,10 +303,12 @@ void Raycaster::render(const Player& player, const Map& map,
                 for (int sx = bx; sx < bx + bw; sx++) {
                     if (sx < 0 || sx >= W) continue;
                     buf[barY * W + sx] = 0xff101010u; // dark backdrop
+                    buf[(barY + 1) * W + sx] = 0xff101010u;
                 }
                 for (int sx = bx; sx < bx + fill; sx++) {
                     if (sx < 0 || sx >= W) continue;
                     buf[barY * W + sx] = col;
+                    buf[(barY + 1) * W + sx] = col;
                 }
             }
         }
