@@ -1,19 +1,21 @@
-import { SCREEN_W, SCREEN_H } from './types.js';
 import { Game, keys } from './game.js';
 import { isTouchDevice, initTouchControls } from './touch.js';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { Net } from './net.js';
 
+// Two layered canvases in #stage: the 3D world (WebGL/three.js) below and the
+// transparent 2D HUD canvas on top. Both are 512x384 internally and upscaled
+// with nearest-neighbour by CSS (chunky retro look). The HUD canvas stays the
+// pointer-lock / click target.
+const glCanvas = document.getElementById('gl-canvas') as HTMLCanvasElement;
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
-canvas.width = SCREEN_W;
-canvas.height = SCREEN_H;
 
 const overlay = document.getElementById('overlay') as HTMLElement;
 
 keys.init();
 
 export const game = new Game();
-game.init(canvas);
+game.init(glCanvas, canvas);
 
 // Expose on window for Puppeteer / external access
 (window as any).game = game;

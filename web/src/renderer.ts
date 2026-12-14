@@ -1,9 +1,10 @@
-// Retro renderer: draws into a 512x384 Uint32 back-buffer, then upscales
-// 2x to a 1024x768 canvas with nearest-neighbour (chunky Minecraft look).
+// Retro HUD renderer: draws onto a 512x384 2D canvas layered over the
+// Three.js world canvas (both upscaled with nearest-neighbour by CSS —
+// chunky Minecraft look). The 3D world itself lives in scene3d.ts.
 // Includes a bitmap pixel font for HUD text (no TTF dependency).
 
 import {
-  SCREEN_W, SCREEN_H, RENDER_W, RENDER_H, RENDER_SCALE,
+  RENDER_W, RENDER_H,
   PI, MAP_W, MAP_H, WALL_COLORS, WEAPON_NAMES,
   WEAPON_FIST, WEAPON_ROCKET_LAUNCHER, WEAPON_PLASMA, WEAPON_BFG,
 } from './types.js';
@@ -75,58 +76,65 @@ function glyph(ch: string): Uint8Array {
   return g;
 }
 
+// ABGR word -> css rgb() string
+function css(color: number): string {
+  return 'rgb(' + (color & 255) + ',' + ((color >> 8) & 255) + ',' + ((color >> 16) & 255) + ')';
+}
+
 // ---- renderer -----------------------------------------------------------------
 
 export class Renderer {
   ctx: CanvasRenderingContext2D;
-  back: ImageData;
-  px: Uint8ClampedArray;
+  private vignette: HTMLCanvasElement;
 
   constructor(canvas: HTMLCanvasElement) {
-    canvas.width = SCREEN_W;
-    canvas.height = SCREEN_H;
+    canvas.width = RENDER_W;
+    canvas.height = RENDER_H;
     this.ctx = canvas.getContext('2d')!;
     this.ctx.imageSmoothingEnabled = false;
-    this.back = this.ctx.createImageData(RENDER_W, RENDER_H);
-    this.px = this.back.data;
+    this.vignette = this.genVignette();
   }
 
-  // Present back-buffer upscaled to the screen (nearest neighbour via drawImage)
-  present() {
-    // Write RGBA bytes (ImageData is RGBA order; our buffer is ABGR words)
-    const buf = new Uint32Array(this.px.buffer);
-    buf.set(this.frame);
-    this.ctx.putImageData(this.back, 0, 0);
-    this.ctx.imageSmoothingEnabled = false;
-    this.ctx.drawImage(this.ctx.canvas, 0, 0, RENDER_W, RENDER_H,
-      0, 0, RENDER_W * RENDER_SCALE, RENDER_H * RENDER_SCALE);
+  // Soft corner darkening for depth (precomputed, same curve the raycaster used)
+  private genVignette(): HTMLCanvasElement {
+    const cv = document.createElement('canvas');
+    cv.width = RENDER_W; cv.height = RENDER_H;
+    const ctx = cv.getContext('2d')!;
+    const img = ctx.createImageData(RENDER_W, RENDER_H);
+    const d = img.data;
+    const cx = RENDER_W / 2, cy = RENDER_H / 2;
+    const inv = 1 / Math.hypot(cx, cy);
+    for (let y = 0; y < RENDER_H; y++) {
+      for (let x = 0; x < RENDER_W; x++) {
+        const dx = (x - cx) * inv, dy = (y - cy) * inv;
+        const dist = Math.sqrt(dx * dx + dy * dy); // 0 centre -> 1 corner
+        const f = 1 - 0.30 * Math.pow(Math.max(0, dist - 0.45) / 0.55, 2.2);
+        const i = (y * RENDER_W + x) * 4;
+        d[i + 3] = ((1 - f) * 255) | 0;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+    return cv;
   }
 
-  frame = new Uint32Array(RENDER_W * RENDER_H);
-
-  clearFrame() {
-    this.frame.fill(0xff000000);
+  // Clear to transparent + vignette (the 3D world shows through from below)
+  beginFrame() {
+    this.ctx.clearRect(0, 0, RENDER_W, RENDER_H);
+    this.ctx.drawImage(this.vignette, 0, 0);
   }
 
-  // Draw a text string in the pixel font at (x, y) in back-buffer coords
+  // Draw a text string in the pixel font at (x, y)
   drawText(x: number, y: number, text: string, color: number, scale = 1) {
-    const buf = this.frame;
+    const ctx = this.ctx;
+    ctx.fillStyle = css(color);
     let cx = x | 0;
     for (const ch of text) {
       if (ch === ' ') { cx += 6 * scale; continue; }
       const g = glyph(ch);
-      for (let gy = 0; gy < 7; gy++) {
-        for (let gx = 0; gx < 5; gx++) {
-          if (!g[gy * 5 + gx]) continue;
-          for (let sy = 0; sy < scale; sy++)
-            for (let sx = 0; sx < scale; sx++) {
-              const px = cx + gx * scale + sx;
-              const py = (y | 0) + gy * scale + sy;
-              if (px < 0 || py < 0 || px >= RENDER_W || py >= RENDER_H) continue;
-              buf[py * RENDER_W + px] = color;
-            }
-        }
-      }
+      for (let gy = 0; gy < 7; gy++)
+        for (let gx = 0; gx < 5; gx++)
+          if (g[gy * 5 + gx])
+            ctx.fillRect(cx + gx * scale, (y | 0) + gy * scale, scale, scale);
       cx += 6 * scale;
     }
   }
@@ -138,15 +146,18 @@ export class Renderer {
 
   textWidth(text: string, scale = 1) { return text.length * 6 * scale - scale; }
 
+  // Semi-transparent dark plate behind HUD text — readability over bright sky
+  drawPlate(x: number, y: number, w: number, h: number) {
+    this.ctx.fillStyle = 'rgba(3,3,6,0.48)';
+    this.ctx.fillRect(x | 0, y | 0, Math.ceil(w), Math.ceil(h));
+  }
+
   drawCrosshair(hitMarker = 0) {
     const cx = RENDER_W / 2, cy = RENDER_H / 2;
     const c = hitMarker > 0 ? 0xff4040ff : 0xffe0e0e0; // red flash on hit
     const dot = (x: number, y: number) => { // 2x2 pixel dot
-      const px = cx + x, py = cy + y;
-      this.frame[py * RENDER_W + px] = c;
-      this.frame[py * RENDER_W + px + 1] = c;
-      this.frame[(py + 1) * RENDER_W + px] = c;
-      this.frame[(py + 1) * RENDER_W + px + 1] = c;
+      this.ctx.fillStyle = css(c);
+      this.ctx.fillRect(cx + x, cy + y, 2, 2);
     };
     const g1 = 2, g2 = hitMarker > 0 ? 6 : 4;
     for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
@@ -165,50 +176,59 @@ export class Renderer {
   drawHUD(player: Player, fps = 0, hitMarker = 0) {
     const hp = Math.max(0, Math.ceil(player.health));
     const hpCol = hp > 60 ? 0xff50e050 : hp > 25 ? 0xff50d0e0 : 0xff4040f0;
-    this.drawTextShadow(16, 16, 'HP ' + hp, hpCol, 4);
+    const hpText = 'HP ' + hp;
+    this.drawPlate(10, 10, this.textWidth(hpText, 4) + 12, 34);
+    this.drawTextShadow(16, 16, hpText, hpCol, 4);
     let ty = 52;
     if (player.armor > 0) {
-      this.drawTextShadow(16, ty, 'ARM ' + Math.ceil(player.armor), 0xff40c0e0, 2);
+      const armText = 'ARM ' + Math.ceil(player.armor);
+      this.drawPlate(10, ty - 5, this.textWidth(armText, 2) + 12, 19);
+      this.drawTextShadow(16, ty, armText, 0xff40c0e0, 2);
       ty += 20;
     }
-    if (fps > 0) this.drawTextShadow(16, ty, 'FPS ' + Math.floor(fps), 0xff909090, 2);
+    if (fps > 0) {
+      const fpsText = 'FPS ' + Math.floor(fps);
+      this.drawPlate(10, ty - 5, this.textWidth(fpsText, 2) + 12, 19);
+      this.drawTextShadow(16, ty, fpsText, 0xff909090, 2);
+    }
     const wn = WEAPON_NAMES[player.currentWeapon] ?? '?';
-    this.drawTextShadow(RENDER_W - 16 - this.textWidth(wn, 2), RENDER_H - 40, wn, 0xff30a0f0, 2);
     let ammo = player.ammo;
     if (player.currentWeapon === WEAPON_ROCKET_LAUNCHER) ammo = player.rocketAmmo;
     else if (player.currentWeapon === WEAPON_PLASMA) ammo = player.plasmaAmmo;
     else if (player.currentWeapon === WEAPON_BFG) ammo = player.bfgAmmo;
-    if (player.currentWeapon !== WEAPON_FIST) {
-      this.drawTextShadow(RENDER_W - 16 - this.textWidth('AMMO ' + ammo, 2), RENDER_H - 22,
-        'AMMO ' + ammo, 0xffe8e8e8, 2);
+    const ammoText = player.currentWeapon !== WEAPON_FIST ? 'AMMO ' + ammo : '';
+    const wW = Math.max(this.textWidth(wn, 2), this.textWidth(ammoText, 2)) + 12;
+    const wH = ammoText ? 42 : 22;
+    this.drawPlate(RENDER_W - 16 - wW, RENDER_H - 46, wW, wH);
+    this.drawTextShadow(RENDER_W - 16 - this.textWidth(wn, 2), RENDER_H - 40, wn, 0xff30a0f0, 2);
+    if (ammoText) {
+      this.drawTextShadow(RENDER_W - 16 - this.textWidth(ammoText, 2), RENDER_H - 22,
+        ammoText, 0xffe8e8e8, 2);
     }
-    this.drawTextShadow(16, RENDER_H - 22, 'KILLS ' + player.kills + '/' + player.totalEnemies,
-      0xffd0d0d0, 2);
+    const killText = 'KILLS ' + player.kills + '/' + player.totalEnemies;
+    this.drawPlate(10, RENDER_H - 28, this.textWidth(killText, 2) + 12, 19);
+    this.drawTextShadow(16, RENDER_H - 22, killText, 0xffd0d0d0, 2);
     this.drawCrosshair(hitMarker);
   }
 
-  // Weapon sprite drawn as chunky pixel gun in bottom-center (procedural, 2x scale)
+  // Weapon sprite drawn as chunky pixel gun in bottom-center (procedural, 4x scale)
   drawWeapon(player: Player) {
     const rgb = (r: number, g: number, b: number) =>
-      0xff000000 | (b << 16) | (g << 8) | r;
+      'rgb(' + r + ',' + g + ',' + b + ')';
+    const ctx = this.ctx;
     const bob = Math.sin(player.bobPhase) * player.bobAmount * 0.5;
     const kick = player.weaponTimer > 0 ? player.weaponTimer * 60 : 0;
     const S = 4; // pixel scale
     const ox = Math.floor(RENDER_W / 2 - 24 * S);
     const oy = Math.floor(RENDER_H - 46 * S + Math.abs(bob) * 4 + kick);
     const w = player.currentWeapon;
-    const buf = this.frame;
-    const set = (x: number, y: number, col: number) => {
-      const px = ox + x * S, py = oy + y * S;
-      for (let dy = 0; dy < S; dy++)
-        for (let dx = 0; dx < S; dx++) {
-          const qx = px + dx, qy = py + dy;
-          if (qx >= 0 && qy >= 0 && qx < RENDER_W && qy < RENDER_H)
-            buf[qy * RENDER_W + qx] = col;
-        }
+    const set = (x: number, y: number, col: string) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(ox + x * S, oy + y * S, S, S);
     };
-    const rect = (x0: number, y0: number, x1: number, y1: number, col: number) => {
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) set(x, y, col);
+    const rect = (x0: number, y0: number, x1: number, y1: number, col: string) => {
+      ctx.fillStyle = col;
+      ctx.fillRect(ox + x0 * S, oy + y0 * S, (x1 - x0 + 1) * S, (y1 - y0 + 1) * S);
     };
     const dark = rgb(58, 58, 66), mid = rgb(108, 108, 118), light = rgb(156, 156, 166);
     const wood = rgb(138, 106, 60), skin = rgb(200, 152, 120);
@@ -270,17 +290,35 @@ export class Renderer {
     }
   }
 
-  // Minimap in the top-right corner
+  // Brief warm screen flash when firing (f: 0..0.16, from weaponTimer)
+  drawMuzzleFlash(f: number) {
+    this.ctx.fillStyle = 'rgba(255,236,196,' + (f * 0.5).toFixed(3) + ')';
+    this.ctx.fillRect(0, 0, RENDER_W, RENDER_H);
+  }
+
+  // Red wash when hurt (f: 0..0.4, from hurtTimer)
+  drawDamageFlash(f: number) {
+    this.ctx.fillStyle = 'rgba(210,30,20,' + (f * 0.5).toFixed(3) + ')';
+    this.ctx.fillRect(0, 0, RENDER_W, RENDER_H);
+  }
+
+  // Full-screen tint (death / victory / pause dimming)
+  drawTint(fill: string) {
+    this.ctx.fillStyle = fill;
+    this.ctx.fillRect(0, 0, RENDER_W, RENDER_H);
+  }
+
+  // Minimap in the top-right corner (drawn last, so screen tints don't dim it)
   drawMinimap(player: Player, map: Map, enemies: { x: number; y: number; isDead: boolean }[]) {
     const ctx = this.ctx;
-    const cell = 4;
+    const cell = 3;
     const size = 11 * cell;
-    const mx = SCREEN_W - size - 16, my = 16;
+    const mx = RENDER_W - size - 12, my = 12;
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     ctx.globalAlpha = 0.75;
     ctx.fillStyle = '#101418';
-    ctx.fillRect(mx - 4, my - 4, size + 8, size + 8);
+    ctx.fillRect(mx - 3, my - 3, size + 6, size + 6);
     const rad = player.angle * PI / 180;
     for (let gy = -5; gy <= 5; gy++) {
       for (let gx = -5; gx <= 5; gx++) {

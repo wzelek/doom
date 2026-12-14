@@ -1,6 +1,6 @@
 // Minecraft-style procedural pixel-art textures.
-// Textures are 64x64 but designed on a 16x16 logical grid (each logical
-// pixel is a 4x4 block), giving the chunky blocky Minecraft look.
+// Textures are 128x128 but designed on a 16x16 logical grid (each logical
+// pixel is an 8x8 block), giving the chunky blocky Minecraft look.
 // Pixel format: Uint32 ABGR (little-endian) — directly usable as ImageData.
 
 import {
@@ -249,17 +249,23 @@ function genLog(): Texture {
   return t;
 }
 
-// 11. Lava (bright molten blobs with dark crust)
+// 11. Lava — cracked basalt plates with glowing seams and hot spots
 function genLava(): Texture {
   const t = newTex();
   eachLogical((lx, ly) => {
-    const v = hash(lx, ly, 23);
+    const inX = lx % 5, inY = ly % 5;             // position inside the crust plate
+    const pid = hash(Math.floor(lx / 5), Math.floor(ly / 5), 33); // plate identity
     let r: number, g: number, b: number;
-    if (v > 0.78) { r = 252; g = 176; b = 44; }        // bright molten
-    else if (v < 0.2) { r = 148; g = 44; b = 10; }     // dark crust
-    else {
-      const n = (hash(lx, ly, 24) - 0.5) * 30;
-      r = 216 + n; g = 96 + n * 0.6; b = 16;
+    if (inX === 0 || inY === 0) {                 // seam: white-hot melt between plates
+      const heat = hash(lx, ly, 34);
+      r = 255; g = 158 + heat * 84; b = 34 + heat * 60;
+    } else if (inX === 1 || inY === 1) {          // plate edge cooling towards the seam
+      const heat = hash(lx, ly, 35);
+      r = 232 + heat * 22; g = 96 + heat * 58; b = 14;
+    } else {                                      // crust plate: dark basalt
+      const n = (hash(lx, ly, 36) - 0.5) * 26;
+      r = 116 + n + pid * 34; g = 40 + n * 0.5 + pid * 12; b = 12;
+      if (pid > 0.8 && hash(lx, ly, 37) > 0.5) { r = 226; g = 112; b = 20; } // hot spot
     }
     for (let dy = 0; dy < B; dy++)
       for (let dx = 0; dx < B; dx++)
@@ -346,14 +352,19 @@ function genBarricade(): Texture {
   return t;
 }
 
-// Floor: grass (Minecraft grass top)
+// Floor: grass (Minecraft grass top) — layered noise, dark blades and
+// sun-lit tips so close-up ground reads as meadow, not flat green.
 function genGrass(): Texture {
   const t = newTex();
   eachLogical((lx, ly) => {
     let r = 104, g = 160, b = 66;
     const n = (hash(lx, ly, 25) - 0.5) * 36;
     r += n * 0.6; g += n; b += n * 0.5;
-    if (hash(lx, ly, 27) < 0.07) { r -= 16; g -= 20; b -= 10; } // dark blades
+    // broad tonal drift so neighbouring blades differ in hue, not just value
+    const m = (hash(lx >> 2, ly >> 2, 26) - 0.5) * 14;
+    r += m * 0.5; g += m * 0.3; b -= m * 0.4;
+    if (hash(lx, ly, 27) < 0.08) { r -= 18; g -= 22; b -= 10; } // dark blades
+    else if (hash(lx, ly, 28) > 0.90) { r += 26; g += 30; b += 6; } // sun-lit tips
     for (let dy = 0; dy < B; dy++)
       for (let dx = 0; dx < B; dx++)
         px(t, lx * B + dx, ly * B + dy, r, g, b);

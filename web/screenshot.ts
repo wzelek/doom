@@ -80,7 +80,9 @@ async function main() {
   console.log('Launching browser...');
   const browser = await puppeteer.launch({
     headless: 'new',
-    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
+    args: ['--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage',
+      // software WebGL for headless (three.js needs a GL context)
+      '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
   });
 
   const page = await browser.newPage();
@@ -242,6 +244,20 @@ async function main() {
     g.render();
   });
   await ss(page, '10_bfg');
+
+  // 12: lava field close-up — cracked plates with glowing seams, animated scroll
+  console.log('12: lava');
+  await page.evaluate(() => {
+    const g = (window as any).game;
+    const p = g.player;
+    g.particles.length = 0;
+    g.projectiles.length = 0;
+    p.x = 17.5; p.y = 12.4; p.angle = 90; p.pitch = 0; // face south: lava rows 14/16
+    g.enemies.forEach((e: any, i: number) => { e.x = 27.5; e.y = 2.5 + (i % 5) * 0.5; });
+    g.update(1 / 60);
+    g.render();
+  });
+  await ss(page, '12_lava');
 
   // 11: victory screen with stats
   console.log('11: victory');

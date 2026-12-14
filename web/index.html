@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Doomcraft - Raycasting FPS</title>
+  <title>Doomcraft - 3D FPS (Three.js)</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     /* manipulation: no double-tap zoom, but taps still produce click events.
@@ -47,14 +47,23 @@
       outline: 4px solid rgba(0, 0, 0, 0.65);
       box-shadow: 0 0 70px rgba(210, 45, 20, 0.16), inset 0 0 46px rgba(0, 0, 0, 0.65);
     }
-    /* Letterbox: keep the 4:3 aspect instead of stretching */
-    #game-canvas {
-      touch-action: none; /* block scroll/zoom while playing */
-      image-rendering: pixelated;
-      image-rendering: crisp-edges;
+    /* Letterbox: keep the 4:3 aspect instead of stretching.
+       The 3D world (WebGL) canvas and the 2D HUD canvas are stacked inside
+       and both upscaled nearest-neighbour for the chunky retro look. */
+    #stage {
+      position: relative;
       width: min(100vw, calc(100vh * 4 / 3));
       height: min(100vh, calc(100vw * 3 / 4));
       background: #000;
+    }
+    #stage canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      touch-action: none; /* block scroll/zoom while playing */
+      image-rendering: pixelated;
+      image-rendering: crisp-edges;
     }
     #overlay h1 {
       font-size: clamp(38px, 9vw, 74px);
@@ -244,11 +253,14 @@
   </style>
 </head>
 <body>
-  <canvas id="game-canvas"></canvas>
+  <div id="stage">
+    <canvas id="gl-canvas"></canvas>
+    <canvas id="game-canvas"></canvas>
+  </div>
   <div id="overlay">
     <div class="menu">
       <h1>DOOMCRAFT</h1>
-      <p class="tagline">Raycasting FPS · DOOM meets Minecraft</p>
+      <p class="tagline">Three.js FPS · DOOM meets Minecraft</p>
       <div class="controls desktop-help">
         <div class="row"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move / strafe</span></div>
         <div class="row"><span class="keys"><kbd>Mouse</kbd><kbd>◀</kbd><kbd>▶</kbd></span><span>Look around</span></div>

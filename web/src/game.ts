@@ -10,7 +10,7 @@ import { Player } from './player.js';
 import { Enemy, Projectile, Pickup, Particle } from './entities.js';
 import { Map, WALL_MAP, ENEMY_SPAWNS, NUM_ENEMY_SPAWNS,
   PICKUP_SPAWNS, NUM_PICKUP_SPAWNS } from './map.js';
-import { Raycaster, RemoteSprite } from './raycaster.js';
+import { World3D, RemoteSprite } from './scene3d.js';
 import { Renderer } from './renderer.js';
 import { SoundManager } from './sound.js';
 import { generateAllTextures } from './textures.js';
@@ -44,8 +44,15 @@ export class RemotePlayer {
 
   constructor(id: number, name: string) { this.id = id; this.name = name; }
 
-  // Enemy melee lands here on the host; damage is broadcast as a phit event
-  takeHit(dmg: number) { this.pendingHits.push(Math.round(dmg)); }
+  // Enemy melee lands here on the host; damage is broadcast as a phit event.
+  // The host is authoritative, so it also applies the damage locally (HP,
+  // roster display and the death check below); clients only ever receive
+  // phit events and subtract from rm.hp directly.
+  takeHit(dmg: number) {
+    const d = Math.round(dmg);
+    this.pendingHits.push(d);
+    this.hp = Math.max(0, this.hp - d);
+  }
 }
 
 export class Game {
@@ -56,10 +63,9 @@ export class Game {
   private pickups: Pickup[] = [];
   private particles: Particle[] = [];
   private messages: Message[] = [];
-  private raycaster = new Raycaster();
+  private world: World3D | null = null;
   private renderer!: Renderer;
   private soundManager = new SoundManager();
-  private zbuf = new Float64Array(RENDER_W);
   private gameTime = 0;
   hitMarker = 0;     // crosshair flashes when an enemy is hit
   shakeTimer = 0;    // screen shake
@@ -125,12 +131,13 @@ export class Game {
     if (this.player.pitch < -pitchLimit) this.player.pitch = -pitchLimit;
   }
 
-  init(canvas: HTMLCanvasElement) {
+  init(glCanvas: HTMLCanvasElement, hudCanvas: HTMLCanvasElement) {
     generateAllTextures();
     this.map.load(WALL_MAP);
-    this.renderer = new Renderer(canvas);
+    this.resetGame(); // fills enemies/pickups -> sprite pool sizes for the 3D world
+    this.renderer = new Renderer(hudCanvas);
     this.soundManager.init();
-    this.resetGame();
+    this.world = new World3D(glCanvas, this.enemies.length, this.pickups.length, 15);
   }
 
   resetGame() {
@@ -161,12 +168,14 @@ export class Game {
     this.enTgtX.length = this.enTgtY.length = 0;
   }
 
-  // MP: get back up after death — keeps kills/weapons/ammo (arcade respawn)
+  // MP: get back up after death — keeps weapons/ammo, resets the kill count
+  // for the new life (arcade respawn)
   respawn() {
     const p = this.player;
     p.x = 5.5; p.y = 5.5;
     p.health = p.maxHealth;
     p.hurtTimer = 0;
+    p.kills = 0;
     this.deathScreen = false;
     if (this.mpActive && !this.mpHost) this.net!.send({ t: 'respawn' });
   }
@@ -178,10 +187,11 @@ export class Game {
     else if (this.deathScreen) this.respawn();
   }
 
-  // MP: start a fresh round (new enemies/pickups) keeping all connections
+  // MP: start a fresh round (new enemies/pickups) keeping all connections.
+  // resetGame() empties this.remotes in place, so copy the roster first.
   private mpNewGame() {
     if (!this.mpHost) { this.net!.send({ t: 'newgame' }); return; } // ask host
-    const remotes = this.remotes;
+    const remotes = this.remotes.slice();
     this.resetGame();
     this.remotes = remotes; // players stay connected
     this.net!.send({ t: 'reset' });
@@ -455,22 +465,29 @@ export class Game {
     }
     // Net messages/snapshots flow even while paused (the world must not stall)
     this.mpProcess(dt);
-    if (!this.gameActive || this.paused || this.deathScreen) return;
+    if (!this.gameActive || this.paused) return;
+    // A dead client simply stops simulating; the dead HOST must NOT freeze the
+    // authoritative world (enemies, projectiles) for everyone else — it keeps
+    // running with the dead player contributing no input until it respawns.
+    if (this.deathScreen && !(this.mpActive && this.mpHost)) return;
     if (this.victoryScreen) { this.updateParticles(dt); return; }
     this.gameTime += dt;
 
     // Movement input: W/S forward-back, A/D strafe, arrows turn, Shift sprint
     let fwd = 0, strafe = 0, turn = 0;
-    if (keys.current['KeyW'] || keys.current['ArrowUp']) fwd = 1;
-    if (keys.current['KeyS'] || keys.current['ArrowDown']) fwd = -1;
-    if (keys.current['KeyA']) strafe = -1;
-    if (keys.current['KeyD']) strafe = 1;
-    if (keys.current['ArrowLeft']) turn = -1;
-    if (keys.current['ArrowRight']) turn = 1;
-    const sprint = !!(keys.current['ShiftLeft'] || keys.current['ShiftRight']);
-    if (touch.enabled) {
-      fwd = Math.max(-1, Math.min(1, fwd + touch.fwd));
-      strafe = Math.max(-1, Math.min(1, strafe + touch.strafe));
+    let sprint = false;
+    if (!this.deathScreen) {
+      if (keys.current['KeyW'] || keys.current['ArrowUp']) fwd = 1;
+      if (keys.current['KeyS'] || keys.current['ArrowDown']) fwd = -1;
+      if (keys.current['KeyA']) strafe = -1;
+      if (keys.current['KeyD']) strafe = 1;
+      if (keys.current['ArrowLeft']) turn = -1;
+      if (keys.current['ArrowRight']) turn = 1;
+      sprint = !!(keys.current['ShiftLeft'] || keys.current['ShiftRight']);
+      if (touch.enabled) {
+        fwd = Math.max(-1, Math.min(1, fwd + touch.fwd));
+        strafe = Math.max(-1, Math.min(1, strafe + touch.strafe));
+      }
     }
 
     this.player.update(dt, fwd, strafe, turn, sprint);
@@ -538,11 +555,17 @@ export class Game {
       }
     }
 
-    // Host: broadcast melee damage landed on remote players
+    // Host: broadcast melee damage landed on remote players; the host is
+    // authoritative for their HP, so it also detects their death here.
     if (this.mpActive && this.mpHost) {
       for (const r of this.remotes) {
         for (const amt of r.pendingHits) this.net!.send({ t: 'phit', p: r.id, amt });
         r.pendingHits.length = 0;
+        if (r.alive && r.hp <= 0) {
+          r.alive = false;
+          this.addMessage(r.name + ' DIED', 0xffe06060);
+          this.net!.send({ t: 'dead', p: r.id }, -1);
+        }
       }
     }
 
@@ -637,6 +660,7 @@ export class Game {
   // also notify the host, which keeps the authoritative "taken" set.
   // Inactive pickups stay in the array so indices remain stable for the net.
   private checkPickups(dt: number) {
+    if (this.deathScreen) return; // a dead player (e.g. the dead host) picks nothing up
     for (const p of this.pickups) p.update(dt);
     for (let pi = 0; pi < this.pickups.length; pi++) {
       const p = this.pickups[pi];
@@ -716,7 +740,6 @@ export class Game {
 
   render() {
     const r = this.renderer;
-    r.clearFrame();
 
     // Screen shake: jitter the camera while shakeTimer > 0
     const cam: Player = Object.assign(Object.create(Object.getPrototypeOf(this.player)), this.player);
@@ -736,27 +759,27 @@ export class Game {
       }
     }
 
-    this.raycaster.render(r.frame, this.zbuf, cam, this.map,
-      this.enemies, this.projectiles, this.pickups, this.particles, this.gameTime,
-      this.player.pitch, remoteSprites);
+    // 3D world -> WebGL canvas (three.js scene)
+    this.world!.render(cam, this.enemies, this.projectiles, this.pickups,
+      this.particles, this.gameTime, remoteSprites);
 
-    this.applyMuzzleLight(r);
+    // 2D HUD overlay (transparent canvas layered above the world canvas)
+    r.beginFrame();
+    if (this.player.weaponTimer > 0.08) {
+      r.drawMuzzleFlash(Math.min(1, (this.player.weaponTimer - 0.08) / 0.07) * 0.16);
+    }
     r.drawWeapon(this.player);
-    this.applyDamageFlash(r);
+    if (this.player.hurtTimer > 0) {
+      r.drawDamageFlash(Math.min(1, this.player.hurtTimer / 0.45) * 0.4);
+    }
     r.drawHUD(this.player, this.fps, this.hitMarker);
     if (this.mpActive) this.drawPlayerList(r);
     this.drawMessages(r);
 
     if (this.deathScreen) {
-      // Red tint overlay
-      const buf = r.frame;
-      for (let i = 0; i < buf.length; i++) {
-        const c = buf[i];
-        const rr = (c & 255) * 0.55 + 60;
-        const gg = ((c >> 8) & 255) * 0.25;
-        const bb = ((c >> 16) & 255) * 0.25;
-        buf[i] = 0xff000000 | ((bb | 0) << 16) | ((gg | 0) << 8) | (rr | 0);
-      }
+      // Dark red wash over the whole screen
+      r.drawTint('rgba(60,0,0,0.55)');
+      r.drawTint('rgba(0,0,0,0.30)');
       const t1 = 'YOU DIED';
       r.drawTextShadow((RENDER_W - r.textWidth(t1, 6)) / 2, RENDER_H / 2 - 48, t1, 0xff3030e0, 6);
       const verb = this.mpActive ? 'RESPAWN' : 'RESTART';
@@ -767,14 +790,7 @@ export class Game {
     }
 
     if (this.victoryScreen) {
-      const buf = r.frame;
-      for (let i = 0; i < buf.length; i++) {
-        const c = buf[i];
-        const rr = (c & 255) * 0.45;
-        const gg = ((c >> 8) & 255) * 0.45;
-        const bb = ((c >> 16) & 255) * 0.45;
-        buf[i] = 0xff000000 | ((bb | 0) << 16) | ((gg | 0) << 8) | (rr | 0);
-      }
+      r.drawTint('rgba(0,0,0,0.55)');
       const t1 = 'LEVEL CLEAR!';
       r.drawTextShadow((RENDER_W - r.textWidth(t1, 6)) / 2, RENDER_H / 2 - 64, t1, 0xff50e050, 6);
       const mins = Math.floor(this.gameTime / 60), secs = Math.floor(this.gameTime % 60);
@@ -791,56 +807,14 @@ export class Game {
     }
 
     if (this.paused) {
-      const buf = r.frame;
-      for (let i = 0; i < buf.length; i++) {
-        const c = buf[i];
-        const rr = (c & 255) * 0.3;
-        const gg = ((c >> 8) & 255) * 0.3;
-        const bb = ((c >> 16) & 255) * 0.3;
-        buf[i] = 0xff000000 | ((bb | 0) << 16) | ((gg | 0) << 8) | (rr | 0);
-      }
+      r.drawTint('rgba(0,0,0,0.70)');
       const t = this.touchDevice ? 'PAUSED' : 'PAUSED - P OR CLICK';
       r.drawTextShadow((RENDER_W - r.textWidth(t, 4)) / 2, RENDER_H / 2 - 14, t, 0xfff0f0f0, 4);
     }
 
-    r.present();
-
-    // Minimap drawn on the upscaled canvas (after present, so it isn't overwritten)
+    // Minimap drawn last, so screen tints never dim it
     r.drawMinimap(this.player, this.map,
       this.enemies.map(e => ({ x: e.x, y: e.y, isDead: e.state === ENTITY_DEAD })));
-  }
-
-  private applyMuzzleLight(r: Renderer) {
-    // Brief warm light flash when firing (weaponTimer counts down from 0.15)
-    if (this.player.weaponTimer <= 0.08) return;
-    const f = Math.min(1, (this.player.weaponTimer - 0.08) / 0.07) * 0.16;
-    const buf = r.frame;
-    for (let i = 0; i < buf.length; i++) {
-      const c = buf[i];
-      let rr = c & 255;
-      let gg = (c >> 8) & 255;
-      let bb = (c >> 16) & 255;
-      rr += (255 - rr) * f;
-      gg += (255 - gg) * f * 0.75;
-      bb += (255 - bb) * f * 0.4;
-      buf[i] = 0xff000000 | ((bb | 0) << 16) | ((gg | 0) << 8) | (rr | 0);
-    }
-  }
-
-  private applyDamageFlash(r: Renderer) {
-    if (this.player.hurtTimer <= 0) return;
-    const f = Math.min(1, this.player.hurtTimer / 0.45) * 0.4;
-    const buf = r.frame;
-    for (let i = 0; i < buf.length; i++) {
-      const c = buf[i];
-      let rr = c & 255;
-      let gg = (c >> 8) & 255;
-      let bb = (c >> 16) & 255;
-      rr += (255 - rr) * f * 0.55;
-      gg *= (1 - f * 0.35);
-      bb *= (1 - f * 0.35);
-      buf[i] = 0xff000000 | ((bb | 0) << 16) | ((gg | 0) << 8) | (rr | 0);
-    }
   }
 
   private drawMessages(r: Renderer) {
@@ -851,9 +825,9 @@ export class Game {
     }
   }
 
-  // Roster of everyone in the session (top-right, MP only)
+  // Roster of everyone in the session (below the minimap, MP only)
   private drawPlayerList(r: Renderer) {
-    let y = 8;
+    let y = 56;
     const row = (name: string, hp: number, color: number) => {
       const t = name + ' ' + Math.max(0, Math.round(hp));
       r.drawTextShadow(RENDER_W - 12 - r.textWidth(t, 2), y, t, color, 2);
@@ -1154,9 +1128,10 @@ export class Game {
     for (const row of msg.ps as any[][]) {
       const [id, x, y, ang, hp, alive, name] = row;
       if (id === this.myId) {
-        // Reconcile: only correct large drift (walls should prevent it)
-        const dx = x - this.player.x, dy = y - this.player.y;
-        if (dx * dx + dy * dy > 4) { this.player.x = x; this.player.y = y; }
+        // No position reconciliation: the host never simulates our player —
+        // its snapshot just echoes back our last reported transform. "Correcting"
+        // drift against that would teleport us backwards after any lag spike,
+        // tab backgrounding or queued pos messages. Movement is client-authoritative.
         continue;
       }
       let rm = this.remotes.find(r => r.id === id);
@@ -1195,7 +1170,7 @@ export class Game {
 
   // Client: fresh round on host 'reset' — keep connections and roster
   private mpClientReset() {
-    const remotes = this.remotes;
+    const remotes = this.remotes.slice(); // resetGame() empties the array in place
     this.resetGame();
     this.remotes = remotes;
     this.addMessage('NEW ROUND', 0xff60e060);
