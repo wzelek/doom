@@ -8,7 +8,7 @@ import {
   TEX_PROJ_BASE, TEX_FLOOR_BASE, ENEMY_SCALE, ENTITY_DYING, ENTITY_DEAD,
 } from './types.js';
 import { Player } from './player.js';
-import { Enemy, Projectile, Pickup } from './entities.js';
+import { Enemy, Projectile, Pickup, Particle } from './entities.js';
 import { Map } from './map.js';
 import { gTextures } from './textures.js';
 
@@ -26,17 +26,21 @@ function hash(x: number, y: number, seed = 0): number {
 
 interface SpriteItem {
   x: number; y: number;
-  texIndex: number;
+  texIndex: number;   // -1 = flat-colour particle
   scale: number;
   distSq: number;
   hitFlash: number;
   dying: boolean;
   bobPhase: number;
+  windup: boolean;    // enemy telegraphing an attack: tint red
+  z: number;          // height above floor (world units); 0 = standing on floor
+  pr: number; pg: number; pb: number; // particle colour
 }
 
 export class Raycaster {
   render(buf: Uint32Array, zbuf: Float64Array, player: Player, map: Map,
          enemies: Enemy[], projectiles: Projectile[], pickups: Pickup[],
+         particles: Particle[],
          time: number, pitch: number) {
     const W = RENDER_W, H = RENDER_H;
     const rad = player.angle * PI / 180;
@@ -47,7 +51,7 @@ export class Raycaster {
 
     this.drawSkyAndFloor(buf, player, horizon, rad, dirX, dirY, planeX, planeY, time);
     this.drawWalls(buf, zbuf, player, map, horizon, dirX, dirY, planeX, planeY, time);
-    this.drawSprites(buf, zbuf, player, map, enemies, projectiles, pickups,
+    this.drawSprites(buf, zbuf, player, map, enemies, projectiles, pickups, particles,
                      horizon, dirX, dirY, planeX, planeY, time);
   }
 
@@ -215,21 +219,24 @@ export class Raycaster {
   // ---- sprites (enemies, projectiles, pickups) ------------------------------
 
   private collectSprites(player: Player, enemies: Enemy[], projectiles: Projectile[],
-                         pickups: Pickup[]): SpriteItem[] {
+                         pickups: Pickup[], particles: Particle[]): SpriteItem[] {
     const items: SpriteItem[] = [];
     const px = player.x, py = player.y;
 
     for (const e of enemies) {
       if (e.state === ENTITY_DEAD) continue;
       const dx = e.x - px, dy = e.y - py;
+      const frame = (e.state === 1 /* WALKING */ && (Math.floor(e.animPhase) & 1)) ? 1 : 0;
       items.push({
         x: e.x, y: e.y,
-        texIndex: TEX_ENEMY_BASE + e.type,
+        texIndex: TEX_ENEMY_BASE + e.type * 2 + frame,
         scale: ENEMY_SCALE[e.type] ?? 0.75,
         distSq: dx * dx + dy * dy,
         hitFlash: e.hitFlash,
         dying: e.state === ENTITY_DYING,
         bobPhase: 0,
+        windup: e.windupTimer > 0,
+        z: 0, pr: 0, pg: 0, pb: 0,
       });
     }
     for (const p of projectiles) {
@@ -237,10 +244,11 @@ export class Raycaster {
       const dx = p.x - px, dy = p.y - py;
       items.push({
         x: p.x, y: p.y,
-        texIndex: TEX_PROJ_BASE + (p.type === 1 ? 1 : 0),
+        texIndex: TEX_PROJ_BASE + Math.min(2, p.type),
         scale: 0.16,
         distSq: dx * dx + dy * dy,
         hitFlash: 0, dying: false, bobPhase: 0,
+        windup: false, z: 0.42, pr: 0, pg: 0, pb: 0,
       });
     }
     for (const pk of pickups) {
@@ -248,10 +256,21 @@ export class Raycaster {
       const dx = pk.x - px, dy = pk.y - py;
       items.push({
         x: pk.x, y: pk.y,
-        texIndex: TEX_PICKUP_BASE + Math.max(0, Math.min(2, pk.type - 1)),
+        texIndex: TEX_PICKUP_BASE + Math.max(0, Math.min(8, pk.type - 1)),
         scale: 0.32,
         distSq: dx * dx + dy * dy,
         hitFlash: 0, dying: false, bobPhase: pk.bobPhase,
+        windup: false, z: 0, pr: 0, pg: 0, pb: 0,
+      });
+    }
+    for (const pa of particles) {
+      const dx = pa.x - px, dy = pa.y - py;
+      const sz = pa.size * Math.min(1, pa.life / 0.35); // fade out at end of life
+      items.push({
+        x: pa.x, y: pa.y, texIndex: -1, scale: sz,
+        distSq: dx * dx + dy * dy,
+        hitFlash: 0, dying: false, bobPhase: 0,
+        windup: false, z: pa.z, pr: pa.r, pg: pa.g, pb: pa.b,
       });
     }
     items.sort((a, b) => b.distSq - a.distSq); // far to near
@@ -260,10 +279,11 @@ export class Raycaster {
 
   private drawSprites(buf: Uint32Array, zbuf: Float64Array, player: Player, map: Map,
                       enemies: Enemy[], projectiles: Projectile[], pickups: Pickup[],
+                      particles: Particle[],
                       horizon: number, dirX: number, dirY: number,
                       planeX: number, planeY: number, time: number) {
     const W = RENDER_W, H = RENDER_H;
-    const items = this.collectSprites(player, enemies, projectiles, pickups);
+    const items = this.collectSprites(player, enemies, projectiles, pickups, particles);
     const invDet = 1.0 / (planeX * dirY - dirX * planeY);
 
     for (const it of items) {
@@ -277,12 +297,13 @@ export class Raycaster {
       const spriteH = Math.abs((H / transformY) * it.scale);
       const spriteW = spriteH; // square textures
       const vMove = (it.bobPhase ? Math.sin(it.bobPhase) * 0.05 : 0) * (H / transformY);
+      const zOff = it.z * (H / transformY); // particles hover above the floor
       // Floor-anchored: bottom of sprite sits on the floor line (horizon + halfWallHeight)
-      const drawStartY = Math.floor(horizon + (H / transformY) / 2 - spriteH + vMove);
+      const drawStartY = Math.floor(horizon + (H / transformY) / 2 - spriteH - zOff + vMove);
       const drawStartX = Math.floor(screenX - spriteW / 2);
 
-      const tex = gTextures[it.texIndex];
-      if (!tex) continue;
+      const tex = it.texIndex >= 0 ? gTextures[it.texIndex] : null;
+      if (it.texIndex >= 0 && !tex) continue;
 
       const shade = 1 / (1 + transformY * 0.085);
       const fog = Math.min(0.75, Math.max(0, (transformY - 10) / 30));
@@ -299,22 +320,33 @@ export class Raycaster {
         for (let sy = yTop; sy < yBot; sy++) {
           const texY = Math.floor(((sy - drawStartY) / (spriteH * dyingSquash)) * TEX_SIZE);
           if (texY < 0 || texY >= TEX_SIZE) continue;
-          const c = tex[texY * TEX_SIZE + texX];
-          if ((c >>> 24) === 0) continue; // transparent
-          let r = (c & 255) * shade;
-          let g = ((c >> 8) & 255) * shade;
-          let b = ((c >> 16) & 255) * shade;
+          let r: number, g: number, b: number;
+          if (tex) {
+            const c = tex[texY * TEX_SIZE + texX];
+            if ((c >>> 24) === 0) continue; // transparent
+            r = (c & 255) * shade;
+            g = ((c >> 8) & 255) * shade;
+            b = ((c >> 16) & 255) * shade;
+          } else {
+            r = it.pr * shade; g = it.pg * shade; b = it.pb * shade;
+          }
           if (it.hitFlash > 0) { // damage flash: blend white
             const f = Math.min(1, it.hitFlash * 5);
             r += (255 - r) * f; g += (255 - g) * f; b += (255 - b) * f;
+          }
+          if (it.windup) { // attack telegraph: pulse towards hot orange
+            const f = 0.25 + 0.2 * Math.sin(time * 22);
+            r += (255 - r) * f; g *= (1 - f * 0.5); b *= (1 - f * 0.7);
           }
           if (it.dying) { // fade out while dying
             const f = 0.6;
             r = r * (1 - f) + 200 * f; g = g * (1 - f) + 40 * f; b = b * (1 - f) + 40 * f;
           }
-          r += (SKY_HORIZON[0] - r) * fog;
-          g += (SKY_HORIZON[1] - g) * fog;
-          b += (SKY_HORIZON[2] - b) * fog;
+          if (tex) {
+            r += (SKY_HORIZON[0] - r) * fog;
+            g += (SKY_HORIZON[1] - g) * fog;
+            b += (SKY_HORIZON[2] - b) * fog;
+          }
           buf[sy * W + sx] = 0xff000000 | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0);
         }
       }

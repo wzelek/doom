@@ -11,4 +11,8 @@ public:
     void playEnemyDeath();
     void playPickup();
     void playStep();
+    void playHurt();
+    void playExplosion();
+    void playWeaponPickup();
+    void playVictory();
 };

@@ -17,10 +17,23 @@ export const NUM_SPRITE_TYPES = 8;
 
 // Texture atlas indices
 export const TEX_WALL_BASE = 0;    // 11 wall textures (wall types 1..11)
-export const TEX_ENEMY_BASE = 16;  // 8 enemy sprites (types 0..7)
-export const TEX_PICKUP_BASE = 24; // health=24, armor=25, ammo=26
-export const TEX_PROJ_BASE = 27;   // rocket=27, plasma=28
-export const TEX_FLOOR_BASE = 29;  // grass floor=29
+export const TEX_ENEMY_BASE = 16;  // 8 enemy types x 2 walk frames (16..31)
+export const TEX_PICKUP_BASE = 32; // health=32, armor=33, ammo=34, rocketGun=35,
+                                   // plasmaGun=36, bfg=37, rocketAmmo=38, plasmaAmmo=39, bfgAmmo=40
+export const TEX_PROJ_BASE = 41;   // rocket=41, plasma=42, fireball=43
+export const TEX_FLOOR_BASE = 44;  // grass floor=44
+export const TEX_ATLAS_COUNT = 45;
+
+// Pickup types
+export const PICKUP_HEALTH = 1;
+export const PICKUP_ARMOR = 2;
+export const PICKUP_AMMO = 3;
+export const PICKUP_ROCKET_GUN = 4;
+export const PICKUP_PLASMA_GUN = 5;
+export const PICKUP_BFG = 6;
+export const PICKUP_ROCKET_AMMO = 7;
+export const PICKUP_PLASMA_AMMO = 8;
+export const PICKUP_BFG_AMMO = 9;
 
 // Enemy visual scale (fraction of wall height)
 export const ENEMY_SCALE: Record<number, number> = {

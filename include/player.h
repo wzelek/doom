@@ -28,8 +28,18 @@ struct Player {
     int kills;
     int totalEnemies;
 
+    // Combat feedback / progression
+    float hurtTimer;   // >0: i-frames after taking damage (also drives red flash)
+    bool ownsShotgun;
+    bool ownsRocket;
+    bool ownsPlasma;
+    bool ownsBfg;
+    int shotsFired;
+    int shotsHit;
+
     Player();
     void reset(float startX, float startY, float startAngle);
-    void update(float dt, float inputForward, float inputStrafe, float inputTurn);
+    void update(float dt, float inputForward, float inputStrafe, float inputTurn, bool sprint);
     bool canMoveTo(float x, float y, const float* map) const;
+    void takeHit(float dmg); // applies armor absorption + i-frames
 };

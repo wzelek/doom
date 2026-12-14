@@ -5,6 +5,7 @@
 import {
   SCREEN_W, SCREEN_H, RENDER_W, RENDER_H, RENDER_SCALE,
   PI, MAP_W, MAP_H, WALL_COLORS, WEAPON_NAMES,
+  WEAPON_FIST, WEAPON_ROCKET_LAUNCHER, WEAPON_PLASMA, WEAPON_BFG,
 } from './types.js';
 import { Player } from './player.js';
 import { Map } from './map.js';
@@ -137,17 +138,24 @@ export class Renderer {
 
   textWidth(text: string, scale = 1) { return text.length * 6 * scale - scale; }
 
-  drawCrosshair() {
+  drawCrosshair(hitMarker = 0) {
     const cx = RENDER_W / 2, cy = RENDER_H / 2;
-    const c = 0xffe0e0e0;
+    const c = hitMarker > 0 ? 0xff4040ff : 0xffe0e0e0; // red flash on hit
+    const reach = hitMarker > 0 ? 2 : 1;
     for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
       this.frame[(cy + dy) * RENDER_W + (cx + dx)] = c;
-      this.frame[(cy + dy * 2) * RENDER_W + (cx + dx * 2)] = c;
+      this.frame[(cy + dy * (reach + 1)) * RENDER_W + (cx + dx * (reach + 1))] = c;
+    }
+    if (hitMarker > 0) { // X-shaped marker
+      this.frame[(cy - 1) * RENDER_W + (cx - 1)] = c;
+      this.frame[(cy + 1) * RENDER_W + (cx + 1)] = c;
+      this.frame[(cy - 1) * RENDER_W + (cx + 1)] = c;
+      this.frame[(cy + 1) * RENDER_W + (cx - 1)] = c;
     }
   }
 
   // HUD: health, armor (top-left), ammo/weapon (bottom-right), kills (bottom-left)
-  drawHUD(player: Player, fps = 0) {
+  drawHUD(player: Player, fps = 0, hitMarker = 0) {
     const hp = Math.max(0, Math.ceil(player.health));
     const hpCol = hp > 60 ? 0xff50e050 : hp > 25 ? 0xff50d0e0 : 0xff4040f0;
     this.drawTextShadow(8, 8, 'HP ' + hp, hpCol, 2);
@@ -159,11 +167,17 @@ export class Renderer {
     if (fps > 0) this.drawTextShadow(8, ty, 'FPS ' + Math.floor(fps), 0xff909090, 1);
     const wn = WEAPON_NAMES[player.currentWeapon] ?? '?';
     this.drawTextShadow(RENDER_W - 8 - this.textWidth(wn, 1), RENDER_H - 20, wn, 0xff30a0f0, 1);
-    this.drawTextShadow(RENDER_W - 8 - this.textWidth('AMMO ' + player.ammo, 1), RENDER_H - 11,
-      'AMMO ' + player.ammo, 0xffe8e8e8, 1);
+    let ammo = player.ammo;
+    if (player.currentWeapon === WEAPON_ROCKET_LAUNCHER) ammo = player.rocketAmmo;
+    else if (player.currentWeapon === WEAPON_PLASMA) ammo = player.plasmaAmmo;
+    else if (player.currentWeapon === WEAPON_BFG) ammo = player.bfgAmmo;
+    if (player.currentWeapon !== WEAPON_FIST) {
+      this.drawTextShadow(RENDER_W - 8 - this.textWidth('AMMO ' + ammo, 1), RENDER_H - 11,
+        'AMMO ' + ammo, 0xffe8e8e8, 1);
+    }
     this.drawTextShadow(8, RENDER_H - 11, 'KILLS ' + player.kills + '/' + player.totalEnemies,
       0xffd0d0d0, 1);
-    this.drawCrosshair();
+    this.drawCrosshair(hitMarker);
   }
 
   // Weapon sprite drawn as chunky pixel gun in bottom-center (procedural, 2x scale)

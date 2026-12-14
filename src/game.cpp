@@ -46,11 +46,14 @@ void Game::resetGame() {
     enemies_.clear();
     for (int i = 0; i < NUM_ENEMY_SPAWNS && i < MAX_ENEMIES; i++) {
         Enemy e;
-        e.reset(ENEMY_SPAWNS[i][0] + 0.5f, ENEMY_SPAWNS[i][1] + 0.5f, (EnemyType)(i % 8));
+        e.reset(ENEMY_SPAWNS[i][0] + 0.5f, ENEMY_SPAWNS[i][1] + 0.5f,
+                (EnemyType)ENEMY_SPAWNS[i][2]);
         enemies_.push_back(e);
     }
     player_.totalEnemies = (int)enemies_.size();
     projectiles_.clear();
+    particles_.clear();
+    messages_.clear();
     pickups_.clear();
     for (int i = 0; i < NUM_PICKUP_SPAWNS; i++) {
         Pickup p;
@@ -58,8 +61,12 @@ void Game::resetGame() {
         pickups_.push_back(p);
     }
     deathScreen_ = false;
+    victoryScreen_ = false;
     paused_ = false;
     gameTime_ = 0;
+    hitMarker_ = 0;
+    shakeTimer_ = 0;
+    shakeMag_ = 0;
 }
 
 void Game::handleInput() {
@@ -93,22 +100,59 @@ void Game::handleInput() {
         while (player_.angle >= 360.0f) player_.angle -= 360.0f;
     }
 
-    // Weapon selection
-    if (ks[SDL_SCANCODE_1]) player_.currentWeapon = WEAPON_FIST;
-    if (ks[SDL_SCANCODE_2]) player_.currentWeapon = WEAPON_PISTOL;
-    if (ks[SDL_SCANCODE_3]) player_.currentWeapon = WEAPON_SHOTGUN;
-    if (ks[SDL_SCANCODE_4]) player_.currentWeapon = WEAPON_CHAINGUN;
-    if (ks[SDL_SCANCODE_5]) player_.currentWeapon = WEAPON_ROCKET_LAUNCHER;
-    if (ks[SDL_SCANCODE_6]) player_.currentWeapon = WEAPON_PLASMA;
-    if (ks[SDL_SCANCODE_7]) player_.currentWeapon = WEAPON_BFG;
+    // Weapon selection (only owned weapons; blocked on end screens)
+    if (!deathScreen_ && !victoryScreen_) {
+        if (ks[SDL_SCANCODE_1]) selectWeapon(WEAPON_FIST);
+        if (ks[SDL_SCANCODE_2]) selectWeapon(WEAPON_PISTOL);
+        if (ks[SDL_SCANCODE_3]) selectWeapon(WEAPON_SHOTGUN);
+        if (ks[SDL_SCANCODE_4]) selectWeapon(WEAPON_CHAINGUN);
+        if (ks[SDL_SCANCODE_5]) selectWeapon(WEAPON_ROCKET_LAUNCHER);
+        if (ks[SDL_SCANCODE_6]) selectWeapon(WEAPON_PLASMA);
+        if (ks[SDL_SCANCODE_7]) selectWeapon(WEAPON_BFG);
+    }
+
+    sprint_ = ks[SDL_SCANCODE_LSHIFT] || ks[SDL_SCANCODE_RSHIFT];
 
     Uint32 mask = SDL_GetMouseState(nullptr, nullptr);
     wantShoot_ = (mask & SDL_BUTTON_LMASK) || ks[SDL_SCANCODE_SPACE];
 }
 
+bool Game::lineOfSight(float x0, float y0, float x1, float y1) const {
+    // DDA-ish march: sample along the segment, stop at first wall
+    float dx = x1 - x0, dy = y1 - y0;
+    float dist = sqrtf(dx * dx + dy * dy);
+    if (dist < 0.01f) return true;
+    int steps = (int)(dist * 6.0f) + 1;
+    float sx = dx / steps, sy = dy / steps;
+    float cx = x0, cy = y0;
+    for (int i = 0; i < steps; i++) {
+        cx += sx; cy += sy;
+        int gx = (int)floorf(cx), gy = (int)floorf(cy);
+        if (gx < 0 || gx >= MAP_WIDTH || gy < 0 || gy >= MAP_HEIGHT) return false;
+        if (WALL_MAP[gy][gx] > 0) return false;
+    }
+    return true;
+}
+
+void Game::selectWeapon(WeaponType w) {
+    if (player_.currentWeapon == w) return;
+    bool owned = w == WEAPON_FIST || w == WEAPON_PISTOL || w == WEAPON_CHAINGUN ||
+                 (w == WEAPON_SHOTGUN && player_.ownsShotgun) ||
+                 (w == WEAPON_ROCKET_LAUNCHER && player_.ownsRocket) ||
+                 (w == WEAPON_PLASMA && player_.ownsPlasma) ||
+                 (w == WEAPON_BFG && player_.ownsBfg);
+    if (owned) player_.currentWeapon = w;
+}
+
+void Game::addMessage(const char* text, uint32_t color) {
+    messages_.push_back({text, 3.0f, color});
+    if (messages_.size() > 4) messages_.erase(messages_.begin());
+}
+
 void Game::hitscan(float halfAngleDeg, float range, float damage) {
     float rad = player_.angle * (float)M_PI / 180.0f;
     float cosA = cosf(rad), sinA = sinf(rad);
+    player_.shotsFired++;
     for (auto& e : enemies_) {
         if (e.state == ENTITY_DEAD) continue;
         float edx = e.x - player_.x, edy = e.y - player_.y;
@@ -117,15 +161,18 @@ void Game::hitscan(float halfAngleDeg, float range, float damage) {
         float dot = (edx * cosA + edy * sinA) / edist;
         dot = std::max(-1.0f, std::min(1.0f, dot));
         float angDiff = acosf(dot) * 180.0f / (float)M_PI;
-        if (angDiff <= halfAngleDeg) {
+        if (angDiff <= halfAngleDeg && lineOfSight(player_.x, player_.y, e.x, e.y)) {
             e.takeDamage(damage);
+            player_.shotsHit++;
+            hitMarker_ = 0.18f;
             soundManager_.playHit();
+            spawnBlood(e.x, e.y, 6);
         }
     }
 }
 
 void Game::shoot() {
-    if (paused_ || !gameActive_ || deathScreen_) return;
+    if (paused_ || !gameActive_ || deathScreen_ || victoryScreen_) return;
     if (player_.shootTimer > 0) return;
 
     WeaponType wp = player_.currentWeapon;
@@ -136,7 +183,7 @@ void Game::shoot() {
             hitscan(3, 20, 25);
             break;
         case WEAPON_SHOTGUN:
-            if (player_.ammo < 2) return;
+            if (!player_.ownsShotgun || player_.ammo < 2) return;
             player_.ammo -= 2;
             hitscan(12, 8, 40);
             break;
@@ -146,7 +193,7 @@ void Game::shoot() {
             hitscan(4, 18, 12);
             break;
         case WEAPON_ROCKET_LAUNCHER: {
-            if (player_.rocketAmmo <= 0) return;
+            if (!player_.ownsRocket || player_.rocketAmmo <= 0) return;
             player_.rocketAmmo--;
             Projectile p;
             p.x = player_.x; p.y = player_.y;
@@ -158,7 +205,7 @@ void Game::shoot() {
             break;
         }
         case WEAPON_PLASMA: {
-            if (player_.plasmaAmmo <= 0) return;
+            if (!player_.ownsPlasma || player_.plasmaAmmo <= 0) return;
             player_.plasmaAmmo--;
             Projectile p;
             p.x = player_.x; p.y = player_.y;
@@ -170,9 +217,10 @@ void Game::shoot() {
             break;
         }
         case WEAPON_BFG:
-            if (player_.bfgAmmo <= 0) return;
+            if (!player_.ownsBfg || player_.bfgAmmo <= 0) return;
             player_.bfgAmmo--;
             hitscan(20, 30, 50);
+            shakeTimer_ = 0.25f; shakeMag_ = 2.0f;
             break;
         case WEAPON_FIST:
             hitscan(6, 2.2f, 5);
@@ -188,28 +236,105 @@ void Game::shoot() {
 }
 
 void Game::updateEnemies(float dt) {
+    const float* wm = reinterpret_cast<const float*>(WALL_MAP);
     for (auto& e : enemies_) {
-        e.update(dt, reinterpret_cast<const float*>(WALL_MAP), player_);
+        e.update(dt, wm, player_);
+        if (e.fireRequest) {
+            e.fireRequest = false;
+            float dx = player_.x - e.x, dy = player_.y - e.y;
+            float d = sqrtf(dx * dx + dy * dy);
+            if (d > 0.01f) {
+                Projectile p;
+                p.x = e.x; p.y = e.y;
+                p.dx = dx / d; p.dy = dy / d;
+                p.speed = 4.5f;
+                p.damage = e.damage > 25 ? 25 : e.damage; // fireballs hurt a bit less
+                p.lifetime = 4;
+                p.active = true; p.owner = 0; p.type = 2; // fireball
+                projectiles_.push_back(p);
+            }
+        }
         if (e.state == ENTITY_DEAD && !e.killCounted) {
             e.killCounted = true;
             player_.kills++;
             soundManager_.playEnemyDeath();
+            spawnBlood(e.x, e.y, 14);
+        }
+    }
+    // Separation: push overlapping enemies apart so they don't stack into one blob
+    for (size_t i = 0; i < enemies_.size(); i++) {
+        if (enemies_[i].state == ENTITY_DEAD || enemies_[i].state == ENTITY_DYING) continue;
+        for (size_t j = i + 1; j < enemies_.size(); j++) {
+            if (enemies_[j].state == ENTITY_DEAD || enemies_[j].state == ENTITY_DYING) continue;
+            float dx = enemies_[j].x - enemies_[i].x;
+            float dy = enemies_[j].y - enemies_[i].y;
+            float d2 = dx * dx + dy * dy;
+            const float minD = 0.7f;
+            if (d2 < minD * minD && d2 > 0.0001f) {
+                float d = sqrtf(d2);
+                float push = (minD - d) * 0.5f;
+                float px = dx / d * push, py = dy / d * push;
+                enemies_[i].x -= px; enemies_[i].y -= py;
+                enemies_[j].x += px; enemies_[j].y += py;
+            }
+        }
+    }
+}
+
+void Game::explodeRocket(float x, float y) {
+    soundManager_.playExplosion();
+    spawnExplosion(x, y);
+    shakeTimer_ = 0.3f; shakeMag_ = 3.0f;
+    // Splash damage in radius 1.6
+    for (auto& e : enemies_) {
+        if (e.state == ENTITY_DEAD) continue;
+        float dx = e.x - x, dy = e.y - y;
+        float d = sqrtf(dx * dx + dy * dy);
+        if (d < 1.6f) {
+            float dmg = 50.0f * (1.0f - d / 1.6f * 0.6f);
+            e.takeDamage(dmg);
+            hitMarker_ = 0.18f;
+            player_.shotsHit++;
         }
     }
 }
 
 void Game::updateProjectiles(float dt) {
-    for (auto& p : projectiles_) p.update(dt, reinterpret_cast<const float*>(WALL_MAP));
+    const float* wm = reinterpret_cast<const float*>(WALL_MAP);
     for (auto& p : projectiles_) {
-        if (!p.active || p.owner != 1) continue;
-        for (auto& e : enemies_) {
-            if (e.state == ENTITY_DEAD) continue;
-            float dx = e.x - p.x, dy = e.y - p.y;
-            if (dx * dx + dy * dy < 0.6f) {
-                e.takeDamage(p.damage);
+        bool wasActive = p.active;
+        p.update(dt, wm);
+        // Rocket that vanished (wall/lifetime) explodes with splash
+        if (wasActive && !p.active && p.type == 0 && p.owner == 1)
+            explodeRocket(p.x, p.y);
+        // Enemy fireballs hit the player
+        if (p.active && p.owner == 0) {
+            float dx = player_.x - p.x, dy = player_.y - p.y;
+            if (dx * dx + dy * dy < 0.25f) {
                 p.active = false;
-                soundManager_.playHit();
-                break;
+                damagePlayer(p.damage);
+                spawnExplosion(p.x, p.y);
+            }
+        }
+        // Player projectiles hit enemies
+        if (p.active && p.owner == 1) {
+            for (auto& e : enemies_) {
+                if (e.state == ENTITY_DEAD) continue;
+                float dx = e.x - p.x, dy = e.y - p.y;
+                if (dx * dx + dy * dy < 0.6f) {
+                    if (p.type == 0) { // rocket: splash
+                        p.active = false;
+                        explodeRocket(p.x, p.y);
+                    } else {
+                        e.takeDamage(p.damage);
+                        player_.shotsHit++;
+                        hitMarker_ = 0.18f;
+                        soundManager_.playHit();
+                        spawnBlood(e.x, e.y, 4);
+                        p.active = false;
+                    }
+                    break;
+                }
             }
         }
     }
@@ -225,13 +350,58 @@ void Game::updatePickups(float dt) {
         if (!p.active) continue;
         float dx = p.x - player_.x, dy = p.y - player_.y;
         if (dx * dx + dy * dy < 0.5f) {
-            p.active = false;
+            bool took = false, newGun = false;
             switch (p.type) {
-                case 1: player_.health = std::min(100.0f, player_.health + 25); break;
-                case 2: player_.armor = std::min(100.0f, player_.armor + 50); break;
-                case 3: player_.ammo += 10; break;
+                case PICKUP_HEALTH:
+                    if (player_.health < 100) { player_.health = std::min(100.0f, player_.health + 25); addMessage("+25 HEALTH", 0xff50e050u); took = true; }
+                    break;
+                case PICKUP_ARMOR:
+                    if (player_.armor < 100) { player_.armor = std::min(100.0f, player_.armor + 50); addMessage("+50 ARMOR", 0xff40c0e0u); took = true; }
+                    break;
+                case PICKUP_AMMO:
+                    player_.ammo += 10; addMessage("+10 AMMO", 0xffe8d060u); took = true;
+                    break;
+                case PICKUP_ROCKET_GUN:
+                    if (!player_.ownsRocket) {
+                        player_.ownsRocket = true; player_.rocketAmmo += 5;
+                        addMessage("ROCKET LAUNCHER! (key 5)", 0xfff09040u);
+                        if (player_.currentWeapon != WEAPON_SHOTGUN && player_.currentWeapon != WEAPON_CHAINGUN)
+                            player_.currentWeapon = WEAPON_ROCKET_LAUNCHER;
+                        took = true; newGun = true;
+                    } else { player_.rocketAmmo += 5; addMessage("+5 ROCKETS", 0xfff09040u); took = true; }
+                    break;
+                case PICKUP_PLASMA_GUN:
+                    if (!player_.ownsPlasma) {
+                        player_.ownsPlasma = true; player_.plasmaAmmo += 20;
+                        addMessage("PLASMA GUN! (key 6)", 0xff60c8f0u);
+                        if (player_.currentWeapon != WEAPON_SHOTGUN && player_.currentWeapon != WEAPON_CHAINGUN)
+                            player_.currentWeapon = WEAPON_PLASMA;
+                        took = true; newGun = true;
+                    } else { player_.plasmaAmmo += 20; addMessage("+20 CELLS", 0xff60c8f0u); took = true; }
+                    break;
+                case PICKUP_BFG:
+                    if (!player_.ownsBfg) {
+                        player_.ownsBfg = true; player_.bfgAmmo += 3;
+                        addMessage("THE BFG!!! (key 7)", 0xff70f070u);
+                        player_.currentWeapon = WEAPON_BFG;
+                        took = true; newGun = true;
+                    } else { player_.bfgAmmo += 3; addMessage("+3 BFG CELLS", 0xff70f070u); took = true; }
+                    break;
+                case PICKUP_ROCKET_AMMO:
+                    player_.rocketAmmo += 4; addMessage("+4 ROCKETS", 0xfff09040u); took = true;
+                    break;
+                case PICKUP_PLASMA_AMMO:
+                    player_.plasmaAmmo += 15; addMessage("+15 CELLS", 0xff60c8f0u); took = true;
+                    break;
+                case PICKUP_BFG_AMMO:
+                    player_.bfgAmmo += 2; addMessage("+2 BFG CELLS", 0xff70f070u); took = true;
+                    break;
             }
-            soundManager_.playPickup();
+            if (took) {
+                p.active = false;
+                if (newGun) soundManager_.playWeaponPickup();
+                else soundManager_.playPickup();
+            }
         }
     }
     pickups_.erase(
@@ -240,21 +410,85 @@ void Game::updatePickups(float dt) {
         pickups_.end());
 }
 
+void Game::damagePlayer(float dmg) {
+    float before = player_.health;
+    player_.takeHit(dmg);
+    if (player_.health < before) {
+        soundManager_.playHurt();
+        shakeTimer_ = 0.2f; shakeMag_ = 2.5f;
+    }
+}
+
+void Game::spawnBlood(float x, float y, int count) {
+    for (int i = 0; i < count; i++) {
+        Particle p;
+        float a = (rand() % 360) * 3.14159265f / 180.0f;
+        float sp = 0.8f + (rand() % 100) / 100.0f * 1.6f;
+        p.x = x; p.y = y; p.z = 0.35f + (rand() % 50) / 100.0f;
+        p.dx = cosf(a) * sp; p.dy = sinf(a) * sp;
+        p.dz = 0.6f + (rand() % 100) / 100.0f * 1.4f;
+        p.life = p.maxLife = 0.45f + (rand() % 40) / 100.0f;
+        p.size = 0.05f + (rand() % 6) / 100.0f;
+        int shade = 150 + rand() % 80;
+        p.r = shade; p.g = 10 + rand() % 20; p.b = 10 + rand() % 15;
+        particles_.push_back(p);
+    }
+}
+
+void Game::spawnExplosion(float x, float y) {
+    for (int i = 0; i < 18; i++) {
+        Particle p;
+        float a = (rand() % 360) * 3.14159265f / 180.0f;
+        float sp = 1.0f + (rand() % 100) / 100.0f * 2.4f;
+        p.x = x; p.y = y; p.z = 0.3f + (rand() % 40) / 100.0f;
+        p.dx = cosf(a) * sp; p.dy = sinf(a) * sp;
+        p.dz = 1.0f + (rand() % 100) / 100.0f * 2.0f;
+        p.life = p.maxLife = 0.35f + (rand() % 45) / 100.0f;
+        p.size = 0.07f + (rand() % 8) / 100.0f;
+        int t = rand() % 3;
+        if (t == 0) { p.r = 255; p.g = 220; p.b = 110; }        // yellow core
+        else if (t == 1) { p.r = 250; p.g = 120; p.b = 30; }    // orange flame
+        else { p.r = 90; p.g = 90; p.b = 95; }                  // grey smoke
+        particles_.push_back(p);
+    }
+}
+
+void Game::updateParticles(float dt) {
+    for (auto& p : particles_) p.update(dt);
+    particles_.erase(
+        std::remove_if(particles_.begin(), particles_.end(),
+            [](const Particle& p){ return p.life <= 0; }),
+        particles_.end());
+    if (particles_.size() > 300) particles_.erase(particles_.begin(), particles_.begin() + (particles_.size() - 300));
+}
+
 void Game::update(float dt) {
     handleInput();
     if (paused_ || !gameActive_ || deathScreen_) return;
+    if (victoryScreen_) { updateParticles(dt); return; }
     gameTime_ += dt;
 
-    player_.update(dt, fwd_, strafe_, turn_);
+    player_.update(dt, fwd_, strafe_, turn_, sprint_);
     updateEnemies(dt);
     updateProjectiles(dt);
     updatePickups(dt);
+    updateParticles(dt);
 
     if (wantShoot_) shoot();
+
+    // Timers
+    if (hitMarker_ > 0) hitMarker_ -= dt;
+    if (shakeTimer_ > 0) shakeTimer_ -= dt;
+    for (auto& m : messages_) m.timer -= dt;
+    messages_.erase(std::remove_if(messages_.begin(), messages_.end(),
+        [](const Message& m){ return m.timer <= 0; }), messages_.end());
 
     if (player_.health <= 0) {
         player_.health = 0;
         deathScreen_ = true;
+    } else if (player_.kills >= player_.totalEnemies && player_.totalEnemies > 0) {
+        victoryScreen_ = true;
+        soundManager_.playVictory();
     }
 }
 // ---- back-buffer drawing ------------------------------------------------------
@@ -364,20 +598,59 @@ void Game::drawHUD() {
     }
     const char* wn = WEAPON_NAMES[player_.currentWeapon];
     renderer_.drawTextShadow(RENDER_W - 8 - renderer_.textWidth(wn, 1), RENDER_H - 20, wn, 0xff30a0f0u, 1);
-    snprintf(buf, sizeof(buf), "AMMO %d", player_.ammo);
-    renderer_.drawTextShadow(RENDER_W - 8 - renderer_.textWidth(buf, 1), RENDER_H - 11,
-        buf, 0xffe8e8e8u, 1);
+    int ammo = player_.ammo;
+    switch (player_.currentWeapon) {
+        case WEAPON_ROCKET_LAUNCHER: ammo = player_.rocketAmmo; break;
+        case WEAPON_PLASMA: ammo = player_.plasmaAmmo; break;
+        case WEAPON_BFG: ammo = player_.bfgAmmo; break;
+        default: break;
+    }
+    if (player_.currentWeapon != WEAPON_FIST) {
+        snprintf(buf, sizeof(buf), "AMMO %d", ammo);
+        renderer_.drawTextShadow(RENDER_W - 8 - renderer_.textWidth(buf, 1), RENDER_H - 11,
+            buf, 0xffe8e8e8u, 1);
+    }
     renderer_.drawTextShadow(8, RENDER_H - 11,
         snprintf(buf, sizeof(buf), "KILLS %d/%d", player_.kills, player_.totalEnemies) ? buf : buf,
         0xffd0d0d0u, 1);
 
-    // crosshair
+    // crosshair (+ hit marker flash when an enemy is hit)
     uint32_t* fb = renderer_.frame();
     int cx = RENDER_W / 2, cy = RENDER_H / 2;
+    uint32_t chCol = hitMarker_ > 0 ? 0xff4040ffu : 0xffe0e0e0u; // red flash on hit
     int dxs[4] = {-1, 1, 0, 0}, dys[4] = {0, 0, -1, 1};
+    int reach = hitMarker_ > 0 ? 2 : 1;
     for (int i = 0; i < 4; i++) {
-        fb[(cy + dys[i]) * RENDER_W + (cx + dxs[i])] = 0xffe0e0e0u;
-        fb[(cy + dys[i] * 2) * RENDER_W + (cx + dxs[i] * 2)] = 0xffe0e0e0u;
+        fb[(cy + dys[i]) * RENDER_W + (cx + dxs[i])] = chCol;
+        fb[(cy + dys[i] * (reach + 1)) * RENDER_W + (cx + dxs[i] * (reach + 1))] = chCol;
+    }
+    if (hitMarker_ > 0) {
+        fb[(cy - 1) * RENDER_W + (cx - 1)] = chCol;
+        fb[(cy + 1) * RENDER_W + (cx + 1)] = chCol;
+        fb[(cy - 1) * RENDER_W + (cx + 1)] = chCol;
+        fb[(cy + 1) * RENDER_W + (cx - 1)] = chCol;
+    }
+}
+
+void Game::drawMessages() {
+    int y = 44;
+    for (const auto& m : messages_) {
+        renderer_.drawTextShadow(8, y, m.text.c_str(), m.color, 1);
+        y += 10;
+    }
+}
+
+void Game::applyDamageFlash() {
+    if (player_.hurtTimer <= 0) return;
+    float f = std::min(1.0f, player_.hurtTimer / 0.45f) * 0.4f;
+    uint32_t* buf = renderer_.frame();
+    for (int i = 0; i < RENDER_W * RENDER_H; i++) {
+        uint32_t c = buf[i];
+        int r = (c & 255), g = (c >> 8) & 255, b = (c >> 16) & 255;
+        r += (int)((255 - r) * f * 0.55f);
+        g = (int)(g * (1.0f - f * 0.35f));
+        b = (int)(b * (1.0f - f * 0.35f));
+        buf[i] = 0xff000000u | ((b << 16) & 0xff0000) | ((g << 8) & 0xff00) | (r & 0xff);
     }
 }
 
@@ -412,12 +685,25 @@ void Game::drawMinimap() {
 void Game::render() {
     renderer_.clearFrame();
 
-    raycaster_.render(player_, map_, enemies_.data(), (int)enemies_.size(),
+    // Screen shake: jitter the camera while shakeTimer_ > 0
+    Player cam = player_;
+    if (shakeTimer_ > 0 && shakeMag_ > 0) {
+        float m = shakeMag_ * std::min(1.0f, shakeTimer_ / 0.2f);
+        cam.x += (float)((rand() % 1000) / 500.0f - 1.0f) * m * 0.06f;
+        cam.y += (float)((rand() % 1000) / 500.0f - 1.0f) * m * 0.06f;
+        cam.angle += (float)((rand() % 1000) / 500.0f - 1.0f) * m * 0.4f;
+    }
+
+    raycaster_.render(cam, map_, enemies_.data(), (int)enemies_.size(),
                       projectiles_.data(), (int)projectiles_.size(),
-                      pickups_.data(), (int)pickups_.size(), gameTime_, renderer_);
+                      pickups_.data(), (int)pickups_.size(),
+                      particles_.data(), (int)particles_.size(),
+                      gameTime_, renderer_);
 
     drawWeapon();
+    applyDamageFlash();
     drawHUD();
+    drawMessages();
 
     if (deathScreen_) {
         uint32_t* buf = renderer_.frame();
@@ -433,6 +719,25 @@ void Game::render() {
         char tbuf[64];
         snprintf(tbuf, sizeof(tbuf), "KILLS %d/%d", player_.kills, player_.totalEnemies);
         renderer_.drawTextCentered(tbuf, RENDER_H / 2 + 14, 0xffd0d0d0u, 1);
+    }
+
+    if (victoryScreen_) {
+        uint32_t* vbuf = renderer_.frame();
+        for (int i = 0; i < RENDER_W * RENDER_H; i++) {
+            uint32_t c = vbuf[i];
+            int rr = (int)((c & 255) * 0.45f);
+            int gg = (int)(((c >> 8) & 255) * 0.45f);
+            int bb = (int)(((c >> 16) & 255) * 0.45f);
+            vbuf[i] = 0xff000000u | ((bb << 16) & 0xff0000) | ((gg << 8) & 0xff00) | (rr & 0xff);
+        }
+        renderer_.drawTextCentered("LEVEL CLEAR!", RENDER_H / 2 - 32, 0xff50e050u, 3);
+        char tbuf[64];
+        snprintf(tbuf, sizeof(tbuf), "TIME %d:%02d", (int)gameTime_ / 60, (int)gameTime_ % 60);
+        renderer_.drawTextCentered(tbuf, RENDER_H / 2 - 8, 0xffe8e8e8u, 1);
+        int acc = player_.shotsFired > 0 ? player_.shotsHit * 100 / player_.shotsFired : 100;
+        snprintf(tbuf, sizeof(tbuf), "KILLS %d/%d  ACC %d%%", player_.kills, player_.totalEnemies, std::min(100, acc));
+        renderer_.drawTextCentered(tbuf, RENDER_H / 2 + 4, 0xffe8e8e8u, 1);
+        renderer_.drawTextCentered("PRESS R TO PLAY AGAIN", RENDER_H / 2 + 18, 0xffd0d0d0u, 1);
     }
 
     if (paused_) {

@@ -239,9 +239,12 @@ struct MobPalette { RGB skin, shirt, pants, eye, mouth; };
 
 struct MobOpts { bool horns = false, brows = false, teeth = false, bareChest = false; };
 
-static void genHumanoid(uint32_t* t, MobPalette pal, int seedBase, MobOpts opts = {}) {
+static void genHumanoid(uint32_t* t, MobPalette pal, int seedBase, MobOpts opts = {}, bool walk = false) {
     int s = seedBase;
     RGB skin = pal.skin, shirt = pal.shirt, pants = pal.pants;
+    // Walk frame: left leg raised 1 block, arms swing opposite (diagonal stride)
+    int legL = walk ? -1 : 0, legR = walk ? 0 : 0;
+    int armL = walk ? 1 : 0, armR = walk ? -1 : 0;
     // Head (x4..11, y1..6)
     box(t, 4, 1, 11, 6, skin, s + 1, 9);
     box(t, 4, 6, 11, 6, scaled(skin, 0.82f), s + 2, 6);
@@ -266,28 +269,29 @@ static void genHumanoid(uint32_t* t, MobPalette pal, int seedBase, MobOpts opts 
     RGB bodyC = opts.bareChest ? scaled(skin, 0.9f) : shirt;
     box(t, 5, 7, 10, 11, bodyC, s + 11, 9);
     box(t, 5, 11, 10, 11, scaled(pants, 0.7f), s + 12, 4);
-    // Arms
-    box(t, 3, 7, 4, 11, scaled(bodyC, 0.85f), s + 13, 8);
-    box(t, 11, 7, 12, 11, scaled(bodyC, 0.85f), s + 14, 8);
-    box(t, 3, 10, 4, 11, skin, s + 15, 6);
-    box(t, 11, 10, 12, 11, skin, s + 16, 6);
+    // Arms (swing with walk frame)
+    box(t, 3, 7 + armL, 4, 11 + armL, scaled(bodyC, 0.85f), s + 13, 8);
+    box(t, 11, 7 + armR, 12, 11 + armR, scaled(bodyC, 0.85f), s + 14, 8);
+    box(t, 3, 10 + armL, 4, 11 + armL, skin, s + 15, 6);
+    box(t, 11, 10 + armR, 12, 11 + armR, skin, s + 16, 6);
     // Legs
-    box(t, 5, 12, 6, 15, pants, s + 17, 8);
-    box(t, 9, 12, 10, 15, pants, s + 18, 8);
-    box(t, 5, 15, 6, 15, scaled(pants, 0.6f), s + 19, 4);
-    box(t, 9, 15, 10, 15, scaled(pants, 0.6f), s + 20, 4);
+    box(t, 5, 12 + legL, 6, 15 + legL, pants, s + 17, 8);
+    box(t, 9, 12 + legR, 10, 15 + legR, pants, s + 18, 8);
+    box(t, 5, 15 + legL, 6, 15 + legL, scaled(pants, 0.6f), s + 19, 4);
+    box(t, 9, 15 + legR, 10, 15 + legR, scaled(pants, 0.6f), s + 20, 4);
 }
 
-static void genMob(uint32_t* t, int type) {
+static void genMob(uint32_t* t, int type, bool walk = false) {
+    int legL = walk ? -1 : 0; // left leg raised on walk frame
     switch (type) {
     case 0: // Zombie
-        genHumanoid(t, {{98,150,78},{72,110,158},{58,58,110},{30,30,34},{42,62,36}}, 100);
+        genHumanoid(t, {{98,150,78},{72,110,158},{58,58,110},{30,30,34},{42,62,36}}, 100, {}, walk);
         break;
     case 1: { // Creeper
         RGB green{88, 168, 64};
         box(t, 4, 1, 11, 6, green, 200, 16);
         box(t, 5, 7, 10, 11, scaled(green, 0.92f), 201, 14);
-        box(t, 4, 12, 6, 15, scaled(green, 0.8f), 202, 12);
+        box(t, 4, 12 + legL, 6, 15 + legL, scaled(green, 0.8f), 202, 12);
         box(t, 9, 12, 11, 15, scaled(green, 0.8f), 203, 12);
         RGB black{22, 28, 22};
         box(t, 5, 3, 6, 4, black, 204, 0);
@@ -300,11 +304,11 @@ static void genMob(uint32_t* t, int type) {
         break;
     }
     case 2: // Imp
-        genHumanoid(t, {{172,92,52},{112,60,34},{82,46,28},{255,214,64},{70,34,18}}, 300, {true});
+        genHumanoid(t, {{172,92,52},{112,60,34},{82,46,28},{255,214,64},{70,34,18}}, 300, {true}, walk);
         break;
     case 3: // Demon
         genHumanoid(t, {{152,52,52},{152,52,52},{92,36,36},{242,242,242},{58,18,18}}, 400,
-                    {true, false, true, true});
+                    {true, false, true, true}, walk);
         break;
     case 4: { // Baron
         RGB skin{96, 142, 72}, shirt{74, 104, 58}, pants{58, 84, 46};
@@ -319,7 +323,7 @@ static void genMob(uint32_t* t, int type) {
         box(t, 12, 7, 13, 11, scaled(shirt, 0.85f), 507, 8);
         box(t, 2, 10, 3, 11, skin, 508, 6);
         box(t, 12, 10, 13, 11, skin, 509, 6);
-        box(t, 4, 12, 6, 15, pants, 510, 8);
+        box(t, 4, 12 + legL, 6, 15 + legL, pants, 510, 8);
         box(t, 9, 12, 11, 15, pants, 511, 8);
         break;
     }
@@ -334,13 +338,13 @@ static void genMob(uint32_t* t, int type) {
         box(t, 5, 10, 10, 10, RGB{148, 148, 140}, 606, 0);
         box(t, 3, 7, 4, 11, scaled(bone, 0.9f), 607, 6);
         box(t, 11, 7, 12, 11, scaled(bone, 0.9f), 608, 6);
-        box(t, 5, 12, 6, 15, scaled(bone, 0.95f), 609, 6);
+        box(t, 5, 12 + legL, 6, 15 + legL, scaled(bone, 0.95f), 609, 6);
         box(t, 9, 12, 10, 15, scaled(bone, 0.95f), 610, 6);
         break;
     }
     case 6: // Berserk
         genHumanoid(t, {{136,194,94},{110,160,76},{64,94,54},{222,52,40},{56,78,40}}, 700,
-                    {false, true, false, true});
+                    {false, true, false, true}, walk);
         break;
     case 7: { // Cyborg
         RGB gray{158, 158, 164}, dark{122, 122, 130};
@@ -353,7 +357,7 @@ static void genMob(uint32_t* t, int type) {
         box(t, 12, 6, 13, 12, scaled(gray, 0.9f), 806, 8);
         box(t, 2, 11, 3, 12, dark, 807, 4);
         box(t, 12, 11, 13, 12, dark, 808, 4);
-        box(t, 5, 13, 7, 15, dark, 809, 6);
+        box(t, 5, 13 + legL, 7, 15 + legL, dark, 809, 6);
         box(t, 8, 13, 10, 15, dark, 810, 6);
         break;
     }
@@ -421,6 +425,79 @@ static void genPlasma(uint32_t* t) {
         }
 }
 
+static void genFireball(uint32_t* t) {
+    for (int ly = 0; ly < TEX_LOGICAL; ly++)
+        for (int lx = 0; lx < TEX_LOGICAL; lx++) {
+            float d = sqrtf((float)((lx - 7.5f) * (lx - 7.5f) + (ly - 7.5f) * (ly - 7.5f)));
+            if (d <= 1.8f) blk(t, lx, ly, 255, 236, 140);
+            else if (d <= 2.8f) blk(t, lx, ly, 252, 152, 40);
+            else if (d <= 3.8f) blk(t, lx, ly, 196, 64, 16);
+        }
+}
+
+// ---- weapon / ammo pickups ---------------------------------------------------
+
+static void genRocketGun(uint32_t* t) {
+    RGB tube{120, 124, 132}, dark{70, 72, 80};
+    box(t, 2, 6, 13, 9, tube, 960, 6);          // tube
+    box(t, 2, 6, 13, 7, RGB{156, 160, 168}, 961, 4);
+    box(t, 2, 6, 3, 9, dark, 962, 4);           // rear cone
+    box(t, 12, 6, 13, 9, dark, 963, 4);         // front ring
+    box(t, 14, 7, 14, 8, RGB{192, 60, 52}, 964, 0); // red tip
+    box(t, 6, 10, 8, 13, dark, 965, 5);         // grip
+    box(t, 9, 4, 10, 5, RGB{192, 60, 52}, 966, 0);  // sight
+}
+
+static void genPlasmaGun(uint32_t* t) {
+    RGB body{96, 104, 140}, dark{60, 66, 96};
+    box(t, 4, 5, 12, 10, body, 970, 6);         // body
+    box(t, 4, 5, 12, 6, RGB{130, 140, 180}, 971, 4);
+    box(t, 12, 6, 14, 9, dark, 972, 4);         // barrel
+    box(t, 6, 7, 10, 8, RGB{80, 200, 255}, 973, 0);  // energy line
+    box(t, 5, 11, 7, 13, dark, 974, 5);         // grip
+    box(t, 13, 7, 14, 8, RGB{140, 225, 255}, 975, 0); // emitter glow
+}
+
+static void genBFG(uint32_t* t) {
+    RGB shell{84, 96, 84}, dark{52, 62, 52};
+    box(t, 3, 4, 12, 11, shell, 980, 7);        // housing
+    box(t, 3, 4, 12, 5, RGB{116, 132, 116}, 981, 5);
+    box(t, 12, 6, 14, 9, dark, 982, 4);         // muzzle
+    box(t, 5, 6, 10, 9, RGB{64, 224, 80}, 983, 0);   // green core
+    box(t, 6, 7, 9, 8, RGB{150, 255, 160}, 984, 0);
+    box(t, 4, 12, 6, 13, dark, 985, 5);         // grip
+    box(t, 8, 12, 10, 13, dark, 986, 5);
+}
+
+static void genRocketAmmo(uint32_t* t) {
+    RGB boxC{140, 56, 48}, dark{96, 36, 30};
+    box(t, 3, 6, 12, 12, boxC, 990, 7);
+    box(t, 3, 6, 12, 7, RGB{176, 80, 68}, 991, 5);
+    box(t, 5, 3, 6, 5, RGB{206, 54, 44}, 992, 0);   // rocket tips
+    box(t, 8, 3, 9, 5, RGB{206, 54, 44}, 993, 0);
+    box(t, 5, 2, 6, 2, RGB{172, 172, 178}, 994, 0);
+    box(t, 8, 2, 9, 2, RGB{172, 172, 178}, 995, 0);
+    box(t, 3, 12, 12, 12, dark, 996, 3);
+}
+
+static void genPlasmaAmmo(uint32_t* t) {
+    RGB cell{52, 132, 196}, glow{120, 225, 255};
+    box(t, 5, 3, 10, 12, cell, 1000, 6);
+    box(t, 6, 4, 9, 11, glow, 1001, 0);
+    box(t, 7, 5, 8, 10, RGB{210, 245, 255}, 1002, 0);
+    box(t, 5, 3, 10, 3, RGB{36, 88, 140}, 1003, 0);
+    box(t, 5, 12, 10, 12, RGB{36, 88, 140}, 1004, 0);
+}
+
+static void genBFGAmmo(uint32_t* t) {
+    RGB cell{56, 120, 60}, glow{96, 232, 104};
+    box(t, 4, 4, 11, 12, cell, 1010, 6);
+    box(t, 5, 5, 10, 11, glow, 1011, 0);
+    box(t, 6, 6, 9, 10, RGB{190, 255, 196}, 1012, 0);
+    box(t, 6, 2, 9, 3, RGB{140, 150, 140}, 1013, 0); // terminal
+    box(t, 4, 12, 11, 12, RGB{38, 84, 42}, 1014, 0);
+}
+
 // ---- atlas --------------------------------------------------------------------
 
 void generateAllTextures() {
@@ -439,15 +516,25 @@ void generateAllTextures() {
     T = gTextures[TEX_WALL_BASE + 9]; genLog(T);
     T = gTextures[TEX_WALL_BASE + 10]; genLava(T);
 
-    for (int i = 0; i < NUM_SPRITE_TYPES; i++)
-        genMob(gTextures[TEX_ENEMY_BASE + i], i);
+    // Enemies: 2 walk frames each (idle uses frame 0)
+    for (int i = 0; i < NUM_SPRITE_TYPES; i++) {
+        genMob(gTextures[TEX_ENEMY_BASE + i * 2], i, false);
+        genMob(gTextures[TEX_ENEMY_BASE + i * 2 + 1], i, true);
+    }
 
     genHeart(gTextures[TEX_PICKUP_BASE + 0]);
     genChestplate(gTextures[TEX_PICKUP_BASE + 1]);
     genAmmoBox(gTextures[TEX_PICKUP_BASE + 2]);
+    genRocketGun(gTextures[TEX_PICKUP_BASE + 3]);
+    genPlasmaGun(gTextures[TEX_PICKUP_BASE + 4]);
+    genBFG(gTextures[TEX_PICKUP_BASE + 5]);
+    genRocketAmmo(gTextures[TEX_PICKUP_BASE + 6]);
+    genPlasmaAmmo(gTextures[TEX_PICKUP_BASE + 7]);
+    genBFGAmmo(gTextures[TEX_PICKUP_BASE + 8]);
 
     genRocket(gTextures[TEX_PROJ_BASE + 0]);
     genPlasma(gTextures[TEX_PROJ_BASE + 1]);
+    genFireball(gTextures[TEX_PROJ_BASE + 2]);
 
     genGrass(gTextures[TEX_FLOOR_BASE]);
 }

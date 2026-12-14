@@ -22,11 +22,26 @@ constexpr int MAP_HEIGHT = 32;
 
 // Texture atlas layout (indices into gTextures)
 constexpr int TEX_WALL_BASE = 0;    // 11 wall textures (wall types 1..11)
-constexpr int TEX_ENEMY_BASE = 16;  // 8 enemy sprites (types 0..7)
-constexpr int TEX_PICKUP_BASE = 24; // health=24, armor=25, ammo=26
-constexpr int TEX_PROJ_BASE = 27;   // rocket=27, plasma=28
-constexpr int TEX_FLOOR_BASE = 29;  // grass floor=29
-constexpr int TEX_ATLAS_COUNT = 30;
+constexpr int TEX_ENEMY_BASE = 16;  // 8 enemy types x 2 walk frames (16..31)
+constexpr int TEX_PICKUP_BASE = 32; // 9 pickups: health=32, armor=33, ammo=34,
+                                    // rocketGun=35, plasmaGun=36, bfg=37,
+                                    // rocketAmmo=38, plasmaAmmo=39, bfgAmmo=40
+constexpr int TEX_PROJ_BASE = 41;   // rocket=41, plasma=42, fireball=43
+constexpr int TEX_FLOOR_BASE = 44;  // grass floor=44
+constexpr int TEX_ATLAS_COUNT = 45;
+
+// Pickup types (Pickup::type)
+enum PickupType : uint8_t {
+    PICKUP_HEALTH = 1,
+    PICKUP_ARMOR,
+    PICKUP_AMMO,
+    PICKUP_ROCKET_GUN,
+    PICKUP_PLASMA_GUN,
+    PICKUP_BFG,
+    PICKUP_ROCKET_AMMO,
+    PICKUP_PLASMA_AMMO,
+    PICKUP_BFG_AMMO,
+};
 
 // Enemy visual scale (fraction of wall height)
 constexpr float ENEMY_SCALE[8] = {0.72f, 0.8f, 0.7f, 0.78f, 0.95f, 0.72f, 0.55f, 0.9f};

@@ -107,3 +107,32 @@ void SoundManager::playStep() {
     Mix_Chunk* ch = makeWaveChunk(80, 0.05f, 20.0f, 22050);
     if (ch) { Mix_PlayChannel(-1, ch, 0); Mix_FreeChunk(ch); }
 }
+
+void SoundManager::playHurt() {
+    // Low descending groan
+    Mix_Chunk* ch = makeWaveChunk(160, 0.25f, 8.0f, 22050);
+    if (ch) { Mix_PlayChannel(-1, ch, 0); Mix_FreeChunk(ch); }
+}
+
+void SoundManager::playExplosion() {
+    // Noise burst: layered low sines with fast decay
+    Mix_Chunk* ch = makeWaveChunk(55, 0.5f, 5.0f, 22050);
+    if (ch) { Mix_PlayChannel(-1, ch, 0); Mix_FreeChunk(ch); }
+    Mix_Chunk* ch2 = makeWaveChunk(110, 0.3f, 7.0f, 22050);
+    if (ch2) { Mix_PlayChannel(-1, ch2, 0); Mix_FreeChunk(ch2); }
+}
+
+void SoundManager::playWeaponPickup() {
+    // Rising two-tone chirp
+    Mix_Chunk* ch = makeWaveChunk(500, 0.12f, 8.0f, 22050);
+    if (ch) { Mix_PlayChannel(-1, ch, 0); Mix_FreeChunk(ch); }
+    Mix_Chunk* ch2 = makeWaveChunk(750, 0.18f, 6.0f, 22050);
+    if (ch2) { Mix_PlayChannel(-1, ch2, 0); Mix_FreeChunk(ch2); }
+}
+
+void SoundManager::playVictory() {
+    Mix_Chunk* ch = makeWaveChunk(440, 0.5f, 3.0f, 22050);
+    if (ch) { Mix_PlayChannel(-1, ch, 0); Mix_FreeChunk(ch); }
+    Mix_Chunk* ch2 = makeWaveChunk(660, 0.6f, 2.5f, 22050);
+    if (ch2) { Mix_PlayChannel(-1, ch2, 0); Mix_FreeChunk(ch2); }
+}

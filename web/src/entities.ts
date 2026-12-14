@@ -16,6 +16,9 @@ export class Enemy {
   damageDealt = 0;
   deathTimer = 0; hitFlash = 0;
   killCounted = false;
+  animPhase = 0;       // walk cycle phase (drives 2-frame sprite anim)
+  windupTimer = 0;     // >0: winding up an attack (telegraph)
+  fireRequest = false; // set when a ranged enemy releases a fireball
   targetX = 0; targetY = 0;
 
   reset(x: number, y: number, type: number) {
@@ -26,8 +29,11 @@ export class Enemy {
     this.sightRange = s[3]; this.attackRange = s[4];
     this.attackCooldown = s[5]; this.deathTimer = s[7];
     this.state = ENTITY_IDLE; this.hitFlash = 0; this.killCounted = false;
+    this.animPhase = 0; this.windupTimer = 0; this.fireRequest = false;
     this.targetX = x; this.targetY = y;
   }
+
+  isRanged(): boolean { return this.attackRange > 2.0; }
 
   canSeeTarget(tx: number, ty: number): boolean {
     const dx = tx - this.x, dy = ty - this.y;
@@ -68,34 +74,55 @@ export class Enemy {
 
     const dx = player.x - this.x, dy = player.y - this.y;
     const dist = Math.sqrt(dx * dx + dy * dy);
+    const ranged = this.isRanged();
 
     if (dist < this.sightRange && this.canSeeTarget(player.x, player.y)) {
       if (this.state === ENTITY_IDLE || this.state === ENTITY_WALKING) {
         this.state = ENTITY_WALKING;
       }
 
-      if (dist <= this.attackRange && this.attackCooldown <= 0) {
+      if (this.windupTimer > 0) {
+        // Telegraphing an attack: stand still, sprite tints
+        this.windupTimer -= dt;
         this.state = ENTITY_ATTACKING;
-        this.attackCooldown = ENEMY_STATS[this.type][5];
-        let dmg = this.damage;
-        if (player.armor > 0) {
-          const absorbed = Math.min(dmg * 0.5, player.armor);
-          player.armor -= absorbed;
-          dmg -= absorbed;
+        if (this.windupTimer <= 0) {
+          this.attackCooldown = ENEMY_STATS[this.type][5];
+          if (ranged) {
+            this.fireRequest = true; // game spawns the fireball toward the player
+          } else {
+            // Melee release (takeHit respects player i-frames)
+            player.takeHit(this.damage);
+            this.damageDealt = Math.floor(this.damage);
+          }
         }
-        player.health -= dmg;
-        this.damageDealt = Math.floor(dmg);
-      } else if (dist <= this.attackRange) {
+      } else if (dist <= this.attackRange && this.attackCooldown <= 0) {
+        // Start wind-up instead of hitting instantly (fair telegraph)
+        this.state = ENTITY_ATTACKING;
+        this.windupTimer = ranged ? 0.55 : 0.3;
+      } else if (dist <= this.attackRange && dist > this.attackRange * 0.45) {
         this.attackCooldown -= dt;
+      } else if (ranged && dist <= this.attackRange * 0.45) {
+        // Ranged enemies too close: back away
+        this.attackCooldown -= dt;
+        const nx = -dx / dist, ny = -dy / dist;
+        const speed = this.moveSpeed * 0.8 * dt;
+        const nx2 = this.x + nx * speed, ny2 = this.y + ny * speed;
+        const gx1 = Math.floor(nx2), gy1 = Math.floor(this.y);
+        const gx2 = Math.floor(this.x), gy2 = Math.floor(ny2);
+        if (gx1 >= 0 && gx1 < MAP_W && WALL_MAP[gy1][gx1] === 0) this.x = nx2;
+        if (gy2 >= 0 && gy2 < MAP_H && WALL_MAP[gy2][gx2] === 0) this.y = ny2;
       } else {
+        // Move toward player
         const nx = dx / dist, ny = dy / dist;
         const speed = this.moveSpeed * dt;
         const nx2 = this.x + nx * speed;
         const ny2 = this.y + ny * speed;
         const gx1 = Math.floor(nx2), gy1 = Math.floor(this.y);
         const gx2 = Math.floor(this.x), gy2 = Math.floor(ny2);
-        if (gx1 >= 0 && gx1 < MAP_W && WALL_MAP[gy1][gx1] === 0) this.x = nx2;
-        if (gy2 >= 0 && gy2 < MAP_H && WALL_MAP[gy2][gx2] === 0) this.y = ny2;
+        let moved = false;
+        if (gx1 >= 0 && gx1 < MAP_W && WALL_MAP[gy1][gx1] === 0) { this.x = nx2; moved = true; }
+        if (gy2 >= 0 && gy2 < MAP_H && WALL_MAP[gy2][gx2] === 0) { this.y = ny2; moved = true; }
+        if (moved) this.animPhase += dt * this.moveSpeed * 3.0;
       }
     } else {
       const wdx = this.targetX - this.x, wdy = this.targetY - this.y;
@@ -111,9 +138,12 @@ export class Enemy {
         const ny2 = this.y + ny * speed;
         const gx1 = Math.floor(nx2), gy1 = Math.floor(this.y);
         const gx2 = Math.floor(this.x), gy2 = Math.floor(ny2);
-        if (gx1 >= 0 && gx1 < MAP_W && WALL_MAP[gy1][gx1] === 0) this.x = nx2;
-        if (gy2 >= 0 && gy2 < MAP_H && WALL_MAP[gy2][gx2] === 0) this.y = ny2;
+        let moved = false;
+        if (gx1 >= 0 && gx1 < MAP_W && WALL_MAP[gy1][gx1] === 0) { this.x = nx2; moved = true; }
+        if (gy2 >= 0 && gy2 < MAP_H && WALL_MAP[gy2][gx2] === 0) { this.y = ny2; moved = true; }
+        if (moved) this.animPhase += dt * this.moveSpeed * 1.5;
       }
+      if (this.state === ENTITY_ATTACKING) this.state = ENTITY_WALKING; // lost sight: cancel
     }
     this.attackCooldown = Math.max(0, this.attackCooldown - dt);
   }
@@ -152,5 +182,23 @@ export class Pickup {
   update(dt: number) {
     if (!this.active) return;
     this.bobPhase += dt * 3;
+  }
+}
+
+// Simple world-space particle (blood, sparks, smoke) rendered as a billboard square
+export class Particle {
+  x = 0; y = 0; z = 0;    // position (z = height above floor, 0..1)
+  dx = 0; dy = 0; dz = 0; // velocity
+  life = 0; maxLife = 1;
+  size = 0.06;            // world-space size
+  r = 255; g = 0; b = 0;
+
+  update(dt: number) {
+    this.life -= dt;
+    this.x += this.dx * dt;
+    this.y += this.dy * dt;
+    this.z += this.dz * dt;
+    this.dz -= 3.2 * dt; // gravity
+    if (this.z < 0.02) { this.z = 0.02; this.dz = 0; this.dx *= 0.6; this.dy *= 0.6; }
   }
 }

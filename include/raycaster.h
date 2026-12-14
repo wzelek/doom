@@ -11,5 +11,6 @@ public:
                 const Enemy* enemies, int enemyCount,
                 const Projectile* projectiles, int projCount,
                 const Pickup* pickups, int pickupCount,
+                const Particle* particles, int particleCount,
                 float time, Renderer& renderer);
 };

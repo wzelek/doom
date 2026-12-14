@@ -24,18 +24,22 @@ static float hashf(int x, int y, int seed = 0) {
 
 struct SpriteItem {
     float x, y;
-    int texIndex;
+    int texIndex;     // -1 = flat-colour particle
     float scale;
     float distSq;
     float hitFlash;
     bool dying;
     float bobPhase;
+    bool windup;      // enemy telegraphing an attack: tint red
+    float z;          // height above floor (world units); 0 = standing on floor
+    uint8_t pr, pg, pb; // particle colour
 };
 
 void Raycaster::render(const Player& player, const Map& map,
                        const Enemy* enemies, int enemyCount,
                        const Projectile* projectiles, int projCount,
                        const Pickup* pickups, int pickupCount,
+                       const Particle* particles, int particleCount,
                        float time, Renderer& renderer) {
     const int W = RENDER_W, H = RENDER_H;
     uint32_t* buf = renderer.frame();
@@ -189,24 +193,32 @@ void Raycaster::render(const Player& player, const Map& map,
         const Enemy& e = enemies[i];
         if (e.state == ENTITY_DEAD) continue;
         float dx = e.x - player.x, dy = e.y - player.y;
-        items.push_back({e.x, e.y, TEX_ENEMY_BASE + e.type,
+        int frame = (e.state == ENTITY_WALKING && ((int)e.animPhase & 1)) ? 1 : 0;
+        items.push_back({e.x, e.y, TEX_ENEMY_BASE + e.type * 2 + frame,
                          ENEMY_SCALE[e.type & 7], dx * dx + dy * dy, e.hitFlash,
-                         e.state == ENTITY_DYING, 0});
+                         e.state == ENTITY_DYING, 0, e.windupTimer > 0, 0, 0, 0, 0});
     }
     for (int i = 0; i < projCount; i++) {
         const Projectile& p = projectiles[i];
         if (!p.active) continue;
         float dx = p.x - player.x, dy = p.y - player.y;
-        items.push_back({p.x, p.y, TEX_PROJ_BASE + (p.type == 1 ? 1 : 0),
-                         0.16f, dx * dx + dy * dy, 0, false, 0});
+        items.push_back({p.x, p.y, TEX_PROJ_BASE + std::min(2, (int)p.type),
+                         0.16f, dx * dx + dy * dy, 0, false, 0, false, 0.42f, 0, 0, 0});
     }
     for (int i = 0; i < pickupCount; i++) {
         const Pickup& pk = pickups[i];
         if (!pk.active) continue;
         float dx = pk.x - player.x, dy = pk.y - player.y;
         items.push_back({pk.x, pk.y,
-                         TEX_PICKUP_BASE + std::max(0, std::min(2, (int)pk.type - 1)),
-                         0.32f, dx * dx + dy * dy, 0, false, pk.bobPhase});
+                         TEX_PICKUP_BASE + std::max(0, std::min(8, (int)pk.type - 1)),
+                         0.32f, dx * dx + dy * dy, 0, false, pk.bobPhase, false, 0, 0, 0, 0});
+    }
+    for (int i = 0; i < particleCount; i++) {
+        const Particle& pa = particles[i];
+        float dx = pa.x - player.x, dy = pa.y - player.y;
+        float sz = pa.size * std::min(1.0f, pa.life / 0.35f); // fade out at end of life
+        items.push_back({pa.x, pa.y, -1, sz, dx * dx + dy * dy, 0, false, 0, false,
+                         pa.z, pa.r, pa.g, pa.b});
     }
     std::sort(items.begin(), items.end(),
               [](const SpriteItem& a, const SpriteItem& b) { return a.distSq > b.distSq; });
@@ -223,10 +235,11 @@ void Raycaster::render(const Player& player, const Map& map,
         float spriteH = fabsf((H / transformY) * it.scale);
         float spriteW = spriteH;
         float vMove = it.bobPhase > 0 ? sinf(it.bobPhase) * 0.05f * (H / transformY) : 0;
-        int drawStartY = (int)floorf(horizon + (H / transformY) / 2.0f - spriteH + vMove);
+        float zOff = it.z * (H / transformY); // particles hover above the floor
+        int drawStartY = (int)floorf(horizon + (H / transformY) / 2.0f - spriteH - zOff + vMove);
         int drawStartX = (int)floorf(screenX - spriteW / 2.0f);
 
-        const uint32_t* tex = gTextures[it.texIndex];
+        const uint32_t* tex = it.texIndex >= 0 ? gTextures[it.texIndex] : nullptr;
         float shade = 1.0f / (1.0f + transformY * 0.085f);
         float fog = std::min(0.75f, std::max(0.0f, (transformY - 10.0f) / 30.0f));
         float dyingSquash = it.dying ? 0.45f : 1.0f;
@@ -242,21 +255,33 @@ void Raycaster::render(const Player& player, const Map& map,
             for (int sy = yTop; sy < yBot; sy++) {
                 int texY = (int)(((sy - drawStartY) / (spriteH * dyingSquash)) * TEX_SIZE);
                 if (texY < 0 || texY >= TEX_SIZE) continue;
-                uint32_t c = tex[texY * TEX_SIZE + texX];
-                if ((c >> 24) == 0) continue;
-                float r = (c & 255) * shade;
-                float g = ((c >> 8) & 255) * shade;
-                float b = ((c >> 16) & 255) * shade;
+                int r, g, b;
+                if (tex) {
+                    uint32_t c = tex[texY * TEX_SIZE + texX];
+                    if ((c >> 24) == 0) continue;
+                    r = (c & 255) * shade;
+                    g = ((c >> 8) & 255) * shade;
+                    b = ((c >> 16) & 255) * shade;
+                } else {
+                    r = it.pr * shade; g = it.pg * shade; b = it.pb * shade;
+                }
                 if (it.hitFlash > 0) {
                     float f = std::min(1.0f, it.hitFlash * 5.0f);
                     r += (255 - r) * f; g += (255 - g) * f; b += (255 - b) * f;
                 }
+                if (it.windup) {
+                    // Attack telegraph: pulse towards hot orange
+                    float f = 0.25f + 0.2f * sinf(time * 22.0f);
+                    r += (255 - r) * f; g *= (1.0f - f * 0.5f); b *= (1.0f - f * 0.7f);
+                }
                 if (it.dying) {
                     r = r * 0.4f + 200 * 0.6f; g = g * 0.4f + 40 * 0.6f; b = b * 0.4f + 40 * 0.6f;
                 }
-                r += (SKY_HORIZON[0] - r) * fog;
-                g += (SKY_HORIZON[1] - g) * fog;
-                b += (SKY_HORIZON[2] - b) * fog;
+                if (tex) {
+                    r += (SKY_HORIZON[0] - r) * fog;
+                    g += (SKY_HORIZON[1] - g) * fog;
+                    b += (SKY_HORIZON[2] - b) * fog;
+                }
                 buf[sy * W + sx] = 0xff000000u | (((int)b << 16) & 0xff0000) |
                                    (((int)g << 8) & 0xff00) | ((int)r & 0xff);
             }

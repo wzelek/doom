@@ -22,6 +22,11 @@ struct Enemy {
     float hitFlash;
     bool killCounted;
 
+    // Animation / attack telegraph
+    float animPhase;        // walk cycle phase (drives 2-frame sprite anim)
+    float windupTimer;      // >0: winding up an attack (telegraph, sprite tints)
+    bool fireRequest;       // set when a ranged enemy releases a fireball
+
     // Sprite rendering
     float screenX;
     float screenY;
@@ -38,6 +43,7 @@ struct Enemy {
     bool canSeeTarget(float tx, float ty, const float* map) const;
     void takeDamage(float amount);
     bool isDead() const { return state == ENTITY_DEAD; }
+    bool isRanged() const { return attackRange > 2.0f; }
 };
 
 struct Projectile {
@@ -48,7 +54,7 @@ struct Projectile {
     float lifetime;
     bool active;
     int owner; // 0 = enemy, 1 = player, 2 = environmental
-    uint8_t type; // projectile type
+    uint8_t type; // 0 = rocket, 1 = plasma, 2 = enemy fireball
 
     Projectile();
     void update(float dt, const float* map);
@@ -57,10 +63,23 @@ struct Projectile {
 struct Pickup {
     float x, y;
     bool active;
-    uint8_t type; // health, armor, ammo, rocket, plasma
+    uint8_t type; // PickupType
     float bobPhase;
 
     Pickup();
     void reset(float x, float y, uint8_t t);
+    void update(float dt);
+};
+
+// Simple world-space particle (blood, sparks, smoke) rendered as a billboard square
+struct Particle {
+    float x, y, z;   // position (z = height above floor, 0..1)
+    float dx, dy, dz; // velocity
+    float life;       // seconds remaining
+    float maxLife;
+    float size;       // world-space size
+    uint8_t r, g, b;
+
+    Particle();
     void update(float dt);
 };

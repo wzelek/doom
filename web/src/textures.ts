@@ -304,9 +304,13 @@ function scaled(c: RGB, f: number): RGB { return [c[0] * f, c[1] * f, c[2] * f];
 
 // Generic humanoid: head, eyes, mouth, body, arms, legs
 function genHumanoid(t: Texture, pal: MobPalette, seedBase: number,
-                     opts: { horns?: boolean; brows?: boolean; teeth?: boolean; bareChest?: boolean } = {}) {
+                     opts: { horns?: boolean; brows?: boolean; teeth?: boolean; bareChest?: boolean } = {},
+                     walk = false) {
   const { skin, shirt, pants, eye, mouth } = pal;
   const s = seedBase;
+  // Walk frame: left leg raised 1 block, arms swing opposite (diagonal stride)
+  const legL = walk ? -1 : 0;
+  const armL = walk ? 1 : 0, armR = walk ? -1 : 0;
 
   // Head (x4..11, y1..6)
   box(t, 4, 1, 11, 6, skin, s + 1, 9);
@@ -337,36 +341,37 @@ function genHumanoid(t: Texture, pal: MobPalette, seedBase: number,
   // Belt
   box(t, 5, 11, 10, 11, scaled(pants, 0.7), s + 12, 4);
 
-  // Arms (x3..4 and x11..12, y7..11) — sleeves + hands
-  box(t, 3, 7, 4, 11, scaled(bodyC, 0.85), s + 13, 8);
-  box(t, 11, 7, 12, 11, scaled(bodyC, 0.85), s + 14, 8);
-  box(t, 3, 10, 4, 11, skin, s + 15, 6);
-  box(t, 11, 10, 12, 11, skin, s + 16, 6);
+  // Arms (x3..4 and x11..12) — sleeves + hands (swing with walk frame)
+  box(t, 3, 7 + armL, 4, 11 + armL, scaled(bodyC, 0.85), s + 13, 8);
+  box(t, 11, 7 + armR, 12, 11 + armR, scaled(bodyC, 0.85), s + 14, 8);
+  box(t, 3, 10 + armL, 4, 11 + armL, skin, s + 15, 6);
+  box(t, 11, 10 + armR, 12, 11 + armR, skin, s + 16, 6);
 
   // Legs (x5..6 and x9..10, y12..15)
-  box(t, 5, 12, 6, 15, pants, s + 17, 8);
+  box(t, 5, 12 + legL, 6, 15 + legL, pants, s + 17, 8);
   box(t, 9, 12, 10, 15, pants, s + 18, 8);
   // Shoes
-  box(t, 5, 15, 6, 15, scaled(pants, 0.6), s + 19, 4);
+  box(t, 5, 15 + legL, 6, 15 + legL, scaled(pants, 0.6), s + 19, 4);
   box(t, 9, 15, 10, 15, scaled(pants, 0.6), s + 20, 4);
 }
 
-function genMob(type: number): Texture {
+function genMob(type: number, walk = false): Texture {
   const t = newTex(); // fully transparent
+  const legL = walk ? -1 : 0; // left leg raised on walk frame
 
   switch (type) {
     case 0: // Zombie — green skin, blue shirt
       genHumanoid(t, {
         skin: [98, 150, 78], shirt: [72, 110, 158], pants: [58, 58, 110],
         eye: [30, 30, 34], mouth: [42, 62, 36],
-      }, 100);
+      }, 100, {}, walk);
       break;
 
     case 1: { // Creeper — no arms, four legs, iconic face
       const green: RGB = [88, 168, 64];
       box(t, 4, 1, 11, 6, green, 200, 16);            // head with patches
       box(t, 5, 7, 10, 11, scaled(green, 0.92), 201, 14); // body
-      box(t, 4, 12, 6, 15, scaled(green, 0.8), 202, 12);  // front legs
+      box(t, 4, 12 + legL, 6, 15 + legL, scaled(green, 0.8), 202, 12); // front legs
       box(t, 9, 12, 11, 15, scaled(green, 0.8), 203, 12);
       const black: RGB = [22, 28, 22];
       box(t, 5, 3, 6, 4, black, 204, 0);              // eyes 2x2
@@ -384,14 +389,14 @@ function genMob(type: number): Texture {
       genHumanoid(t, {
         skin: [172, 92, 52], shirt: [112, 60, 34], pants: [82, 46, 28],
         eye: [255, 214, 64], mouth: [70, 34, 18],
-      }, 300, { horns: true });
+      }, 300, { horns: true }, walk);
       break;
 
     case 3: // Demon — red, white eyes, teeth, horns
       genHumanoid(t, {
         skin: [152, 52, 52], shirt: [152, 52, 52], pants: [92, 36, 36],
         eye: [242, 242, 242], mouth: [58, 18, 18],
-      }, 400, { horns: true, teeth: true, bareChest: true });
+      }, 400, { horns: true, teeth: true, bareChest: true }, walk);
       break;
 
     case 4: { // Baron — bigger, green with red eyes
@@ -408,7 +413,7 @@ function genMob(type: number): Texture {
       box(t, 12, 7, 13, 11, scaled(shirt, 0.85), 507, 8);
       box(t, 2, 10, 3, 11, skin, 508, 6);
       box(t, 12, 10, 13, 11, skin, 509, 6);
-      box(t, 4, 12, 6, 15, pants, 510, 8);
+      box(t, 4, 12 + legL, 6, 15 + legL, pants, 510, 8);
       box(t, 9, 12, 11, 15, pants, 511, 8);
       break;
     }
@@ -424,7 +429,7 @@ function genMob(type: number): Texture {
       box(t, 5, 10, 10, 10, [148, 148, 140], 606, 0);
       box(t, 3, 7, 4, 11, scaled(bone, 0.9), 607, 6);
       box(t, 11, 7, 12, 11, scaled(bone, 0.9), 608, 6);
-      box(t, 5, 12, 6, 15, scaled(bone, 0.95), 609, 6);
+      box(t, 5, 12 + legL, 6, 15 + legL, scaled(bone, 0.95), 609, 6);
       box(t, 9, 12, 10, 15, scaled(bone, 0.95), 610, 6);
       break;
     }
@@ -433,7 +438,7 @@ function genMob(type: number): Texture {
       genHumanoid(t, {
         skin: [136, 194, 94], shirt: [110, 160, 76], pants: [64, 94, 54],
         eye: [222, 52, 40], mouth: [56, 78, 40],
-      }, 700, { brows: true, bareChest: true });
+      }, 700, { brows: true, bareChest: true }, walk);
       break;
 
     case 7: { // Cyborg — bulky iron-golem-like
@@ -448,7 +453,7 @@ function genMob(type: number): Texture {
       box(t, 12, 6, 13, 12, scaled(gray, 0.9), 806, 8);
       box(t, 2, 11, 3, 12, dark, 807, 4);
       box(t, 12, 11, 13, 12, dark, 808, 4);
-      box(t, 5, 13, 7, 15, dark, 809, 6);             // legs
+      box(t, 5, 13 + legL, 7, 15 + legL, dark, 809, 6); // legs
       box(t, 8, 13, 10, 15, dark, 810, 6);
       break;
     }
@@ -513,6 +518,81 @@ function genAmmoBox(): Texture {
   return t;
 }
 
+// ---- weapon / ammo pickups ----------------------------------------------------
+
+function genRocketGun(): Texture {
+  const t = newTex();
+  const tube: RGB = [120, 124, 132], dark: RGB = [70, 72, 80];
+  box(t, 2, 6, 13, 9, tube, 960, 6);                    // tube
+  box(t, 2, 6, 13, 7, [156, 160, 168], 961, 4);
+  box(t, 2, 6, 3, 9, dark, 962, 4);                     // rear cone
+  box(t, 12, 6, 13, 9, dark, 963, 4);                   // front ring
+  box(t, 14, 7, 14, 8, [192, 60, 52], 964, 0);          // red tip
+  box(t, 6, 10, 8, 13, dark, 965, 5);                   // grip
+  box(t, 9, 4, 10, 5, [192, 60, 52], 966, 0);           // sight
+  return t;
+}
+
+function genPlasmaGun(): Texture {
+  const t = newTex();
+  const body: RGB = [96, 104, 140], dark: RGB = [60, 66, 96];
+  box(t, 4, 5, 12, 10, body, 970, 6);                   // body
+  box(t, 4, 5, 12, 6, [130, 140, 180], 971, 4);
+  box(t, 12, 6, 14, 9, dark, 972, 4);                   // barrel
+  box(t, 6, 7, 10, 8, [80, 200, 255], 973, 0);          // energy line
+  box(t, 5, 11, 7, 13, dark, 974, 5);                   // grip
+  box(t, 13, 7, 14, 8, [140, 225, 255], 975, 0);        // emitter glow
+  return t;
+}
+
+function genBFG(): Texture {
+  const t = newTex();
+  const shell: RGB = [84, 96, 84], dark: RGB = [52, 62, 52];
+  box(t, 3, 4, 12, 11, shell, 980, 7);                  // housing
+  box(t, 3, 4, 12, 5, [116, 132, 116], 981, 5);
+  box(t, 12, 6, 14, 9, dark, 982, 4);                   // muzzle
+  box(t, 5, 6, 10, 9, [64, 224, 80], 983, 0);           // green core
+  box(t, 6, 7, 9, 8, [150, 255, 160], 984, 0);
+  box(t, 4, 12, 6, 13, dark, 985, 5);                   // grip
+  box(t, 8, 12, 10, 13, dark, 986, 5);
+  return t;
+}
+
+function genRocketAmmo(): Texture {
+  const t = newTex();
+  const boxC: RGB = [140, 56, 48], dark: RGB = [96, 36, 30];
+  box(t, 3, 6, 12, 12, boxC, 990, 7);
+  box(t, 3, 6, 12, 7, [176, 80, 68], 991, 5);
+  box(t, 5, 3, 6, 5, [206, 54, 44], 992, 0);            // rocket tips
+  box(t, 8, 3, 9, 5, [206, 54, 44], 993, 0);
+  box(t, 5, 2, 6, 2, [172, 172, 178], 994, 0);
+  box(t, 8, 2, 9, 2, [172, 172, 178], 995, 0);
+  box(t, 3, 12, 12, 12, dark, 996, 3);
+  return t;
+}
+
+function genPlasmaAmmo(): Texture {
+  const t = newTex();
+  const cell: RGB = [52, 132, 196], glow: RGB = [120, 225, 255];
+  box(t, 5, 3, 10, 12, cell, 1000, 6);
+  box(t, 6, 4, 9, 11, glow, 1001, 0);
+  box(t, 7, 5, 8, 10, [210, 245, 255], 1002, 0);
+  box(t, 5, 3, 10, 3, [36, 88, 140], 1003, 0);
+  box(t, 5, 12, 10, 12, [36, 88, 140], 1004, 0);
+  return t;
+}
+
+function genBFGAmmo(): Texture {
+  const t = newTex();
+  const cell: RGB = [56, 120, 60], glow: RGB = [96, 232, 104];
+  box(t, 4, 4, 11, 12, cell, 1010, 6);
+  box(t, 5, 5, 10, 11, glow, 1011, 0);
+  box(t, 6, 6, 9, 10, [190, 255, 196], 1012, 0);
+  box(t, 6, 2, 9, 3, [140, 150, 140], 1013, 0);         // terminal
+  box(t, 4, 12, 11, 12, [38, 84, 42], 1014, 0);
+  return t;
+}
+
 // ---- projectiles --------------------------------------------------------------
 
 function genRocket(): Texture {
@@ -538,6 +618,18 @@ function genPlasma(): Texture {
   return t;
 }
 
+function genFireball(): Texture {
+  const t = newTex();
+  for (let ly = 0; ly < 16; ly++)
+    for (let lx = 0; lx < 16; lx++) {
+      const d = Math.hypot(lx - 7.5, ly - 7.5);
+      if (d <= 1.8) blk(t, lx, ly, 255, 236, 140);
+      else if (d <= 2.8) blk(t, lx, ly, 252, 152, 40);
+      else if (d <= 3.8) blk(t, lx, ly, 196, 64, 16);
+    }
+  return t;
+}
+
 // ---- atlas --------------------------------------------------------------------
 
 export const gTextures: Texture[] = [];
@@ -558,18 +650,27 @@ export function generateAllTextures() {
   gTextures[TEX_WALL_BASE + 9] = genLog();
   gTextures[TEX_WALL_BASE + 10] = genLava();
 
-  // Enemies
-  for (let i = 0; i < NUM_SPRITE_TYPES; i++)
-    gTextures[TEX_ENEMY_BASE + i] = genMob(i);
+  // Enemies: 2 walk frames each (idle uses frame 0)
+  for (let i = 0; i < NUM_SPRITE_TYPES; i++) {
+    gTextures[TEX_ENEMY_BASE + i * 2] = genMob(i, false);
+    gTextures[TEX_ENEMY_BASE + i * 2 + 1] = genMob(i, true);
+  }
 
   // Pickups
   gTextures[TEX_PICKUP_BASE + 0] = genHeart();
   gTextures[TEX_PICKUP_BASE + 1] = genChestplate();
   gTextures[TEX_PICKUP_BASE + 2] = genAmmoBox();
+  gTextures[TEX_PICKUP_BASE + 3] = genRocketGun();
+  gTextures[TEX_PICKUP_BASE + 4] = genPlasmaGun();
+  gTextures[TEX_PICKUP_BASE + 5] = genBFG();
+  gTextures[TEX_PICKUP_BASE + 6] = genRocketAmmo();
+  gTextures[TEX_PICKUP_BASE + 7] = genPlasmaAmmo();
+  gTextures[TEX_PICKUP_BASE + 8] = genBFGAmmo();
 
   // Projectiles
   gTextures[TEX_PROJ_BASE + 0] = genRocket();
   gTextures[TEX_PROJ_BASE + 1] = genPlasma();
+  gTextures[TEX_PROJ_BASE + 2] = genFireball();
 
   // Floor
   gTextures[TEX_FLOOR_BASE] = genGrass();

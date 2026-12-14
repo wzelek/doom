@@ -108,6 +108,28 @@ export class SoundManager {
     this.playNoise(0.05, 20);
   }
 
+  playHurt() {
+    // Low descending groan
+    this.playTone(160, 0.25, 8, 'sawtooth');
+  }
+
+  playExplosion() {
+    this.playNoise(0.5, 5);
+    this.playTone(55, 0.5, 5, 'sine');
+    this.playTone(110, 0.3, 7, 'sine');
+  }
+
+  playWeaponPickup() {
+    // Rising two-tone chirp
+    this.playTone(500, 0.12, 8, 'sine');
+    setTimeout(() => { if (this.ctx) this.playTone(750, 0.18, 6, 'sine'); }, 90);
+  }
+
+  playVictory() {
+    this.playTone(440, 0.5, 3, 'sine');
+    setTimeout(() => { if (this.ctx) this.playTone(660, 0.6, 2.5, 'sine'); }, 200);
+  }
+
   shutdown() {
     this.ctx?.close();
   }

@@ -20,7 +20,9 @@ Enemy::Enemy()
     : x(0), y(0), health(100), maxHealth(100), type(ENEMY_PINKY),
       state(ENTITY_IDLE), damage(8), attackCooldown(0), moveSpeed(1.5f),
       sightRange(15), attackRange(1.5f), damageDealt(0),
-      deathTimer(0), hitFlash(0), killCounted(false), screenX(0), screenY(0), distance(0),
+      deathTimer(0), hitFlash(0), killCounted(false),
+      animPhase(0), windupTimer(0), fireRequest(false),
+      screenX(0), screenY(0), distance(0),
       spriteSize(0), spriteX1(0), spriteX2(0), spriteY1(0), spriteY2(0),
       targetX(0), targetY(0) {}
 
@@ -35,6 +37,9 @@ void Enemy::reset(float x, float y, EnemyType t) {
     state = ENTITY_IDLE;
     this->hitFlash = 0;
     this->killCounted = false;
+    this->animPhase = 0;
+    this->windupTimer = 0;
+    this->fireRequest = false;
     targetX = x; targetY = y;
 }
 
@@ -81,20 +86,41 @@ void Enemy::update(float dt, const float* map, Player& player) {
             state = ENTITY_WALKING;
         }
 
-        if (dist <= attackRange && attackCooldown <= 0) {
+        bool ranged = isRanged();
+
+        if (windupTimer > 0) {
+            // Telegraphing an attack: stand still, sprite tints (handled in renderer)
+            windupTimer -= dt;
             state = ENTITY_ATTACKING;
-            attackCooldown = ENEMY_STATS[type][5];
-            // Deal damage
-            float dmg = damage;
-            if (player.armor > 0) {
-                float absorbed = fminf(dmg * 0.5f, player.armor);
-                player.armor -= absorbed;
-                dmg -= absorbed;
+            if (windupTimer <= 0) {
+                attackCooldown = ENEMY_STATS[type][5];
+                if (ranged) {
+                    fireRequest = true; // game spawns the fireball toward the player
+                } else {
+                    // Melee release (takeHit respects player i-frames)
+                    player.takeHit(damage);
+                    damageDealt = (int)damage;
+                }
             }
-            player.health -= dmg;
-            damageDealt = (int)dmg;
-        } else if (dist <= attackRange) {
+        } else if (dist <= attackRange && attackCooldown <= 0) {
+            // Start wind-up instead of hitting instantly (fair telegraph)
+            state = ENTITY_ATTACKING;
+            windupTimer = ranged ? 0.55f : 0.3f;
+        } else if (dist <= attackRange && dist > attackRange * 0.45f) {
             attackCooldown -= dt;
+        } else if (ranged && dist <= attackRange * 0.45f) {
+            // Ranged enemies too close: back away while reloading
+            attackCooldown -= dt;
+            float nx = -dx / dist, ny = -dy / dist;
+            float speed = moveSpeed * 0.8f * dt;
+            float nx2 = x + nx * speed;
+            float ny2 = y + ny * speed;
+            int gx1 = (int)nx2, gy1 = (int)y;
+            int gx2 = (int)x, gy2 = (int)ny2;
+            if (gx1 >= 0 && gx1 < MAP_WIDTH && map[gy1 * MAP_WIDTH + gx1] == 0)
+                x = nx2;
+            if (gy2 >= 0 && gy2 < MAP_HEIGHT && map[gy2 * MAP_WIDTH + gx2] == 0)
+                y = ny2;
         } else {
             // Move toward player
             float nx = dx / dist, ny = dy / dist;
@@ -105,10 +131,14 @@ void Enemy::update(float dt, const float* map, Player& player) {
             // Check collision
             int gx1 = (int)nx2, gy1 = (int)y;
             int gx2 = (int)x, gy2 = (int)ny2;
-            if (gx1 >= 0 && gx1 < MAP_WIDTH && map[gy1 * MAP_WIDTH + gx1] == 0)
-                x = nx2;
-            if (gy2 >= 0 && gy2 < MAP_HEIGHT && map[gy2 * MAP_WIDTH + gx2] == 0)
-                y = ny2;
+            bool moved = false;
+            if (gx1 >= 0 && gx1 < MAP_WIDTH && map[gy1 * MAP_WIDTH + gx1] == 0) {
+                x = nx2; moved = true;
+            }
+            if (gy2 >= 0 && gy2 < MAP_HEIGHT && map[gy2 * MAP_WIDTH + gx2] == 0) {
+                y = ny2; moved = true;
+            }
+            if (moved) animPhase += dt * moveSpeed * 3.0f;
         }
     } else {
         // Wander toward target
@@ -125,11 +155,16 @@ void Enemy::update(float dt, const float* map, Player& player) {
             float ny2 = y + ny * speed;
             int gx1 = (int)nx2, gy1 = (int)y;
             int gx2 = (int)x, gy2 = (int)ny2;
-            if (gx1 >= 0 && gx1 < MAP_WIDTH && map[gy1 * MAP_WIDTH + gx1] == 0)
-                x = nx2;
-            if (gy2 >= 0 && gy2 < MAP_HEIGHT && map[gy2 * MAP_WIDTH + gx2] == 0)
-                y = ny2;
+            bool moved = false;
+            if (gx1 >= 0 && gx1 < MAP_WIDTH && map[gy1 * MAP_WIDTH + gx1] == 0) {
+                x = nx2; moved = true;
+            }
+            if (gy2 >= 0 && gy2 < MAP_HEIGHT && map[gy2 * MAP_WIDTH + gx2] == 0) {
+                y = ny2; moved = true;
+            }
+            if (moved) animPhase += dt * moveSpeed * 1.5f;
         }
+        if (state == ENTITY_ATTACKING) state = ENTITY_WALKING; // lost sight: cancel attack
     }
 
     attackCooldown = fmaxf(0.0f, attackCooldown - dt);
@@ -162,4 +197,17 @@ void Pickup::reset(float x, float y, uint8_t t) {
 void Pickup::update(float dt) {
     if (!active) return;
     bobPhase += dt * 3.0f;
+}
+
+Particle::Particle()
+    : x(0), y(0), z(0), dx(0), dy(0), dz(0),
+      life(0), maxLife(1), size(0.06f), r(255), g(0), b(0) {}
+
+void Particle::update(float dt) {
+    life -= dt;
+    x += dx * dt;
+    y += dy * dt;
+    z += dz * dt;
+    dz -= 3.2f * dt; // gravity
+    if (z < 0.02f) { z = 0.02f; dz = 0; dx *= 0.6f; dy *= 0.6f; } // skid on floor
 }
