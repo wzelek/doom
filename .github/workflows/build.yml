@@ -170,6 +170,9 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
       - name: Download Windows package
         uses: actions/download-artifact@v5
         with:
@@ -191,14 +194,30 @@ jobs:
         run: |
           set -x
           ls -la
-          gh release create "v${{ github.run_number }}" \
-            doom-windows.zip doom-linux.zip doom-web.zip \
-            --title "DOOM v${{ github.run_number }}" \
-            --notes "Windows, Linux and Web builds #${{ github.run_number }}
+          TAG_NAME="v${{ github.run_number }}"
+          RELEASE_NAME="DOOM $TAG_NAME"
+          NOTES="Windows, Linux and Web builds #${{ github.run_number }}
 
-          - doom-windows.zip: run doom.exe (needs SDL2 DLLs from the archive)
+          - doom-windows.zip: run doom.exe (SDL2 DLLs included)
           - doom-linux.zip: run ./doom (needs libsdl2, libsdl2-mixer)
           - doom-web.zip: serve with any static server, e.g. npx serve
 
-          Controls: W/S forward-back, A/D strafe, arrows/mouse turn, Space/LMB shoot, 1-7 weapons, P/ESC pause, R restart." \
-            --prerelease
+          Controls: W/S forward-back, A/D strafe, arrows/mouse turn, Space/LMB shoot, 1-7 weapons, P/ESC pause, R restart."
+
+          RESPONSE=$(curl -s -H "Authorization: token $GH_TOKEN" \
+            -H "Accept: application/vnd.github.v3+json" \
+            -H "Content-Type: application/json" \
+            -d "$(jq -n --arg tag "$TAG_NAME" --arg name "$RELEASE_NAME" --arg body "$NOTES" \
+                  '{tag_name: $tag, name: $name, body: $body, prerelease: true}')" \
+            "https://api.github.com/repos/${{ github.repository }}/releases")
+          echo "Create release response: $RESPONSE"
+
+          UPLOAD_URL=$(echo "$RESPONSE" | jq -r '.upload_url | sub("\\{.*$";"")')
+          for ZIP in doom-windows.zip doom-linux.zip doom-web.zip; do
+            curl -s -H "Authorization: token $GH_TOKEN" \
+              -H "Accept: application/vnd.github.v3+json" \
+              -H "Content-Type: application/zip" \
+              --data-binary @"$ZIP" \
+              "$UPLOAD_URL?name=$ZIP" | jq -r '.name // .message'
+          done
+          echo "Asset upload completed"
