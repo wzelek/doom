@@ -145,7 +145,20 @@ export class Game {
     this.enemies.length = 0;
     for (let i = 0; i < NUM_ENEMY_SPAWNS && i < MAX_ENEMIES; i++) {
       const e = new Enemy();
-      e.reset(ENEMY_SPAWNS[i][0] + 0.5, ENEMY_SPAWNS[i][1] + 0.5, ENEMY_SPAWNS[i][2]);
+      let sx = ENEMY_SPAWNS[i][0] + 0.5, sy = ENEMY_SPAWNS[i][1] + 0.5;
+      // Defensive: never let a spawn overlap geometry (current map is clean,
+      // but a future map edit must not be able to trap a mob in a wall)
+      if (!e.bodyFree(sx, sy, 0.3)) {
+        outer: for (let r = 1; r <= 3; r++) {
+          for (let dy = -r; dy <= r; dy++) {
+            for (let dx = -r; dx <= r; dx++) {
+              if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+              if (e.bodyFree(sx + dx, sy + dy, 0.3)) { sx += dx; sy += dy; break outer; }
+            }
+          }
+        }
+      }
+      e.reset(sx, sy, ENEMY_SPAWNS[i][2]);
       this.enemies.push(e);
     }
     this.player.totalEnemies = this.enemies.length;
