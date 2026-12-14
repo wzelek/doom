@@ -2,18 +2,22 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>DOOM - Raycasting Engine</title>
   <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
+    * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body { touch-action: none; overscroll-behavior: none; }
     body {
       background: #000;
       display: flex;
       justify-content: center;
       align-items: center;
       height: 100vh;
+      height: 100dvh;
       overflow: hidden;
       font-family: monospace;
+      user-select: none;
+      -webkit-user-select: none;
     }
     #overlay {
       position: absolute;
@@ -26,32 +30,123 @@
       background: rgba(0,0,0,0.85);
       cursor: pointer;
       z-index: 10;
+      text-align: center;
+      padding: 12px;
     }
+    /* Letterbox: keep the 4:3 aspect instead of stretching */
     #game-canvas {
       image-rendering: pixelated;
       image-rendering: crisp-edges;
-      width: 100vw;
-      height: 100vh;
-      object-fit: contain;
+      width: min(100vw, calc(100vh * 4 / 3));
+      height: min(100vh, calc(100vw * 3 / 4));
       background: #000;
     }
     #overlay h1 { font-size: 72px; color: #c00; text-shadow: 0 0 30px #f00; margin-bottom: 20px; }
     #overlay p { font-size: 18px; color: #aaa; margin: 4px 0; }
     #overlay .start { font-size: 28px; color: #ff0; margin-top: 30px; animation: blink 1s infinite; }
     @keyframes blink { 50% { opacity: 0.3; } }
+
+    /* --- touch controls (shown on touch devices via body.touch) --- */
+    #touch-ui { display: none; }
+    body.touch.playing #touch-ui { display: block; }
+    body.touch .desktop-help, body.touch .desktop-start { display: none; }
+    .touch-help, .touch-start { display: none; }
+    body.touch .touch-help, body.touch .touch-start { display: block; }
+
+    #joy-base {
+      position: fixed;
+      width: 112px; height: 112px;
+      border-radius: 50%;
+      border: 2px solid rgba(255,255,255,0.35);
+      background: rgba(255,255,255,0.08);
+      display: none;
+      pointer-events: none;
+      z-index: 20;
+    }
+    #joy-knob {
+      position: absolute; left: 50%; top: 50%;
+      width: 48px; height: 48px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.35);
+      transform: translate(-50%, -50%);
+    }
+    .tbtn {
+      position: fixed;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 50%;
+      color: #fff;
+      font-family: monospace;
+    }
+    #btn-fire {
+      right: 22px; bottom: 26px;
+      width: 92px; height: 92px;
+      border: 2px solid rgba(255,90,90,0.65);
+      background: rgba(200,40,40,0.35);
+      font-size: 18px;
+    }
+    #btn-weapon {
+      right: 36px; bottom: 134px;
+      width: 64px; height: 64px;
+      border: 2px solid rgba(120,200,255,0.6);
+      background: rgba(40,90,200,0.3);
+      font-size: 14px;
+    }
+    #btn-pause {
+      left: 50%; top: 10px;
+      transform: translateX(-50%);
+      width: 44px; height: 44px;
+      border: 2px solid rgba(255,255,255,0.4);
+      background: rgba(255,255,255,0.12);
+      font-size: 14px;
+    }
+    /* "rotate your phone" banner in portrait on touch devices */
+    #rotate-hint {
+      display: none;
+      position: fixed;
+      top: 0; left: 0; right: 0;
+      z-index: 30;
+      justify-content: center;
+      padding: 8px;
+      background: rgba(0,0,0,0.75);
+      color: #ff0;
+      font-size: 14px;
+      pointer-events: none;
+    }
+    @media (orientation: portrait) and (pointer: coarse) {
+      #rotate-hint { display: flex; }
+    }
   </style>
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
   <div id="overlay">
     <h1>DOOM</h1>
-    <p>W/S: Forward-Back &nbsp; A/D: Strafe</p>
-    <p>Arrows / Mouse: Turn</p>
-    <p>Left Click / Space: Shoot</p>
-    <p>1-7: Weapons</p>
-    <p>P: Pause &nbsp; R: Restart</p>
-    <p class="start">▶ Click to Start ◀</p>
+    <div class="desktop-help">
+      <p>W/S: Forward-Back &nbsp; A/D: Strafe</p>
+      <p>Arrows / Mouse: Turn</p>
+      <p>Left Click / Space: Shoot</p>
+      <p>1-7: Weapons</p>
+      <p>P: Pause &nbsp; R: Restart</p>
+    </div>
+    <div class="touch-help">
+      <p>Left side: virtual joystick — move</p>
+      <p>Right side: drag — look around</p>
+      <p>FIRE: shoot &nbsp; WPN: next weapon</p>
+      <p>❚❚: pause &nbsp; tap: restart after death</p>
+    </div>
+    <p class="start desktop-start">▶ Click to Start ◀</p>
+    <p class="start touch-start">▶ Tap to Start ◀</p>
   </div>
+  <div id="touch-ui">
+    <div id="joy-base"><div id="joy-knob"></div></div>
+    <div id="btn-pause" class="tbtn">❚❚</div>
+    <div id="btn-weapon" class="tbtn">WPN</div>
+    <div id="btn-fire" class="tbtn">FIRE</div>
+  </div>
+  <div id="rotate-hint">⟳ Rotate your phone to landscape</div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

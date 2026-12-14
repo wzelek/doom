@@ -13,6 +13,7 @@ import { Raycaster } from './raycaster.js';
 import { Renderer } from './renderer.js';
 import { SoundManager } from './sound.js';
 import { generateAllTextures } from './textures.js';
+import { touch } from './touch.js';
 
 interface Message { text: string; timer: number; color: number; }
 
@@ -43,7 +44,26 @@ export class Game {
   public deathScreen = false;
   public victoryScreen = false;
   public started = false;
+  public touchDevice = false; // touch UI: swap "PRESS R" hints for taps
   private _loopRunning = false;
+
+  togglePause() { this.paused = !this.paused; }
+
+  unlockAudio() { this.soundManager.resume(); }
+
+  // Touch UI: cycle through owned weapons (fist and pistol always owned)
+  cycleWeapon() {
+    const order = [WEAPON_PISTOL, WEAPON_SHOTGUN, WEAPON_CHAINGUN,
+      WEAPON_ROCKET_LAUNCHER, WEAPON_PLASMA, WEAPON_BFG];
+    const p = this.player;
+    const owned = (w: number) => w === WEAPON_PISTOL || w === WEAPON_CHAINGUN ||
+      (w === WEAPON_SHOTGUN && p.ownsShotgun) || (w === WEAPON_ROCKET_LAUNCHER && p.ownsRocket) ||
+      (w === WEAPON_PLASMA && p.ownsPlasma) || (w === WEAPON_BFG && p.ownsBfg);
+    const ownedList = order.filter(owned);
+    if (ownedList.length <= 1) return;
+    const i = ownedList.indexOf(p.currentWeapon);
+    this.selectWeapon(ownedList[(i + 1) % ownedList.length]);
+  }
 
   // Mouse look: direct rotation in degrees, applied immediately
   onMouseMove(dx: number, dy = 0) {
@@ -304,6 +324,11 @@ export class Game {
   }
 
   update(dt: number) {
+    // Touch look is consumed even while paused so deltas never accumulate
+    if (touch.enabled && (touch.lookDX !== 0 || touch.lookDY !== 0)) {
+      this.onMouseMove(touch.lookDX, touch.lookDY);
+      touch.lookDX = 0; touch.lookDY = 0;
+    }
     if (!this.gameActive || this.paused || this.deathScreen) return;
     if (this.victoryScreen) { this.updateParticles(dt); return; }
     this.gameTime += dt;
@@ -317,6 +342,10 @@ export class Game {
     if (keys.current['ArrowLeft']) turn = -1;
     if (keys.current['ArrowRight']) turn = 1;
     const sprint = !!(keys.current['ShiftLeft'] || keys.current['ShiftRight']);
+    if (touch.enabled) {
+      fwd = Math.max(-1, Math.min(1, fwd + touch.fwd));
+      strafe = Math.max(-1, Math.min(1, strafe + touch.strafe));
+    }
 
     this.player.update(dt, fwd, strafe, turn, sprint);
 
@@ -328,6 +357,9 @@ export class Game {
         this.soundManager.playStep();
       }
     }
+
+    // Held FIRE button auto-fires at the weapon's fire rate
+    if (touch.enabled && touch.firing) this.shoot();
 
     for (const e of this.enemies) e.update(dt, this.player);
 
@@ -535,7 +567,7 @@ export class Game {
       }
       const t1 = 'YOU DIED';
       r.drawTextShadow((RENDER_W - r.textWidth(t1, 3)) / 2, RENDER_H / 2 - 24, t1, 0xff3030e0, 3);
-      const t2 = 'PRESS R TO RESTART';
+      const t2 = this.touchDevice ? 'TAP TO RESTART' : 'PRESS R TO RESTART';
       r.drawTextShadow((RENDER_W - r.textWidth(t2, 1)) / 2, RENDER_H / 2 + 4, t2, 0xffe8e8e8, 1);
       const t3 = 'KILLS ' + this.player.kills + '/' + this.player.totalEnemies;
       r.drawTextShadow((RENDER_W - r.textWidth(t3, 1)) / 2, RENDER_H / 2 + 14, t3, 0xffd0d0d0, 1);
@@ -559,7 +591,7 @@ export class Game {
       const acc = pl.shotsFired > 0 ? Math.min(100, Math.round(pl.shotsHit * 100 / pl.shotsFired)) : 100;
       const t3 = 'KILLS ' + pl.kills + '/' + pl.totalEnemies + '  ACC ' + acc + '%';
       r.drawTextShadow((RENDER_W - r.textWidth(t3, 1)) / 2, RENDER_H / 2 + 4, t3, 0xffe8e8e8, 1);
-      const t4 = 'PRESS R TO PLAY AGAIN';
+      const t4 = this.touchDevice ? 'TAP TO PLAY AGAIN' : 'PRESS R TO PLAY AGAIN';
       r.drawTextShadow((RENDER_W - r.textWidth(t4, 1)) / 2, RENDER_H / 2 + 18, t4, 0xffd0d0d0, 1);
     }
 
@@ -572,7 +604,7 @@ export class Game {
         const bb = ((c >> 16) & 255) * 0.3;
         buf[i] = 0xff000000 | ((bb | 0) << 16) | ((gg | 0) << 8) | (rr | 0);
       }
-      const t = 'PAUSED - PRESS P';
+      const t = this.touchDevice ? 'PAUSED' : 'PAUSED - PRESS P';
       r.drawTextShadow((RENDER_W - r.textWidth(t, 2)) / 2, RENDER_H / 2 - 7, t, 0xfff0f0f0, 2);
     }
 

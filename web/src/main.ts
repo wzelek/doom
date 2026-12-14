@@ -1,5 +1,6 @@
 import { SCREEN_W, SCREEN_H } from './types.js';
 import { Game, keys } from './game.js';
+import { isTouchDevice, initTouchControls } from './touch.js';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 canvas.width = SCREEN_W;
@@ -15,9 +16,19 @@ game.init(canvas);
 // Expose on window for Puppeteer / external access
 (window as any).game = game;
 
+// Smartphones: virtual joystick + drag look + buttons instead of mouse/keys
+const isTouch = isTouchDevice();
+if (isTouch) {
+  document.body.classList.add('touch');
+  game.touchDevice = true;
+  initTouchControls(game);
+}
+
 overlay.addEventListener('click', () => {
   overlay.style.display = 'none';
-  canvas.requestPointerLock();
+  document.body.classList.add('playing');
+  game.unlockAudio(); // mobile: AudioContext needs a user gesture
+  if (!isTouch) canvas.requestPointerLock();
   game.setRunning(true);
   game.startGameLoop();
 });
@@ -43,9 +54,9 @@ window.addEventListener('keydown', (e) => {
   game.handleKey(e.key, true);
 });
 
-// Click to (re)acquire pointer lock
+// Click to (re)acquire pointer lock (desktop only)
 canvas.addEventListener('click', () => {
-  if (game.started && document.pointerLockElement !== canvas) {
+  if (!isTouch && game.started && document.pointerLockElement !== canvas) {
     canvas.requestPointerLock();
   }
 });

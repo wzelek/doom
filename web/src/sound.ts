@@ -10,6 +10,11 @@ export class SoundManager {
     }
   }
 
+  // Mobile browsers start the context suspended; resume it from a user gesture
+  resume() {
+    if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
+  }
+
   private playTone(freq: number, duration: number, decay: number, type: OscillatorType = 'sawtooth') {
     if (!this.ctx) return;
     if (this.ctx.state === 'suspended') this.ctx.resume();
