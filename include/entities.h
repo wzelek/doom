@@ -41,6 +41,8 @@ struct Enemy {
     void reset(float x, float y, EnemyType t);
     void update(float dt, const float* map, Player& player);
     bool canSeeTarget(float tx, float ty, const float* map) const;
+    // Axis-separated grid move; returns true if either axis was free
+    bool tryMove(const float* map, float dirX, float dirY, float speed);
     void takeDamage(float amount);
     bool isDead() const { return state == ENTITY_DEAD; }
     bool isRanged() const { return attackRange > 2.0f; }

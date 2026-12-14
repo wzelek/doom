@@ -12,16 +12,18 @@ export const MAP_H = 32;
 export const FOV = 66;
 export const MAX_ENEMIES = 20;
 export const MAX_PROJECTILES = 50;
-export const NUM_WALL_TYPES = 12;
+export const NUM_WALL_TYPES = 15;
 export const NUM_SPRITE_TYPES = 8;
 
 // Texture atlas indices
-export const TEX_WALL_BASE = 0;    // 11 wall textures (wall types 1..11)
+export const TEX_WALL_BASE = 0;    // 14 wall textures (wall types 1..14)
 export const TEX_ENEMY_BASE = 16;  // 8 enemy types x 2 walk frames (16..31)
 export const TEX_PICKUP_BASE = 32; // health=32, armor=33, ammo=34, rocketGun=35,
                                    // plasmaGun=36, bfg=37, rocketAmmo=38, plasmaAmmo=39, bfgAmmo=40
 export const TEX_PROJ_BASE = 41;   // rocket=41, plasma=42, fireball=43
 export const TEX_FLOOR_BASE = 44;  // grass floor=44
+export const TEX_FLOOR_MIP1 = 45;  // box-filtered grass 8x8 (kills far shimmer)
+export const TEX_FLOOR_MIP2 = 46;  // box-filtered grass 4x4 (far rows)
 export const TEX_ATLAS_COUNT = 45;
 
 // Pickup types
@@ -62,6 +64,9 @@ export const WALL_CORNER_OUT = 8;
 export const WALL_CORNER_IN = 9;
 export const WALL_TALL = 10;
 export const WALL_LAVA = 11;
+export const WALL_CRATE = 12;      // scattered obstacles (see map.ts)
+export const WALL_BLOCK = 13;
+export const WALL_BARRICADE = 14;
 
 // Enemy types
 export const ENEMY_PINKY = 0;
@@ -124,6 +129,9 @@ export const WALL_COLORS: Record<number, string> = {
   [WALL_CORNER_IN]: '#5d7a4a',
   [WALL_TALL]: '#695232',
   [WALL_LAVA]: '#e8641e',
+  [WALL_CRATE]: '#a87a42',
+  [WALL_BLOCK]: '#90909a',
+  [WALL_BARRICADE]: '#b59257',
 };
 
 // Enemy colors

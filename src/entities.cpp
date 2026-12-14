@@ -43,6 +43,16 @@ void Enemy::reset(float x, float y, EnemyType t) {
     targetX = x; targetY = y;
 }
 
+bool Enemy::tryMove(const float* map, float dirX, float dirY, float speed) {
+    float nx = x + dirX * speed, ny = y + dirY * speed;
+    int gx1 = (int)nx, gy1 = (int)y;
+    int gx2 = (int)x, gy2 = (int)ny;
+    bool moved = false;
+    if (gx1 >= 0 && gx1 < MAP_WIDTH && map[gy1 * MAP_WIDTH + gx1] == 0) { x = nx; moved = true; }
+    if (gy2 >= 0 && gy2 < MAP_HEIGHT && map[gy2 * MAP_WIDTH + gx2] == 0) { y = ny; moved = true; }
+    return moved;
+}
+
 bool Enemy::canSeeTarget(float tx, float ty, const float* map) const {
     float dx = tx - x, dy = ty - y;
     float dist = sqrtf(dx*dx + dy*dy);
@@ -122,22 +132,13 @@ void Enemy::update(float dt, const float* map, Player& player) {
             if (gy2 >= 0 && gy2 < MAP_HEIGHT && map[gy2 * MAP_WIDTH + gx2] == 0)
                 y = ny2;
         } else {
-            // Move toward player
+            // Move toward player; if a corner blocks both axes, sidestep
+            // perpendicular so obstacles never permanently trap an enemy
             float nx = dx / dist, ny = dy / dist;
             float speed = moveSpeed * dt;
-            float nx2 = x + nx * speed;
-            float ny2 = y + ny * speed;
-
-            // Check collision
-            int gx1 = (int)nx2, gy1 = (int)y;
-            int gx2 = (int)x, gy2 = (int)ny2;
-            bool moved = false;
-            if (gx1 >= 0 && gx1 < MAP_WIDTH && map[gy1 * MAP_WIDTH + gx1] == 0) {
-                x = nx2; moved = true;
-            }
-            if (gy2 >= 0 && gy2 < MAP_HEIGHT && map[gy2 * MAP_WIDTH + gx2] == 0) {
-                y = ny2; moved = true;
-            }
+            bool moved = tryMove(map, nx, ny, speed) ||
+                         tryMove(map, -ny, nx, speed) ||
+                         tryMove(map, ny, -nx, speed);
             if (moved) animPhase += dt * moveSpeed * 3.0f;
         }
     } else {

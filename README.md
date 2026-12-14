@@ -22,16 +22,19 @@ No external rendering or asset libraries — everything (textures, mobs, sounds)
 
 - **DDA Raycasting** — real-time pseudo-3D rendering with dir/plane camera
 - **Minecraft-style visuals** — 512×384 internal resolution upscaled 2× (crisp pixels), blocky 16×16-grid procedural textures
-- **11 wall types** — stone, brick, metal, planks, sandstone, bars, door, cobble, mossy cobble, log, animated lava
+- **14 wall types** — stone, brick, metal, planks, sandstone, bars, door, cobble, mossy cobble, log, animated lava, plus **procedurally scattered obstacles** (crates, chiselled blocks, barricades) placed deterministically with a connectivity guarantee
 - **8 enemy types** — zombie, creeper, imp, demon, baron, skeleton, berserk, cyborg
 - **7 weapons** — fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG
-- **Enemy AI** — detection, tracking, attacking, pathfinding
+- **Enemy AI** — detection, tracking, attacking, wall sidestep so obstacles never trap them
 - **Projectiles** — rockets and plasma bolts with collision
 - **Pickups** — health, armor, ammo (rendered as bobbing sprites)
-- **Textured floor + sky with clouds**, distance fog
+- **Textured floor + sky with clouds**, distance fog, **distance-filtered floor mips** (no shimmer when moving)
 - **Procedural audio** — gunshots, hits, deaths, pickups
 - **HUD** — HP, armor, ammo, kills, FPS, pixel-font bitmap text
 - **Minimap** — map overview with player and enemy positions
+- **Robust controls** — auto-pause on focus loss, no stuck keys, Esc pauses via pointer-lock loss
+- **Android app** — Capacitor shell around the web build; debug APK built by CI
+- **Single-file web build** — `dist/index.html` is fully self-contained and runs straight from disk (`file://`), no server needed
 
 ## 🛠 Building
 
@@ -74,8 +77,32 @@ cmake --build build --config Release
 cd web
 npm install
 npm run dev      # dev server
-npm run build    # production build in dist/
+npm run build    # production build in dist/ (single self-contained index.html)
 ```
+
+The build inlines the JS/CSS bundle into `dist/index.html`, so you can open
+that file directly (double-click, `file://`, USB stick) — no HTTP server or
+CORS setup needed.
+
+### Android app (Capacitor)
+
+The web build doubles as an Android app. The debug APK is produced by the
+**Android APK** GitHub Actions workflow on every push — download it from the
+run's artifacts. To build locally:
+
+```bash
+# requirements: JDK 17 + Android SDK (ANDROID_HOME)
+cd web
+npm install
+npm run build
+npx cap sync android
+cd android
+./gradlew assembleDebug        # APK: app/build/outputs/apk/debug/app-debug.apk
+```
+
+Install on a phone with `adb install app-debug.apk` or by copying the APK and
+opening it (allow install-from-unknown-sources). The app is fully offline —
+textures, sprites and sounds are all generated in code.
 
 ## 🕹 Controls
 

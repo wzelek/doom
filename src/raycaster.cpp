@@ -80,7 +80,12 @@ void Raycaster::render(const Player& player, const Map& map,
     }
 
     // ---- textured floor (grass) with fog -------------------------------------
+    // Raw grass noise shimmers badly when moving, so rows blend into
+    // box-filtered mips with distance (rowDist is constant per row, so the
+    // LOD mix changes smoothly row to row — no banding seams).
     const uint32_t* grass = gTextures[TEX_FLOOR_BASE];
+    const uint32_t* grassMip1 = gTextures[TEX_FLOOR_MIP1];
+    const uint32_t* grassMip2 = gTextures[TEX_FLOOR_MIP2];
     const float rayX0 = dirX - planeX, rayY0 = dirY - planeY;
     const float stepX = (2 * planeX) / W, stepY = (2 * planeY) / W;
     for (int y = (int)horizon + 1; y < H; y++) {
@@ -90,6 +95,12 @@ void Raycaster::render(const Player& player, const Map& map,
         if (rowDist > 60) continue;
         float shade = 1.0f / (1.0f + rowDist * 0.075f);
         float fog = std::min(0.85f, std::max(0.0f, (rowDist - 7.0f) / 26.0f));
+        // per-row mip selection: near = sharp, far = flat
+        const uint32_t* texA = grass;
+        const uint32_t* texB = grass;
+        float mix = 0.0f;
+        if (rowDist > 10.0f) { texA = grassMip1; texB = grassMip2; mix = std::min(1.0f, (rowDist - 10.0f) / 10.0f); }
+        else if (rowDist > 4.0f) { texA = grass; texB = grassMip1; mix = (rowDist - 4.0f) / 6.0f; }
         float fx = player.x + rowDist * rayX0;
         float fy = player.y + rowDist * rayY0;
         int rowOff = y * W;
@@ -97,10 +108,20 @@ void Raycaster::render(const Player& player, const Map& map,
             int cx = (int)floorf(fx), cy = (int)floorf(fy);
             int tx = (int)((fx - cx) * TEX_SIZE) & (TEX_SIZE - 1);
             int ty = (int)((fy - cy) * TEX_SIZE) & (TEX_SIZE - 1);
-            uint32_t c = grass[ty * TEX_SIZE + tx];
+            int ti = ty * TEX_SIZE + tx;
+            uint32_t c = texA[ti];
             int r = (int)((c & 255) * shade);
             int g = (int)(((c >> 8) & 255) * shade);
             int b = (int)(((c >> 16) & 255) * shade);
+            if (mix > 0.0f) {
+                uint32_t cB = texB[ti];
+                int rB = (int)((cB & 255) * shade);
+                int gB = (int)(((cB >> 8) & 255) * shade);
+                int bB = (int)(((cB >> 16) & 255) * shade);
+                r += (int)((rB - r) * mix);
+                g += (int)((gB - g) * mix);
+                b += (int)((bB - b) * mix);
+            }
             r += (int)((SKY_HORIZON[0] - r) * fog);
             g += (int)((SKY_HORIZON[1] - g) * fog);
             b += (int)((SKY_HORIZON[2] - b) * fog);

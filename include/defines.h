@@ -12,7 +12,7 @@ constexpr int RENDER_H = 384;
 constexpr int RENDER_SCALE = 2;
 constexpr int TEX_SIZE = 128;
 constexpr int TEX_LOGICAL = 16; // textures designed on a 16x16 grid (8px blocks)
-constexpr int NUM_WALL_TYPES = 12;
+constexpr int NUM_WALL_TYPES = 15;
 constexpr int NUM_SPRITE_TYPES = 8;
 constexpr int MAX_ENEMIES = 20;
 constexpr int MAX_PROJECTILES = 50;
@@ -21,14 +21,16 @@ constexpr int MAP_WIDTH = 32;
 constexpr int MAP_HEIGHT = 32;
 
 // Texture atlas layout (indices into gTextures)
-constexpr int TEX_WALL_BASE = 0;    // 11 wall textures (wall types 1..11)
+constexpr int TEX_WALL_BASE = 0;    // 14 wall textures (wall types 1..14)
 constexpr int TEX_ENEMY_BASE = 16;  // 8 enemy types x 2 walk frames (16..31)
 constexpr int TEX_PICKUP_BASE = 32; // 9 pickups: health=32, armor=33, ammo=34,
                                     // rocketGun=35, plasmaGun=36, bfg=37,
                                     // rocketAmmo=38, plasmaAmmo=39, bfgAmmo=40
 constexpr int TEX_PROJ_BASE = 41;   // rocket=41, plasma=42, fireball=43
 constexpr int TEX_FLOOR_BASE = 44;  // grass floor=44
-constexpr int TEX_ATLAS_COUNT = 45;
+constexpr int TEX_FLOOR_MIP1 = 45;  // box-filtered grass 8x8 (kills far shimmer)
+constexpr int TEX_FLOOR_MIP2 = 46;  // box-filtered grass 4x4 (far rows)
+constexpr int TEX_ATLAS_COUNT = 47;
 
 // Pickup types (Pickup::type)
 enum PickupType : uint8_t {
@@ -64,7 +66,10 @@ enum WallType : uint8_t {
     WALL_CORNER_OUT,
     WALL_CORNER_IN,
     WALL_TALL,
-    WALL_LAVA
+    WALL_LAVA,
+    WALL_CRATE = 12,     // scattered obstacles (see Map::scatterObstacles)
+    WALL_BLOCK,
+    WALL_BARRICADE
 };
 
 // Enemy types

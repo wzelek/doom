@@ -223,6 +223,76 @@ static void genLava(uint32_t* t) {
         }
 }
 
+// 12. Crate (wooden shipping crate: dark frame, cross braces, metal corners)
+static void genCrate(uint32_t* t) {
+    for (int ly = 0; ly < TEX_LOGICAL; ly++)
+        for (int lx = 0; lx < TEX_LOGICAL; lx++) {
+            int metalCorner = (lx <= 2 || lx >= 13) && (ly <= 2 || ly >= 13);
+            int diag = lx == ly || lx + ly == 15; // X braces
+            int r, g, b;
+            if (metalCorner) {
+                int n = (int)((hash(lx, ly, 61) - 0.5f) * 10);
+                r = 112 + n; g = 112 + n; b = 120 + n;
+            } else if (lx <= 1 || ly <= 1 || lx >= 14 || ly >= 14) {
+                int n = (int)((hash(lx, ly, 62) - 0.5f) * 12); // outer dark frame
+                r = 96 + n; g = 66 + n; b = 38 + n;
+            } else if (diag) {
+                int n = (int)((hash(lx, ly, 63) - 0.5f) * 14); // braces catch light
+                r = 182 + n; g = 132 + (int)(n * 0.7f); b = 72 + (int)(n * 0.5f);
+            } else {
+                int n = (int)((hash(lx, ly, 64) - 0.5f) * 18);
+                r = 150 + n; g = 108 + (int)(n * 0.7f); b = 60 + (int)(n * 0.5f);
+            }
+            blk(t, lx, ly, r, g, b);
+        }
+}
+
+// 13. Block (chiselled stone block: raised rim, carved groove, speckled fill)
+static void genBlock(uint32_t* t) {
+    for (int ly = 0; ly < TEX_LOGICAL; ly++)
+        for (int lx = 0; lx < TEX_LOGICAL; lx++) {
+            int rim = lx == 1 || ly == 1 || lx == 14 || ly == 14;
+            int groove = lx == 4 || ly == 4 || lx == 11 || ly == 11;
+            int inner = lx > 4 && lx < 11 && ly > 4 && ly < 11;
+            int v = 128 + (int)((hash(lx, ly, 65) - 0.5f) * 16);
+            if (lx == 0 || ly == 0 || lx == 15 || ly == 15) v -= 36; // mortar edges
+            else if (rim) v += 16;
+            else if (groove) v -= 24;
+            else if (inner) v += 6;
+            if (hash(lx, ly, 66) > 0.92f) v -= 14; // speckles
+            blk(t, lx, ly, v, v, v + 4);
+        }
+}
+
+// 14. Barricade (two horizontal planks nailed over vertical posts)
+static void genBarricade(uint32_t* t) {
+    for (int ly = 0; ly < TEX_LOGICAL; ly++)
+        for (int lx = 0; lx < TEX_LOGICAL; lx++) {
+            int post = lx == 2 || lx == 3 || lx == 12 || lx == 13;
+            int plankA = ly >= 3 && ly <= 6;
+            int plankB = ly >= 9 && ly <= 12;
+            int r, g, b;
+            if (plankA || plankB) {
+                int n = (int)((hash(lx, ly, 67) - 0.5f) * 16);
+                r = 170 + n; g = 124 + (int)(n * 0.7f); b = 68 + (int)(n * 0.5f);
+                if (ly == (plankA ? 3 : 9)) { r += 18; g += 14; b += 8; }  // top shine
+                if (ly == (plankA ? 6 : 12)) { r -= 30; g -= 22; b -= 12; } // bottom shade
+            } else if (post) {
+                int n = (int)((hash(lx, ly, 68) - 0.5f) * 10);
+                r = 108 + n; g = 78 + n; b = 46 + n;
+            } else {
+                int n = (int)((hash(lx, ly, 69) - 0.5f) * 12); // dark backing
+                r = 50 + n; g = 42 + n; b = 36 + n;
+            }
+            // nails where the planks cross the posts
+            if (post && (plankA || plankB) && (lx == 2 || lx == 13) &&
+                (ly == 4 || ly == 5 || ly == 10 || ly == 11)) {
+                r = 156; g = 156; b = 164;
+            }
+            blk(t, lx, ly, r, g, b);
+        }
+}
+
 static void genGrass(uint32_t* t) {
     for (int ly = 0; ly < TEX_LOGICAL; ly++)
         for (int lx = 0; lx < TEX_LOGICAL; lx++) {
@@ -232,6 +302,32 @@ static void genGrass(uint32_t* t) {
             if (hash(lx, ly, 27) < 0.07f) { r -= 16; g -= 20; b -= 10; }
             blk(t, lx, ly, r, g, b);
         }
+}
+
+// Distance-filtered grass mip: box-average `per x per` logical pixels of the
+// source into one flat colour, producing a gridN x gridN texture. Used to
+// blend the floor into smooth colour at range, killing point-sampling shimmer.
+static void makeGrassMip(const uint32_t* src, uint32_t* t, int gridN) {
+    const int cell = TEX_SIZE / gridN;    // real pixels per mip cell
+    const int per = TEX_LOGICAL / gridN;  // source logical px per mip cell
+    for (int gy = 0; gy < gridN; gy++) {
+        for (int gx = 0; gx < gridN; gx++) {
+            int r = 0, g = 0, b = 0;
+            const int n = per * per;
+            for (int sy = 0; sy < per; sy++) {
+                for (int sx = 0; sx < per; sx++) {
+                    // sample the centre of each source logical block (grass is flat per block)
+                    uint32_t c = src[((gy * per + sy) * B + (B >> 1)) * TEX_SIZE
+                                   + (gx * per + sx) * B + (B >> 1)];
+                    r += (int)(c & 255); g += (int)((c >> 8) & 255); b += (int)((c >> 16) & 255);
+                }
+            }
+            r /= n; g /= n; b /= n;
+            for (int iy = 0; iy < cell; iy++)
+                for (int ix = 0; ix < cell; ix++)
+                    px(t, gx * cell + ix, gy * cell + iy, r, g, b);
+        }
+    }
 }
 // ---- enemy sprites (blocky Minecraft-style mobs) ---------------------------
 
@@ -515,6 +611,9 @@ void generateAllTextures() {
     T = gTextures[TEX_WALL_BASE + 8]; genMossyCobble(T);
     T = gTextures[TEX_WALL_BASE + 9]; genLog(T);
     T = gTextures[TEX_WALL_BASE + 10]; genLava(T);
+    T = gTextures[TEX_WALL_BASE + 11]; genCrate(T);
+    T = gTextures[TEX_WALL_BASE + 12]; genBlock(T);
+    T = gTextures[TEX_WALL_BASE + 13]; genBarricade(T);
 
     // Enemies: 2 walk frames each (idle uses frame 0)
     for (int i = 0; i < NUM_SPRITE_TYPES; i++) {
@@ -536,5 +635,9 @@ void generateAllTextures() {
     genPlasma(gTextures[TEX_PROJ_BASE + 1]);
     genFireball(gTextures[TEX_PROJ_BASE + 2]);
 
-    genGrass(gTextures[TEX_FLOOR_BASE]);
+    // Floor: sharp grass + box-filtered mips for distance blending
+    uint32_t* grass = gTextures[TEX_FLOOR_BASE];
+    genGrass(grass);
+    makeGrassMip(grass, gTextures[TEX_FLOOR_MIP1], 8);
+    makeGrassMip(grass, gTextures[TEX_FLOOR_MIP2], 4);
 }

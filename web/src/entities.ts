@@ -35,6 +35,17 @@ export class Enemy {
 
   isRanged(): boolean { return this.attackRange > 2.0; }
 
+  // Axis-separated grid move; returns true if either axis was free
+  private tryMove(dirX: number, dirY: number, speed: number): boolean {
+    const nx = this.x + dirX * speed, ny = this.y + dirY * speed;
+    const gx1 = Math.floor(nx), gy1 = Math.floor(this.y);
+    const gx2 = Math.floor(this.x), gy2 = Math.floor(ny);
+    let moved = false;
+    if (gx1 >= 0 && gx1 < MAP_W && WALL_MAP[gy1][gx1] === 0) { this.x = nx; moved = true; }
+    if (gy2 >= 0 && gy2 < MAP_H && WALL_MAP[gy2][gx2] === 0) { this.y = ny; moved = true; }
+    return moved;
+  }
+
   canSeeTarget(tx: number, ty: number): boolean {
     const dx = tx - this.x, dy = ty - this.y;
     const dist = Math.sqrt(dx * dx + dy * dy);
@@ -112,16 +123,12 @@ export class Enemy {
         if (gx1 >= 0 && gx1 < MAP_W && WALL_MAP[gy1][gx1] === 0) this.x = nx2;
         if (gy2 >= 0 && gy2 < MAP_H && WALL_MAP[gy2][gx2] === 0) this.y = ny2;
       } else {
-        // Move toward player
+        // Move toward player; if a corner blocks both axes, sidestep
+        // perpendicular so obstacles never permanently trap an enemy
         const nx = dx / dist, ny = dy / dist;
         const speed = this.moveSpeed * dt;
-        const nx2 = this.x + nx * speed;
-        const ny2 = this.y + ny * speed;
-        const gx1 = Math.floor(nx2), gy1 = Math.floor(this.y);
-        const gx2 = Math.floor(this.x), gy2 = Math.floor(ny2);
-        let moved = false;
-        if (gx1 >= 0 && gx1 < MAP_W && WALL_MAP[gy1][gx1] === 0) { this.x = nx2; moved = true; }
-        if (gy2 >= 0 && gy2 < MAP_H && WALL_MAP[gy2][gx2] === 0) { this.y = ny2; moved = true; }
+        const moved = this.tryMove(nx, ny, speed) ||
+          this.tryMove(-ny, nx, speed) || this.tryMove(ny, -nx, speed);
         if (moved) this.animPhase += dt * this.moveSpeed * 3.0;
       }
     } else {

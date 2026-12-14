@@ -48,6 +48,7 @@ export class Game {
   private _loopRunning = false;
 
   togglePause() { this.paused = !this.paused; }
+  get isPaused() { return this.paused; }
 
   unlockAudio() { this.soundManager.resume(); }
 
@@ -604,7 +605,7 @@ export class Game {
         const bb = ((c >> 16) & 255) * 0.3;
         buf[i] = 0xff000000 | ((bb | 0) << 16) | ((gg | 0) << 8) | (rr | 0);
       }
-      const t = this.touchDevice ? 'PAUSED' : 'PAUSED - PRESS P';
+      const t = this.touchDevice ? 'PAUSED' : 'PAUSED - P OR CLICK';
       r.drawTextShadow((RENDER_W - r.textWidth(t, 4)) / 2, RENDER_H / 2 - 14, t, 0xfff0f0f0, 4);
     }
 
@@ -688,6 +689,7 @@ export class Game {
 // Global key state
 export const keys = {
   current: {} as Record<string, boolean>,
+  clear() { for (const k in this.current) this.current[k] = false; },
   init() {
     window.addEventListener('keydown', (e) => {
       keys.current[e.code] = true;

@@ -1,6 +1,7 @@
 import { SCREEN_W, SCREEN_H } from './types.js';
 import { Game, keys } from './game.js';
 import { isTouchDevice, initTouchControls } from './touch.js';
+import { StatusBar, Style } from '@capacitor/status-bar';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 canvas.width = SCREEN_W;
@@ -22,6 +23,12 @@ if (isTouch) {
   document.body.classList.add('touch');
   game.touchDevice = true;
   initTouchControls(game);
+}
+
+// Native Android shell (Capacitor): immersive fullscreen game
+if ((window as any).Capacitor?.isNativePlatform?.()) {
+  StatusBar.hide().catch(() => {});
+  StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
 }
 
 let startedFromOverlay = false;
@@ -71,3 +78,24 @@ canvas.addEventListener('click', () => {
 });
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+// Esc releases the pointer lock (browser behaviour): treat losing the lock
+// as a pause so the game never runs "headless", and re-locking resumes it.
+document.addEventListener('pointerlockchange', () => {
+  if (isTouch || !game.started || game.deathScreen || game.victoryScreen) return;
+  if (document.pointerLockElement === canvas) {
+    if (game.isPaused) game.togglePause();
+  } else if (!game.isPaused) {
+    game.togglePause();
+  }
+});
+
+// Auto-pause and drop stuck keys when the tab/window loses focus
+const autoPause = () => {
+  keys.clear();
+  if (game.started && !game.isPaused && !game.deathScreen && !game.victoryScreen) {
+    game.togglePause();
+  }
+};
+window.addEventListener('blur', autoPause);
+document.addEventListener('visibilitychange', () => { if (document.hidden) autoPause(); });

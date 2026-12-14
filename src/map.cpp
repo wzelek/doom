@@ -1,4 +1,5 @@
 #include "map.h"
+#include <cstdlib>
 
 const float WALL_MAP[MAP_HEIGHT][MAP_WIDTH] = {
     {1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1},
@@ -93,6 +94,82 @@ void Map::load(const float (*src)[MAP_WIDTH]) {
     for (int y = 0; y < MAP_HEIGHT; y++)
         for (int x = 0; x < MAP_WIDTH; x++)
             wallGrid[y][x] = src[y][x];
+}
+
+// Deterministically sprinkle crate / block / barricade cells over the open
+// map. The seed, LCG and check order are mirrored 1:1 in web/src/map.ts.
+// A flood-fill connectivity check guarantees no placement can ever wall off
+// a region of the level.
+void Map::scatterObstacles() {
+    uint32_t seed = 0x5eedc0de;
+    auto rand = [&seed]() { seed = seed * 1103515245u + 12345u; return seed; };
+    auto rnd = [&rand](int n) { return (int)(rand() >> 8) % n; };
+
+    // Count cells reachable from the player start cell (5,5), 4-connected
+    auto countReachable = [&]() {
+        uint8_t seen[MAP_HEIGHT][MAP_WIDTH] = {};
+        int stackX[MAP_HEIGHT * MAP_WIDTH], stackY[MAP_HEIGHT * MAP_WIDTH];
+        int top = 0;
+        seen[5][5] = 1;
+        stackX[top] = 5; stackY[top] = 5; top++;
+        int count = 1;
+        const int dx[4] = {1, -1, 0, 0}, dy[4] = {0, 0, 1, -1};
+        while (top > 0) {
+            top--;
+            int cx = stackX[top], cy = stackY[top];
+            for (int d = 0; d < 4; d++) {
+                int nx = cx + dx[d], ny = cy + dy[d];
+                if (nx < 0 || nx >= MAP_WIDTH || ny < 0 || ny >= MAP_HEIGHT) continue;
+                if (seen[ny][nx] || wallGrid[ny][nx] > 0) continue;
+                seen[ny][nx] = 1; count++;
+                stackX[top] = nx; stackY[top] = ny; top++;
+            }
+        }
+        return count;
+    };
+
+    const int TARGET = 42;
+    int placed = 0;
+    for (int attempt = 0; attempt < 600 && placed < TARGET; attempt++) {
+        int cx = rnd(MAP_WIDTH), cy = rnd(MAP_HEIGHT);
+        if (wallGrid[cy][cx] != 0) continue;
+        // Keep the player start area clear
+        if (abs(cx - 5) <= 2 && abs(cy - 5) <= 2) continue;
+        // Obstacles stay sparse: none within Chebyshev distance 1 of another
+        bool near = false;
+        for (int dy = -1; dy <= 1 && !near; dy++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                int nx = cx + dx, ny = cy + dy;
+                if (nx >= 0 && nx < MAP_WIDTH && ny >= 0 && ny < MAP_HEIGHT &&
+                    wallGrid[ny][nx] >= WALL_CRATE) {
+                    near = true; break;
+                }
+            }
+        }
+        if (near) continue;
+        const int before = countReachable();
+        const float types[3] = { (float)WALL_CRATE, (float)WALL_BLOCK, (float)WALL_BARRICADE };
+        wallGrid[cy][cx] = types[rnd(3)];
+        // The placed cell itself leaves the reachable set; only revert if the
+        // placement also sealed off *other* cells (a true cut vertex).
+        // Compare against the count BEFORE this placement, not the original one.
+        if (countReachable() < before - 1) wallGrid[cy][cx] = 0;
+        else placed++;
+    }
+
+    // Never bury an enemy or pickup spawn inside a new obstacle
+    for (int i = 0; i < NUM_ENEMY_SPAWNS; i++) {
+        int gx = (int)ENEMY_SPAWNS[i][0], gy = (int)ENEMY_SPAWNS[i][1];
+        if (gy >= 0 && gy < MAP_HEIGHT && gx >= 0 && gx < MAP_WIDTH &&
+            wallGrid[gy][gx] >= WALL_CRATE)
+            wallGrid[gy][gx] = 0;
+    }
+    for (int i = 0; i < NUM_PICKUP_SPAWNS; i++) {
+        int gx = (int)PICKUP_SPAWNS[i][0], gy = (int)PICKUP_SPAWNS[i][1];
+        if (gy >= 0 && gy < MAP_HEIGHT && gx >= 0 && gx < MAP_WIDTH &&
+            wallGrid[gy][gx] >= WALL_CRATE)
+            wallGrid[gy][gx] = 0;
+    }
 }
 
 bool Map::isWall(int x, int y) const {

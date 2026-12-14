@@ -14,6 +14,7 @@ static const char* WEAPON_NAMES[] = {"FIST", "PISTOL", "SHOTGUN", "CHAINGUN",
 Game::Game() {
     player_.reset(5.5f, 5.5f, 0.0f);
     map_.load(WALL_MAP);
+    map_.scatterObstacles();
 }
 
 Game::~Game() { shutdown(); }
@@ -73,6 +74,10 @@ void Game::handleInput() {
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
         if (event.type == SDL_QUIT) { gameActive_ = false; return; }
+        if (event.type == SDL_WINDOWEVENT &&
+            event.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
+            paused_ = true; // parity with web: auto-pause when focus is lost
+        }
         if (event.type == SDL_KEYDOWN) {
             switch (event.key.keysym.sym) {
                 case SDLK_ESCAPE: paused_ = !paused_; break;
@@ -91,10 +96,11 @@ void Game::handleInput() {
     if (ks[SDL_SCANCODE_LEFT]) turn_ = -1;
     if (ks[SDL_SCANCODE_RIGHT]) turn_ = 1;
 
-    // Mouse look: direct degrees, no dt scaling
+    // Mouse look: direct degrees, no dt scaling. Always drain the relative
+    // queue, even while paused, so deltas can't accumulate into a view jump.
+    int mdx, mdy;
+    SDL_GetRelativeMouseState(&mdx, &mdy);
     if (!paused_) {
-        int mdx, mdy;
-        SDL_GetRelativeMouseState(&mdx, &mdy);
         player_.angle += mdx * MOUSE_SENS;
         while (player_.angle < 0) player_.angle += 360.0f;
         while (player_.angle >= 360.0f) player_.angle -= 360.0f;
@@ -694,10 +700,10 @@ void Game::drawMinimap() {
     // 11x11 cell window around the player, top-right corner of the back-buffer
     const int cell = 2;
     const int ox = RENDER_W - 13 * cell, oy = 2;
-    static const uint32_t wallCols[12] = {
+    static const uint32_t wallCols[15] = {
         0xff000000u, 0xff7d7d7du, 0xff3c5496u, 0xffaca5a5u, 0xff487da0u,
         0xff94c9d4u, 0xff5e5555u, 0xff42769bu, 0xff706e6eu, 0xff4a7a5du,
-        0xff325269u, 0xff1e64e8u,
+        0xff325269u, 0xff1e64e8u, 0xff427aa8u, 0xff9a9090u, 0xff5792b5u,
     };
     for (int gy = -5; gy <= 5; gy++) {
         for (int gx = -5; gx <= 5; gx++) {
@@ -706,7 +712,7 @@ void Game::drawMinimap() {
             int w = (int)map_.wallGrid[wy][wx];
             if (w <= 0) continue;
             renderer_.fillRect(ox + (gx + 5) * cell, oy + (gy + 5) * cell, cell, cell,
-                               wallCols[std::min(w, 11)]);
+                               wallCols[std::min(w, 14)]);
         }
     }
     for (const auto& e : enemies_) {

@@ -13,6 +13,9 @@ public:
     float wallGrid[MAP_HEIGHT][MAP_WIDTH];
 
     void load(const float (*src)[MAP_WIDTH]);
+    // Sprinkle crate/block/barricade cells over open space (deterministic,
+    // mirrored 1:1 with web/src/map.ts so both editions share one map)
+    void scatterObstacles();
     bool isWall(int x, int y) const;
     bool isWall(float x, float y) const;
     WallType getWallType(int x, int y) const;

@@ -6,6 +6,7 @@
 import {
   TEX_SIZE, TEX_LOGICAL, NUM_SPRITE_TYPES,
   TEX_WALL_BASE, TEX_ENEMY_BASE, TEX_PICKUP_BASE, TEX_PROJ_BASE, TEX_FLOOR_BASE,
+  TEX_FLOOR_MIP1, TEX_FLOOR_MIP2,
 } from './types.js';
 
 export type Texture = Uint32Array;
@@ -267,6 +268,84 @@ function genLava(): Texture {
   return t;
 }
 
+// 12. Crate (wooden shipping crate: dark frame, cross braces, metal corners)
+function genCrate(): Texture {
+  const t = newTex();
+  eachLogical((lx, ly) => {
+    const metalCorner = (lx <= 2 || lx >= 13) && (ly <= 2 || ly >= 13);
+    const diag = lx === ly || lx + ly === 15;   // X braces
+    let r: number, g: number, b: number;
+    if (metalCorner) {
+      const n = (hash(lx, ly, 61) - 0.5) * 10;
+      r = 112 + n; g = 112 + n; b = 120 + n;
+    } else if (lx <= 1 || ly <= 1 || lx >= 14 || ly >= 14) {
+      const n = (hash(lx, ly, 62) - 0.5) * 12;  // outer dark frame
+      r = 96 + n; g = 66 + n; b = 38 + n;
+    } else if (diag) {
+      const n = (hash(lx, ly, 63) - 0.5) * 14;  // braces catch the light
+      r = 182 + n; g = 132 + n * 0.7; b = 72 + n * 0.5;
+    } else {
+      const n = (hash(lx, ly, 64) - 0.5) * 18;
+      r = 150 + n; g = 108 + n * 0.7; b = 60 + n * 0.5;
+    }
+    for (let dy = 0; dy < B; dy++)
+      for (let dx = 0; dx < B; dx++)
+        px(t, lx * B + dx, ly * B + dy, r, g, b);
+  });
+  return t;
+}
+
+// 13. Block (chiselled stone block: raised rim, carved groove, speckled fill)
+function genBlock(): Texture {
+  const t = newTex();
+  eachLogical((lx, ly) => {
+    const rim = lx === 1 || ly === 1 || lx === 14 || ly === 14;
+    const groove = lx === 4 || ly === 4 || lx === 11 || ly === 11;
+    const inner = lx > 4 && lx < 11 && ly > 4 && ly < 11;
+    let v = 128 + (hash(lx, ly, 65) - 0.5) * 16;
+    if (lx === 0 || ly === 0 || lx === 15 || ly === 15) v -= 36;   // mortar edges
+    else if (rim) v += 16;
+    else if (groove) v -= 24;
+    else if (inner) v += 6;
+    if (hash(lx, ly, 66) > 0.92) v -= 14;                          // speckles
+    for (let dy = 0; dy < B; dy++)
+      for (let dx = 0; dx < B; dx++)
+        px(t, lx * B + dx, ly * B + dy, v, v, v + 4);
+  });
+  return t;
+}
+
+// 14. Barricade (two horizontal planks nailed over vertical posts)
+function genBarricade(): Texture {
+  const t = newTex();
+  eachLogical((lx, ly) => {
+    const post = lx === 2 || lx === 3 || lx === 12 || lx === 13;
+    const plankA = ly >= 3 && ly <= 6;
+    const plankB = ly >= 9 && ly <= 12;
+    let r: number, g: number, b: number;
+    if (plankA || plankB) {
+      const n = (hash(lx, ly, 67) - 0.5) * 16;
+      r = 170 + n; g = 124 + n * 0.7; b = 68 + n * 0.5;
+      if (ly === (plankA ? 3 : 9)) { r += 18; g += 14; b += 8; }   // top shine
+      if (ly === (plankA ? 6 : 12)) { r -= 30; g -= 22; b -= 12; } // bottom shade
+    } else if (post) {
+      const n = (hash(lx, ly, 68) - 0.5) * 10;
+      r = 108 + n; g = 78 + n; b = 46 + n;
+    } else {
+      const n = (hash(lx, ly, 69) - 0.5) * 12;                     // dark backing
+      r = 50 + n; g = 42 + n; b = 36 + n;
+    }
+    // nails where the planks cross the posts
+    if (post && (plankA || plankB) && (lx === 2 || lx === 13) && (ly === 4 || ly === 5 || ly === 10 || ly === 11)) {
+      r = 156; g = 156; b = 164;
+    }
+    for (let dy = 0; dy < B; dy++)
+      for (let dx = 0; dx < B; dx++)
+        px(t, lx * B + dx, ly * B + dy, r, g, b);
+  });
+  return t;
+}
+
 // Floor: grass (Minecraft grass top)
 function genGrass(): Texture {
   const t = newTex();
@@ -279,6 +358,33 @@ function genGrass(): Texture {
       for (let dx = 0; dx < B; dx++)
         px(t, lx * B + dx, ly * B + dy, r, g, b);
   });
+  return t;
+}
+
+// Distance-filtered grass mip: box-average `per x per` logical pixels of the
+// source into one flat colour, producing a gridN x gridN texture. Used to
+// blend the floor into smooth colour at range, killing point-sampling shimmer.
+function makeGrassMip(src: Texture, gridN: number): Texture {
+  const t = newTex();
+  const cell = TEX_SIZE / gridN;    // real pixels per mip cell
+  const per = TEX_LOGICAL / gridN;  // source logical px per mip cell
+  for (let gy = 0; gy < gridN; gy++) {
+    for (let gx = 0; gx < gridN; gx++) {
+      let r = 0, g = 0, b = 0;
+      const n = per * per;
+      for (let sy = 0; sy < per; sy++) {
+        for (let sx = 0; sx < per; sx++) {
+          // sample the centre of each source logical block (grass is flat per block)
+          const c = src[((gy * per + sy) * B + (B >> 1)) * TEX_SIZE + (gx * per + sx) * B + (B >> 1)];
+          r += c & 255; g += (c >> 8) & 255; b += (c >> 16) & 255;
+        }
+      }
+      r = (r / n) | 0; g = (g / n) | 0; b = (b / n) | 0;
+      for (let iy = 0; iy < cell; iy++)
+        for (let ix = 0; ix < cell; ix++)
+          px(t, gx * cell + ix, gy * cell + iy, r, g, b);
+    }
+  }
   return t;
 }
 
@@ -649,6 +755,9 @@ export function generateAllTextures() {
   gTextures[TEX_WALL_BASE + 8] = genMossyCobble();
   gTextures[TEX_WALL_BASE + 9] = genLog();
   gTextures[TEX_WALL_BASE + 10] = genLava();
+  gTextures[TEX_WALL_BASE + 11] = genCrate();
+  gTextures[TEX_WALL_BASE + 12] = genBlock();
+  gTextures[TEX_WALL_BASE + 13] = genBarricade();
 
   // Enemies: 2 walk frames each (idle uses frame 0)
   for (let i = 0; i < NUM_SPRITE_TYPES; i++) {
@@ -673,5 +782,9 @@ export function generateAllTextures() {
   gTextures[TEX_PROJ_BASE + 2] = genFireball();
 
   // Floor
-  gTextures[TEX_FLOOR_BASE] = genGrass();
+  const grass = genGrass();
+  gTextures[TEX_FLOOR_BASE] = grass;
+  // Distance-filtered mips: box-averaged grass so far rows stop shimmering
+  gTextures[TEX_FLOOR_MIP1] = makeGrassMip(grass, 8);
+  gTextures[TEX_FLOOR_MIP2] = makeGrassMip(grass, 4);
 }

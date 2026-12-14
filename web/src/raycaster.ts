@@ -5,7 +5,8 @@
 import {
   RENDER_W, RENDER_H, TEX_SIZE, PI, FOV,
   WALL_LAVA, TEX_WALL_BASE, TEX_ENEMY_BASE, TEX_PICKUP_BASE,
-  TEX_PROJ_BASE, TEX_FLOOR_BASE, ENEMY_SCALE, ENTITY_DYING, ENTITY_DEAD,
+  TEX_PROJ_BASE, TEX_FLOOR_BASE, TEX_FLOOR_MIP1, TEX_FLOOR_MIP2,
+  ENEMY_SCALE, ENTITY_DYING, ENTITY_DEAD,
 } from './types.js';
 import { Player } from './player.js';
 import { Enemy, Projectile, Pickup, Particle } from './entities.js';
@@ -63,6 +64,8 @@ export class Raycaster {
                           planeX: number, planeY: number, time: number) {
     const W = RENDER_W, H = RENDER_H;
     const grass = gTextures[TEX_FLOOR_BASE];
+    const grassMip1 = gTextures[TEX_FLOOR_MIP1];
+    const grassMip2 = gTextures[TEX_FLOOR_MIP2];
     const degPerPx = FOV / W;
     const hStart = Math.max(0, Math.ceil(horizon - H));
     const hEnd = Math.min(H, Math.floor(horizon + H));
@@ -94,7 +97,10 @@ export class Raycaster {
       }
     }
 
-    // Textured floor (grass) with distance fog
+    // Textured floor (grass) with distance fog. The raw grass noise shimmers
+    // badly when moving, so rows blend into box-filtered mips with distance.
+    // rowDist is constant per row, so the LOD mix changes smoothly row to row
+    // (no visible banding seams).
     const rayX0 = dirX - planeX, rayY0 = dirY - planeY;
     const stepX = (2 * planeX) / W, stepY = (2 * planeY) / W;
     for (let y = Math.max(0, Math.floor(horizon) + 1); y < Math.min(H, hEnd + H); y++) {
@@ -104,6 +110,10 @@ export class Raycaster {
       if (rowDist > 60) continue;
       const shade = 1 / (1 + rowDist * 0.075);
       const fog = Math.min(0.85, Math.max(0, (rowDist - 7) / 26));
+      // per-row mip selection: near = sharp, far = flat
+      let texA = grass, texB = grass, mix = 0;
+      if (rowDist > 10) { texA = grassMip1; texB = grassMip2; mix = Math.min(1, (rowDist - 10) / 10); }
+      else if (rowDist > 4) { texA = grass; texB = grassMip1; mix = (rowDist - 4) / 6; }
       let fx = player.x + rowDist * rayX0;
       let fy = player.y + rowDist * rayY0;
       const rowOff = y * W;
@@ -111,10 +121,17 @@ export class Raycaster {
         const cx = Math.floor(fx), cy = Math.floor(fy);
         const tx = ((fx - cx) * TEX_SIZE) & (TEX_SIZE - 1);
         const ty = ((fy - cy) * TEX_SIZE) & (TEX_SIZE - 1);
-        const c = grass[ty * TEX_SIZE + tx];
+        const ti = ty * TEX_SIZE + tx;
+        const c = texA[ti];
         let r = (c & 255) * shade;
         let g = ((c >> 8) & 255) * shade;
         let b = ((c >> 16) & 255) * shade;
+        if (mix > 0) {
+          const cB = texB[ti];
+          r += ((cB & 255) * shade - r) * mix;
+          g += (((cB >> 8) & 255) * shade - g) * mix;
+          b += (((cB >> 16) & 255) * shade - b) * mix;
+        }
         r += (SKY_HORIZON[0] - r) * fog;
         g += (SKY_HORIZON[1] - g) * fog;
         b += (SKY_HORIZON[2] - b) * fog;
