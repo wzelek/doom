@@ -517,6 +517,7 @@ export class Game {
       this.enemies, this.projectiles, this.pickups, this.particles, this.gameTime,
       this.player.pitch);
 
+    this.applyMuzzleLight(r);
     r.drawWeapon(this.player);
     this.applyDamageFlash(r);
     r.drawHUD(this.player, this.fps, this.hitMarker);
@@ -580,6 +581,23 @@ export class Game {
     // Minimap drawn on the upscaled canvas (after present, so it isn't overwritten)
     r.drawMinimap(this.player, this.map,
       this.enemies.map(e => ({ x: e.x, y: e.y, isDead: e.state === ENTITY_DEAD })));
+  }
+
+  private applyMuzzleLight(r: Renderer) {
+    // Brief warm light flash when firing (weaponTimer counts down from 0.15)
+    if (this.player.weaponTimer <= 0.08) return;
+    const f = Math.min(1, (this.player.weaponTimer - 0.08) / 0.07) * 0.16;
+    const buf = r.frame;
+    for (let i = 0; i < buf.length; i++) {
+      const c = buf[i];
+      let rr = c & 255;
+      let gg = (c >> 8) & 255;
+      let bb = (c >> 16) & 255;
+      rr += (255 - rr) * f;
+      gg += (255 - gg) * f * 0.75;
+      bb += (255 - bb) * f * 0.4;
+      buf[i] = 0xff000000 | ((bb | 0) << 16) | ((gg | 0) << 8) | (rr | 0);
+    }
   }
 
   private applyDamageFlash(r: Renderer) {

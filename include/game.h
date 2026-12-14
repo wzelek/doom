@@ -47,6 +47,7 @@ private:
     void drawHUD();
     void drawMinimap();
     void drawMessages();
+    void applyMuzzleLight();
     void applyDamageFlash();
 
     // Game state

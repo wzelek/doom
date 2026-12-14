@@ -655,6 +655,21 @@ void Game::drawMessages() {
     }
 }
 
+void Game::applyMuzzleLight() {
+    // Brief warm light flash when firing (weaponTimer counts down from 0.15)
+    if (player_.weaponTimer <= 0.08f) return;
+    float f = std::min(1.0f, (player_.weaponTimer - 0.08f) / 0.07f) * 0.16f;
+    uint32_t* buf = renderer_.frame();
+    for (int i = 0; i < RENDER_W * RENDER_H; i++) {
+        uint32_t c = buf[i];
+        int r = (c & 255), g = (c >> 8) & 255, b = (c >> 16) & 255;
+        r += (int)((255 - r) * f);
+        g += (int)((255 - g) * f * 0.75f);
+        b += (int)((255 - b) * f * 0.4f);
+        buf[i] = 0xff000000u | ((b << 16) & 0xff0000) | ((g << 8) & 0xff00) | (r & 0xff);
+    }
+}
+
 void Game::applyDamageFlash() {
     if (player_.hurtTimer <= 0) return;
     float f = std::min(1.0f, player_.hurtTimer / 0.45f) * 0.4f;
@@ -715,6 +730,7 @@ void Game::render() {
                       particles_.data(), (int)particles_.size(),
                       gameTime_, renderer_);
 
+    applyMuzzleLight();
     drawWeapon();
     applyDamageFlash();
     drawHUD();
