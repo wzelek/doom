@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>DOOM - Raycasting Engine</title>
+  <title>Doomcraft - Raycasting FPS</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     /* manipulation: no double-tap zoom, but taps still produce click events.
@@ -25,15 +25,27 @@
       position: absolute;
       top: 0; left: 0; right: 0; bottom: 0;
       display: flex;
-      flex-direction: column;
       justify-content: center;
       align-items: center;
       color: #fff;
-      background: rgba(0,0,0,0.85);
+      background:
+        radial-gradient(ellipse at 50% 30%, rgba(130, 24, 10, 0.38), transparent 62%),
+        rgba(0, 0, 0, 0.9);
       cursor: pointer;
       z-index: 10;
       text-align: center;
       padding: 12px;
+      overflow: auto;
+    }
+    /* menu panel: sharp retro frame over a dark plate */
+    .menu {
+      max-width: 620px;
+      width: 100%;
+      padding: 26px 34px 20px;
+      background: rgba(14, 10, 10, 0.85);
+      border: 1px solid rgba(255, 84, 50, 0.3);
+      outline: 4px solid rgba(0, 0, 0, 0.65);
+      box-shadow: 0 0 70px rgba(210, 45, 20, 0.16), inset 0 0 46px rgba(0, 0, 0, 0.65);
     }
     /* Letterbox: keep the 4:3 aspect instead of stretching */
     #game-canvas {
@@ -44,10 +56,74 @@
       height: min(100vh, calc(100vw * 3 / 4));
       background: #000;
     }
-    #overlay h1 { font-size: 72px; color: #c00; text-shadow: 0 0 30px #f00; margin-bottom: 20px; }
+    #overlay h1 {
+      font-size: clamp(38px, 9vw, 74px);
+      letter-spacing: 8px;
+      margin: 0 0 2px;
+      background: linear-gradient(180deg, #ff8a5c 0%, #e03018 55%, #8a1208 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+      filter: drop-shadow(0 0 20px rgba(255, 60, 20, 0.35)) drop-shadow(0 3px 0 rgba(0, 0, 0, 0.9));
+    }
+    #overlay .tagline {
+      font-size: 13px;
+      letter-spacing: 3px;
+      text-transform: uppercase;
+      color: #b0988c;
+      margin: 0 0 22px;
+    }
     #overlay p { font-size: 18px; color: #aaa; margin: 4px 0; }
-    #overlay .start { font-size: 28px; color: #ff0; margin-top: 30px; animation: blink 1s infinite; }
-    @keyframes blink { 50% { opacity: 0.3; } }
+    .controls { margin: 0 auto; max-width: 470px; }
+    .controls .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 5px 2px;
+      font-size: 14px;
+      color: #c9c2bd;
+      border-bottom: 1px dashed rgba(255, 255, 255, 0.09);
+    }
+    .controls .row:last-child { border-bottom: none; }
+    .keys { display: flex; gap: 4px; flex-shrink: 0; }
+    kbd {
+      display: inline-block;
+      min-width: 20px;
+      padding: 2px 7px;
+      font: 12px/1.5 monospace;
+      color: #ffe9c9;
+      text-align: center;
+      background: #201a18;
+      border: 1px solid #5a4a42;
+      border-bottom: 3px solid #5a4a42;
+      border-radius: 3px;
+    }
+    #overlay .start {
+      font-size: 22px;
+      letter-spacing: 4px;
+      color: #ffd94a;
+      margin: 20px 0 4px;
+      animation: blink 1.1s infinite;
+    }
+    #overlay .foot { font-size: 11px; letter-spacing: 1px; color: #6d6560; margin: 12px 0 0; }
+    @keyframes blink { 50% { opacity: 0.35; } }
+    @media (max-width: 560px) {
+      .menu { padding: 18px 16px 14px; }
+      .controls .row { font-size: 12px; }
+      kbd { font-size: 10px; padding: 1px 5px; }
+      #overlay .start { font-size: 17px; letter-spacing: 2px; }
+    }
+    /* short viewports (phone landscape): compact menu so it fits without scrolling */
+    @media (max-height: 520px) {
+      .menu { padding: 12px 18px 10px; max-width: 560px; }
+      #overlay h1 { font-size: clamp(26px, 7vh, 44px); letter-spacing: 5px; margin-bottom: 0; }
+      #overlay .tagline { margin-bottom: 10px; font-size: 10px; letter-spacing: 2px; }
+      .controls .row { padding: 2px; font-size: 11px; }
+      kbd { font-size: 9px; padding: 0 4px; border-bottom-width: 2px; }
+      #overlay .start { margin: 10px 0 0; font-size: 15px; letter-spacing: 2px; }
+      #overlay .foot { display: none; }
+    }
 
     /* --- touch controls (shown on touch devices via body.touch) --- */
     #touch-ui { display: none; }
@@ -126,22 +202,26 @@
 <body>
   <canvas id="game-canvas"></canvas>
   <div id="overlay">
-    <h1>DOOM</h1>
-    <div class="desktop-help">
-      <p>W/S: Forward-Back &nbsp; A/D: Strafe</p>
-      <p>Arrows / Mouse: Turn</p>
-      <p>Left Click / Space: Shoot</p>
-      <p>1-7: Weapons</p>
-      <p>P: Pause &nbsp; R: Restart</p>
+    <div class="menu">
+      <h1>DOOMCRAFT</h1>
+      <p class="tagline">Raycasting FPS · DOOM meets Minecraft</p>
+      <div class="controls desktop-help">
+        <div class="row"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move / strafe</span></div>
+        <div class="row"><span class="keys"><kbd>Mouse</kbd><kbd>◀</kbd><kbd>▶</kbd></span><span>Look around</span></div>
+        <div class="row"><span class="keys"><kbd>Click</kbd><kbd>Space</kbd></span><span>Shoot</span></div>
+        <div class="row"><span class="keys"><kbd>1</kbd><kbd>…</kbd><kbd>7</kbd></span><span>Select weapon</span></div>
+        <div class="row"><span class="keys"><kbd>P</kbd><kbd>R</kbd></span><span>Pause / restart</span></div>
+      </div>
+      <div class="controls touch-help">
+        <div class="row"><span class="keys"><kbd>Left half</kbd></span><span>Virtual joystick — move</span></div>
+        <div class="row"><span class="keys"><kbd>Right half</kbd></span><span>Drag — look around</span></div>
+        <div class="row"><span class="keys"><kbd>FIRE</kbd></span><span>Shoot (hold = auto)</span></div>
+        <div class="row"><span class="keys"><kbd>WPN</kbd><kbd>❚❚</kbd></span><span>Weapon / pause</span></div>
+      </div>
+      <p class="start desktop-start">▶ CLICK TO START ◀</p>
+      <p class="start touch-start">▶ TAP TO START ◀</p>
+      <p class="foot">100% procedural — textures, sprites &amp; sound generated in code</p>
     </div>
-    <div class="touch-help">
-      <p>Left side: virtual joystick — move</p>
-      <p>Right side: drag — look around</p>
-      <p>FIRE: shoot &nbsp; WPN: next weapon</p>
-      <p>❚❚: pause &nbsp; tap: restart after death</p>
-    </div>
-    <p class="start desktop-start">▶ Click to Start ◀</p>
-    <p class="start touch-start">▶ Tap to Start ◀</p>
   </div>
   <div id="touch-ui">
     <div id="joy-base"><div id="joy-knob"></div></div>

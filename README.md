@@ -1,4 +1,4 @@
-# DOOM — Raycasting Engine
+# Doomcraft — Raycasting Engine
 
 A classic Doom-style FPS with a **Minecraft-like chunky-pixel look**, built from scratch in two versions:
 

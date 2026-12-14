@@ -31,7 +31,7 @@ bool Game::init() {
     soundManager_.init(22050);
     resetGame();
 
-    fprintf(stderr, "DOOM initialized! %d enemies, %d pickups\n",
+    fprintf(stderr, "Doomcraft initialized! %d enemies, %d pickups\n",
             (int)enemies_.size(), (int)pickups_.size());
     return true;
 }

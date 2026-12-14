@@ -6,7 +6,7 @@
 int main(int argc, char* argv[]) {
     (void)argc; (void)argv;
 
-    printf("DOOM - Raycasting Engine\n");
+    printf("Doomcraft - Raycasting Engine\n");
     printf("Controls: W/S forward-back, A/D strafe\n");
     printf("Arrows/Mouse to turn, Space to shoot\n");
     printf("1-7 weapons, P/ESC pause, R restart\n\n");

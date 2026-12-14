@@ -1,7 +1,7 @@
 {
   "name": "doom-web",
   "version": "1.0.0",
-  "description": "DOOM-like raycasting game in TypeScript",
+  "description": "Doomcraft - raycasting game in TypeScript",
   "type": "module",
   "scripts": {
     "dev": "vite",

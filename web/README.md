@@ -1,4 +1,4 @@
-# DOOM - Web Edition
+# Doomcraft - Web Edition
 
 Raycasting FPS engine built with **TypeScript** and **HTML5 Canvas 2D**.
 
