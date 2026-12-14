@@ -52,7 +52,7 @@ export class Player {
   kick(ix: number, iy: number) { this.vx += ix; this.vy += iy; }
 
   canMoveTo(nx: number, ny: number): boolean {
-    const r = 0.25;
+    const r = 0.3; // body radius — matches the player-vs-mob collision radius
     for (const dy of [-r, r]) {
       for (const dx of [-r, r]) {
         const gx = Math.floor(nx + dx);

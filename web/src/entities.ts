@@ -35,14 +35,28 @@ export class Enemy {
 
   isRanged(): boolean { return this.attackRange > 2.0; }
 
-  // Axis-separated grid move; returns true if either axis was free
+  // Is a body of radius r centred at (x, y) free of walls? Four-corner test,
+  // same recipe as the player's canMoveTo. Enemies used to collide as bare
+  // points checking a single cell, which let them squeeze diagonally through
+  // wall corners and slip around behind the player.
+  bodyFree(x: number, y: number, r = 0.3): boolean {
+    for (const dy of [-r, r]) {
+      for (const dx of [-r, r]) {
+        const gx = Math.floor(x + dx), gy = Math.floor(y + dy);
+        if (gx < 0 || gx >= MAP_W || gy < 0 || gy >= MAP_H) return false;
+        if (WALL_MAP[gy][gx] > 0) return false;
+      }
+    }
+    return true;
+  }
+
+  // Axis-separated grid move with a body radius; returns true if either axis
+  // was free (blocked axes simply don't move, so mobs slide along walls)
   private tryMove(dirX: number, dirY: number, speed: number): boolean {
     const nx = this.x + dirX * speed, ny = this.y + dirY * speed;
-    const gx1 = Math.floor(nx), gy1 = Math.floor(this.y);
-    const gx2 = Math.floor(this.x), gy2 = Math.floor(ny);
     let moved = false;
-    if (gx1 >= 0 && gx1 < MAP_W && WALL_MAP[gy1][gx1] === 0) { this.x = nx; moved = true; }
-    if (gy2 >= 0 && gy2 < MAP_H && WALL_MAP[gy2][gx2] === 0) { this.y = ny; moved = true; }
+    if (this.bodyFree(nx, this.y)) { this.x = nx; moved = true; }
+    if (this.bodyFree(this.x, ny)) { this.y = ny; moved = true; }
     return moved;
   }
 

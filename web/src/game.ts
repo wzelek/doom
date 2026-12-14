@@ -374,7 +374,8 @@ export class Game {
         const px = dx / d * (minD - d), py = dy / d * (minD - d);
         const nx = p.x + px * 0.6, ny = p.y + py * 0.6;
         if (p.canMoveTo(nx, ny)) { p.x = nx; p.y = ny; }
-        e.x -= px * 0.4; e.y -= py * 0.4;
+        const ex = e.x - px * 0.4, ey = e.y - py * 0.4;
+        if (e.bodyFree(ex, ey)) { e.x = ex; e.y = ey; }
       }
     }
   }
@@ -620,8 +621,9 @@ export class Game {
           const d = Math.sqrt(d2);
           const push = (minD - d) * 0.5;
           const px = dx / d * push, py = dy / d * push;
-          a.x -= px; a.y -= py;
-          b.x += px; b.y += py;
+          // never shove a mob into wall geometry
+          if (a.bodyFree(a.x - px, a.y - py)) { a.x -= px; a.y -= py; }
+          if (b.bodyFree(b.x + px, b.y + py)) { b.x += px; b.y += py; }
         }
       }
     }
