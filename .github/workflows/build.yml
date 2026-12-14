@@ -10,6 +10,52 @@ permissions:
   contents: write
 
 jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libsdl2-dev libsdl2-mixer-dev
+
+      - name: Build
+        run: |
+          cmake -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel
+
+      - name: Package
+        run: |
+          mkdir -p dist/doom-linux
+          cp build/doom dist/doom-linux/
+          cat > dist/doom-linux/README.txt << 'EOF'
+          DOOM - Raycasting Engine (Linux x86_64)
+
+          To play: ./doom
+
+          Requires: libsdl2-2.0-0, libsdl2-mixer-2.0-0
+            sudo apt install libsdl2-2.0-0 libsdl2-mixer-2.0-0
+
+          Controls:
+            W/S: Forward/Backward
+            A/D: Strafe
+            Arrows / Mouse: Turn
+            Space / LMB: Shoot
+            1-7: Weapons
+            P / ESC: Pause
+            R: Restart
+          EOF
+          cd dist && zip -r doom-linux.zip doom-linux/
+
+      - name: Upload Linux binary
+        uses: actions/upload-artifact@v5
+        with:
+          name: doom-linux
+          path: dist/doom-linux.zip
+          retention-days: 14
+
   build-windows:
     runs-on: windows-2025
     steps:
@@ -65,19 +111,19 @@ jobs:
           @"
           DOOM - Raycasting Engine
 
-          To play: .\\doom.exe
+          To play: .\doom.exe
 
           Controls:
-          W/S: Forward/Backward
-          A/D: Strafe
-          Arrows / Mouse: Turn
-          Space / LMB: Shoot
-          1-7: Weapons
-          P / ESC: Pause
-          R: Restart
+            W/S: Forward/Backward
+            A/D: Strafe
+            Arrows / Mouse: Turn
+            Space / LMB: Shoot
+            1-7: Weapons
+            P / ESC: Pause
+            R: Restart
           "@ | Out-File -FilePath "$dist/README.txt" -Encoding ascii
 
-          Compress-Archive -Path "$dist\\*" -DestinationPath "${{ github.workspace }}/doom-windows.zip" -Force
+          Compress-Archive -Path "$dist\*" -DestinationPath "${{ github.workspace }}/doom-windows.zip" -Force
 
       - name: Upload Windows binary
         uses: actions/upload-artifact@v5
@@ -86,31 +132,26 @@ jobs:
           path: "${{ github.workspace }}/doom-windows.zip"
           retention-days: 14
 
-      - name: Create Release
-        if: github.ref == 'refs/heads/main' && github.event_name == 'push'
-        shell: bash
+  release:
+    needs: [build-linux, build-windows]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v5
+        with:
+          pattern: doom-*
+          merge-multiple: true
+
+      - name: Create release with packages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ZIP_PATH="${{ github.workspace }}/doom-windows.zip"
-          TAG_NAME="v${{ github.run_number }}"
-          RELEASE_NAME="DOOM v${{ github.run_number }}"
-          
-          # Create release
-          RESPONSE=$(curl -s -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            -H "Accept: application/vnd.github.v3+json" \
-            -H "Content-Type: application/json" \
-            -d "{\"tag_name\":\"$TAG_NAME\",\"name\":\"$RELEASE_NAME\",\"body\":\"Windows build #${{ github.run_number }}\",\"prerelease\":true}" \
-            "https://api.github.com/repos/${{ github.repository }}/releases")
-          
-          echo "Create release response: $RESPONSE"
-          
-          # Upload asset using jq for reliable JSON parsing
-          UPLOAD_URL=$(echo "$RESPONSE" | jq -r '.upload_url | sub("\\{.*$";"")')
-          echo "Upload URL: $UPLOAD_URL"
-          
-          curl -s -H "Authorization: token ${{ secrets.GITHUB_TOKEN }}" \
-            -H "Content-Type: application/zip" \
-            --data-binary @"$ZIP_PATH" \
-            -H "Accept: application/vnd.github.v3+json" \
-            "$UPLOAD_URL?name=doom-windows.zip"
-          
-          echo "Asset upload completed"
+          ls -la *.zip
+          gh release create "v${{ github.run_number }}" \
+            doom-windows.zip doom-linux.zip \
+            --title "DOOM v${{ github.run_number }}" \
+            --notes "Windows and Linux builds #${{ github.run_number }}
+
+          Controls: W/S forward-back, A/D strafe, arrows/mouse turn, Space/LMB shoot, 1-7 weapons, P/ESC pause, R restart." \
+            --prerelease
