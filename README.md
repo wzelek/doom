@@ -22,7 +22,7 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 ## 🎮 Features
 
 - **Three.js 3D rendering** — perspective wall cubes, sky dome with sun and drifting clouds, billboard sprites with true depth occlusion and ground shadows (the C++ build keeps the classic DDA raycaster)
-- **Minecraft-style visuals** — 512×384 internal resolution upscaled 2× (crisp pixels), blocky 16×16-grid procedural textures
+- **Minecraft-style visuals** — chunky 512×384 HUD over a crisp 1024×768 3D layer, blocky 16×16-grid procedural textures with embossed relief, sun shadows, ACES tone mapping
 - **14 wall types** — stone, brick, metal, planks, sandstone, bars, door, cobble, mossy cobble, log, animated lava, plus **procedurally scattered obstacles** (crates, chiselled blocks, barricades) placed deterministically with a connectivity guarantee
 - **8 enemy types** — zombie, creeper, imp, demon, baron, skeleton, berserk, cyborg
 - **7 weapons** — fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG
@@ -198,12 +198,16 @@ The whole map lives in a real 3D scene (`web/src/scene3d.ts`):
    per-cell brightness variation baked into instance colors
 2. **Sky** — equirectangular canvas gradient (sun + horizon haze) on a
    back-side sphere, plus two scrolling cloud-band cylinders
-3. **Floor** — a single baked 1024² terrain texture (grass tints, dirt patches,
-   wall-contact AO), linear fog towards the horizon haze
+3. **Floor** — a single baked 2048² terrain texture (grass tints, dirt patches,
+   wall-contact AO, two-octave grain pass), linear fog towards the horizon haze
 4. **Sprites** — pooled `THREE.Sprite` billboards (enemies, projectiles,
    pickups, remote players) with alpha cutout, per-entity HP bars and blob
    shadows; particles in one `THREE.Points` cloud
 5. Lava faces are unlit and pulse; the muzzle flash adds a brief point light
+6. **HD pass** — the 3D layer renders at 1024×768 (2× the HUD) with MSAA,
+   ACES filmic tone mapping and soft PCF sun shadows; the level is static so
+   the 2048² shadow map is baked once. Wall/floor textures get a luminance
+   emboss pass ("chiselled" block relief) on top of the pixel art
 
 The camera matches the classic 4:3 raycaster FOV, so gameplay feel is unchanged.
 
@@ -217,14 +221,15 @@ Each screen column is rendered independently:
 6. Sprite casting: enemies, projectiles and pickups sorted far→near with a float z-buffer
 
 ### Retro pipeline
-Both versions render at a fixed 512×384 internal resolution and upscale to the
-window with nearest-neighbour filtering — giving the chunky Minecraft-style
-look: the C++ build draws into a software back-buffer (`SDL_HINT_RENDER_SCALE_
-QUALITY = 0`), the web build stacks a WebGL canvas under a transparent 2D HUD
-canvas, both CSS-upscaled with `image-rendering: pixelated`.
+Both versions keep the chunky Minecraft-style look: the C++ build renders at a
+fixed 512×384 into a software back-buffer (`SDL_HINT_RENDER_SCALE_QUALITY = 0`);
+the web build stacks a WebGL canvas under a transparent 2D HUD canvas, both
+CSS-upscaled with `image-rendering: pixelated`. The HUD stays 512×384 (pixel
+font, chunky plates), while the 3D world renders at 1024×768 for a crisp HD
+scene inside the same retro frame.
 
 ### Procedural Textures
-All textures are generated mathematically in code on a 16×16 logical grid (4px blocks):
+All textures are generated mathematically in code on a 16×16 logical grid (8px blocks):
 - **Walls**: stone noise, brick patterns, riveted metal, planks, cobble, animated lava
 - **Enemies**: blocky Minecraft-style mobs (head/body/arms/legs, type-specific palettes)
 - **Pickups**: heart, chestplate, ammo box; projectiles: rocket, plasma ball

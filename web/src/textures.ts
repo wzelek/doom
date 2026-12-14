@@ -47,6 +47,35 @@ function eachLogical(fn: (lx: number, ly: number) => void) {
     for (let lx = 0; lx < TEX_LOGICAL; lx++) fn(lx, ly);
 }
 
+// Relief pass: emboss the texture from its own luminance gradient (light from
+// the top-left). Textures are built from constant 8x8 blocks, so the gradient
+// lives on block borders — the result reads as raised/chiselled pixels without
+// touching any of the generators. Applied in place.
+function emboss(t: Texture, k: number): void {
+  const lum = new Float32Array(TEX_SIZE * TEX_SIZE);
+  for (let i = 0; i < lum.length; i++) {
+    const c = t[i];
+    lum[i] = (c & 255) * 0.3 + ((c >> 8) & 255) * 0.5 + ((c >> 16) & 255) * 0.2;
+  }
+  const at = (x: number, y: number): number => {
+    const cx = x < 0 ? 0 : x >= TEX_SIZE ? TEX_SIZE - 1 : x;
+    const cy = y < 0 ? 0 : y >= TEX_SIZE ? TEX_SIZE - 1 : y;
+    return lum[cy * TEX_SIZE + cx];
+  };
+  for (let y = 0; y < TEX_SIZE; y++) {
+    for (let x = 0; x < TEX_SIZE; x++) {
+      const i = y * TEX_SIZE + x;
+      const c = t[i];
+      const shade = (at(x - 1, y) - at(x + 1, y) + at(x, y - 1) - at(x, y + 1)) * k;
+      const cl = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : v) | 0;
+      const r = cl((c & 255) + shade);
+      const g = cl(((c >> 8) & 255) + shade);
+      const b = cl(((c >> 16) & 255) + shade);
+      t[i] = (c & 0xff000000) | (b << 16) | (g << 8) | r;
+    }
+  }
+}
+
 // ---- wall textures ---------------------------------------------------------
 
 // 1. Stone (Minecraft stone: gray speckled noise)
@@ -783,6 +812,8 @@ export function generateAllTextures() {
   gTextures[TEX_WALL_BASE + 11] = genCrate();
   gTextures[TEX_WALL_BASE + 12] = genBlock();
   gTextures[TEX_WALL_BASE + 13] = genBarricade();
+  // HD relief pass: chiselled bevel on every wall block
+  for (let i = 0; i < 14; i++) emboss(gTextures[TEX_WALL_BASE + i], 0.35);
 
   // Enemies: 2 walk frames each (idle uses frame 0)
   for (let i = 0; i < NUM_SPRITE_TYPES; i++) {
@@ -812,6 +843,7 @@ export function generateAllTextures() {
 
   // Floor
   const grass = genGrass();
+  emboss(grass, 0.22); // lighter touch: survives the floor bake's 2x downscale
   gTextures[TEX_FLOOR_BASE] = grass;
   // Distance-filtered mips: box-averaged grass so far rows stop shimmering
   gTextures[TEX_FLOOR_MIP1] = makeGrassMip(grass, 8);

@@ -68,7 +68,7 @@ function mkTex(cv: HTMLCanvasElement, mips = false, repeat = false): THREE.Canva
 }
 // ---- sky dome texture (equirect on a sphere: row 0 = zenith, middle = horizon)
 function genSkyCanvas(): HTMLCanvasElement {
-  const W = 1024, H = 512;
+  const W = 2048, H = 1024;
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
   const ctx = cv.getContext('2d')!;
@@ -108,25 +108,25 @@ function genSkyCanvas(): HTMLCanvasElement {
   ctx.save();
   ctx.translate(sx, sy);
   ctx.scale(1, 2.2);            // stretch the glow vertically, like the raycaster did
-  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 85);
+  const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 170);
   glow.addColorStop(0, 'rgba(255,246,214,0.55)');
   glow.addColorStop(0.35, 'rgba(255,240,190,0.22)');
   glow.addColorStop(1, 'rgba(255,240,190,0)');
   ctx.fillStyle = glow;
-  ctx.fillRect(-100, -100, 200, 200);
+  ctx.fillRect(-200, -200, 400, 400);
   ctx.restore();
-  const disc = ctx.createRadialGradient(sx, sy, 0, sx, sy, 20);
+  const disc = ctx.createRadialGradient(sx, sy, 0, sx, sy, 40);
   disc.addColorStop(0, 'rgba(255,255,244,1)');
   disc.addColorStop(0.55, 'rgba(255,250,224,0.95)');
   disc.addColorStop(1, 'rgba(255,244,200,0)');
   ctx.fillStyle = disc;
-  ctx.fillRect(sx - 24, sy - 24, 48, 48);
+  ctx.fillRect(sx - 48, sy - 48, 96, 96);
   return cv;
 }
 
 // ---- cloud band (tileable in x; two cylinder bands scroll it at different speeds)
 function genCloudCanvas(): HTMLCanvasElement {
-  const W = 512, H = 128;
+  const W = 1024, H = 256;
   const cv = document.createElement('canvas');
   cv.width = W; cv.height = H;
   const ctx = cv.getContext('2d')!;
@@ -147,8 +147,9 @@ function genCloudCanvas(): HTMLCanvasElement {
     const ty = y / H;
     const band = ty < 0.25 ? ty / 0.25 : ty > 0.7 ? Math.max(0, (1 - ty) / 0.3) : 1;
     for (let x = 0; x < W; x++) {
-      // 4px quantisation keeps the clouds chunky like the rest of the art
-      const qx = (Math.floor(x / 4) * 4) / W, qy = (Math.floor(y / 4) * 4) / H;
+      // 8px quantisation keeps the clouds chunky like the rest of the art
+      // (same on-screen chunk size as the old 4px step at half resolution)
+      const qx = (Math.floor(x / 8) * 8) / W, qy = (Math.floor(y / 8) * 8) / H;
       const v = noiseTile(qx * 16, qy * 6, 16, 51) * 0.62
               + noiseTile(qx * 40 + 7.3, qy * 14, 40, 52) * 0.38;
       let a = 0;
@@ -198,9 +199,19 @@ export class World3D {
 
   constructor(canvas: HTMLCanvasElement, enemyCount: number,
               pickupCount: number, remoteCount: number) {
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
+    // HD: the 3D layer renders at 2x the HUD resolution (1024x768) into the
+    // same stage box — crisp world, still chunky 512x384 HUD canvas on top.
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(1);
-    this.renderer.setSize(RENDER_W, RENDER_H, false);
+    this.renderer.setSize(RENDER_W * 2, RENDER_H * 2, false);
+    // Filmic response + soft sun shadows; the level is static, so the shadow
+    // map is baked once instead of re-rendered every frame.
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
 
     // linear fog towards the horizon haze (like the raycaster's distance fog)
     this.scene.fog = new THREE.Fog(
@@ -218,11 +229,18 @@ export class World3D {
     const sun = new THREE.DirectionalLight(0xffeecc, 2.1);
     sun.position.set(16 + 33.7, 89.1, 16 + 30.4);
     sun.target.position.set(16, 0, 16);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    const sc = sun.shadow.camera; // ortho box covering the whole 32x32 level
+    sc.left = -26; sc.right = 26; sc.top = 26; sc.bottom = -26;
+    sc.near = 40; sc.far = 180;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.05;
     this.scene.add(sun, sun.target);
 
     // sky dome (equirect canvas on a back-side sphere)
     const sky = new THREE.Mesh(
-      new THREE.SphereGeometry(500, 32, 20),
+      new THREE.SphereGeometry(500, 48, 32),
       new THREE.MeshBasicMaterial({
         map: mkTex(genSkyCanvas()), side: THREE.BackSide, fog: false, depthWrite: false,
       }));
@@ -293,6 +311,8 @@ export class World3D {
         }
       im.instanceMatrix.needsUpdate = true;
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      im.castShadow = true;
+      im.receiveShadow = true;
       im.frustumCulled = false;
       this.scene.add(im);
     }
@@ -302,7 +322,7 @@ export class World3D {
   // Bake the whole floor into one texture: per-cell grass tint + dirt/gravel
   // patches + wall-contact shadow edges (same recipe as the raycaster floor).
   private buildFloor() {
-    const CELL = 32; // px per map cell -> 1024x1024 (power of two, mipmaps OK)
+    const CELL = 64; // px per map cell -> 2048x2048 (power of two, mipmaps OK)
     const cv = document.createElement('canvas');
     cv.width = MAP_W * CELL; cv.height = MAP_H * CELL;
     const ctx = cv.getContext('2d')!;
@@ -343,6 +363,33 @@ export class World3D {
         if (wallAt(cx, cy + 1)) edge(px, py + CELL, px, py + CELL - aoDepth, px, py + CELL - aoDepth, CELL, aoDepth);
       }
     }
+    // Multi-octave grain: two tiled noise passes (fine + coarse) keep large
+    // lawns from reading as flat slabs once the floor is viewed up close.
+    const grainCv = (size: number, seed: number): HTMLCanvasElement => {
+      const n = document.createElement('canvas');
+      n.width = n.height = size;
+      const nctx = n.getContext('2d')!;
+      const nimg = nctx.createImageData(size, size);
+      for (let y = 0; y < size; y++)
+        for (let x = 0; x < size; x++) {
+          const v = 128 + (hash(x, y, seed) - 0.5) * 90;
+          const i = (y * size + x) * 4;
+          nimg.data[i] = nimg.data[i + 1] = nimg.data[i + 2] = v;
+          nimg.data[i + 3] = 255;
+        }
+      nctx.putImageData(nimg, 0, 0);
+      return n;
+    };
+    const fine = grainCv(256, 91), coarse = grainCv(128, 92);
+    ctx.globalCompositeOperation = 'overlay';
+    ctx.globalAlpha = 0.16;
+    for (let y = 0; y < MAP_H * CELL; y += 256)
+      for (let x = 0; x < MAP_W * CELL; x += 256) ctx.drawImage(fine, x, y);
+    ctx.globalAlpha = 0.12;
+    for (let y = 0; y < MAP_H * CELL; y += 512)
+      for (let x = 0; x < MAP_W * CELL; x += 512) ctx.drawImage(coarse, x, y, 512, 512);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = 1;
     // flipY = true (default): canvas row 0 (map north) lands at v=1, which the
     // -90 deg X rotation points at -z -> the z=0 (north) edge of the plane
     const ftex = mkTex(cv, true);
@@ -351,6 +398,7 @@ export class World3D {
       new THREE.MeshLambertMaterial({ map: ftex }));
     floor.rotation.x = -PI / 2;
     floor.position.set(MAP_W / 2, 0, MAP_H / 2);
+    floor.receiveShadow = true;
     this.scene.add(floor);
   }
 
