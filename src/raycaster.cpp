@@ -1,307 +1,265 @@
+// Software raycaster writing into the renderer's back-buffer (ABGR pixels).
+// C++ port of web/src/raycaster.ts: dir/plane DDA, textured floor, sky, sprites.
+
 #include "raycaster.h"
+#include "textures.h"
 #include <cmath>
 #include <algorithm>
-#include <cstring>
+#include <vector>
 
-extern Texture gTextures[256];
-extern int gTexCount;
-extern SDL_Renderer* gRenderer_;
-#define gRenderer gRenderer_
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
 
-static const float DEG2RAD = 3.14159265f / 180.0f;
-static const float RAD2DEG = 180.0f / 3.14159265f;
-static int zBuffer[SCREEN_WIDTH];
+static const int SKY_TOP[3] = {88, 148, 238};
+static const int SKY_HORIZON[3] = {172, 212, 248};
+static const int CLOUD[3] = {242, 246, 252};
 
-float Raycaster::computeShade(float distance, int side) const {
-    float shade = 1.0f / (1.0f + distance * 0.15f);
-    if (side == 1) shade *= 0.7f;
-    return shade;
+static float hashf(int x, int y, int seed = 0) {
+    uint32_t n = (uint32_t)x * 374761393u + (uint32_t)y * 668265263u + (uint32_t)seed * 1442695041u;
+    n = (n ^ (n >> 13)) * 1274126177u;
+    n = n ^ (n >> 16);
+    return (float)(n & 0xffffffffu) / 4294967296.0f;
 }
 
-void Raycaster::renderSprite(const Enemy& enemy, int pitch, int drawStartY,
-                             float rayDist, float shade, int screenX1, int screenX2) const {
-    // Draw sprite column by column
-    int texW = screenX2 - screenX1;
-    if (texW < 1) return;
-
-    int startY = drawStartY;
-    int endY = drawStartY + (int)((float)(SCREEN_HEIGHT * 2) / rayDist);
-    if (endY > SCREEN_HEIGHT) endY = SCREEN_HEIGHT;
-
-    int texH = endY - startY;
-    if (texH < 1) return;
-
-    // Pick enemy texture
-    int texId = 11 + (int)enemy.type; // enemies start at index 11
-    if (texId >= gTexCount) texId = 11;
-
-    const Texture& tex = gTextures[texId];
-    float texStepX = TEX_WIDTH / (float)texW;
-    float texStartX = (screenX1 - (SCREEN_WIDTH/2 - texW/2)) * texStepX;
-
-    for (int x = screenX1; x <= screenX2; x++) {
-        if (x >= 0 && x < SCREEN_WIDTH && zBuffer[x] > rayDist) {
-            int tx = (int)texStartX & (TEX_WIDTH - 1);
-            if (tx < 0) tx += TEX_WIDTH;
-            for (int y = startY; y < endY; y++) {
-                float texYf = (float)(y - drawStartY) / texH * TEX_HEIGHT;
-                int ty = (int)texYf;
-                if (ty < 0) ty = 0;
-                if (ty >= TEX_HEIGHT) ty = TEX_HEIGHT - 1;
-
-                uint8_t r = tex.pixels[ty][tx][0];
-                uint8_t g = tex.pixels[ty][tx][1];
-                uint8_t b = tex.pixels[ty][tx][2];
-                uint8_t a = tex.pixels[ty][tx][3];
-                if (a == 0) continue;
-
-                r = (uint8_t)(r * shade);
-                g = (uint8_t)(g * shade);
-                b = (uint8_t)(b * shade);
-
-                // Enemy hit flash
-                if (enemy.hitFlash > 0) {
-                    r = std::min(255, r + 100);
-                    g = std::min(255, g + 100);
-                    b = std::min(255, b + 100);
-                }
-
-                SDL_SetRenderDrawColor(gRenderer, r, g, b, 255);
-                SDL_RenderDrawPoint(gRenderer, x, y);
-            }
-        }
-    }
-}
-
-void Raycaster::renderProjectile(const Projectile& proj, int pitch, int drawStartY,
-                                  float rayDist, float shade) const {
-    // Draw a small dot for projectiles
-    int r = 50 * shade, g = 255 * shade, b = 50 * shade;
-    SDL_SetRenderDrawColor(gRenderer, r, g, b, 255);
-    SDL_RenderDrawPoint(gRenderer, proj.x * 2, SCREEN_HEIGHT/2 + proj.y * 2);
-}
+struct SpriteItem {
+    float x, y;
+    int texIndex;
+    float scale;
+    float distSq;
+    float hitFlash;
+    bool dying;
+    float bobPhase;
+};
 
 void Raycaster::render(const Player& player, const Map& map,
                        const Enemy* enemies, int enemyCount,
                        const Projectile* projectiles, int projCount,
-                       Renderer& renderer) {
-    float halfFov = FOV / 2.0f;
-    float radAngle = player.angle * DEG2RAD;
+                       const Pickup* pickups, int pickupCount,
+                       float time, Renderer& renderer) {
+    const int W = RENDER_W, H = RENDER_H;
+    uint32_t* buf = renderer.frame();
+    static float zbuf[W];
 
-    // Draw sky and floor
-    renderer.fillRect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT/2, 0x101020);
-    renderer.fillRect(0, SCREEN_HEIGHT/2, SCREEN_WIDTH, SCREEN_HEIGHT/2, 0x1a1a1a);
+    const float rad = player.angle * (float)M_PI / 180.0f;
+    const float dirX = cosf(rad), dirY = sinf(rad);
+    const float tanHalf = tanf((FOV / 2.0f) * (float)M_PI / 180.0f);
+    const float planeX = -dirY * tanHalf, planeY = dirX * tanHalf;
+    const float horizon = H / 2.0f; // no pitch in C++ version
 
-    // DDA Raycasting
-    for (int col = 0; col < SCREEN_WIDTH; col++) {
-        float rayAngle = radAngle + atanf((col - SCREEN_WIDTH/2) / (SCREEN_WIDTH/2 / tanf(halfFov * DEG2RAD)));
+    // ---- sky ----------------------------------------------------------------
+    const float degPerPx = FOV / W;
+    for (int y = 0; y < (int)horizon; y++) {
+        float t = std::min(1.0f, y / std::max(1.0f, horizon));
+        float br = SKY_TOP[0] + (SKY_HORIZON[0] - SKY_TOP[0]) * t;
+        float bg = SKY_TOP[1] + (SKY_HORIZON[1] - SKY_TOP[1]) * t;
+        float bb = SKY_TOP[2] + (SKY_HORIZON[2] - SKY_TOP[2]) * t;
+        int rowOff = y * W;
+        for (int x = 0; x < W; x++) {
+            int r = (int)br, g = (int)bg, b = (int)bb;
+            if (y < horizon * 0.8f) {
+                float az = rad * 180.0f / (float)M_PI + (x - W / 2) * degPerPx;
+                int cu = (int)floorf(az / 5.0f);
+                int cv = (int)floorf(y / 6.0f);
+                float h = hashf(cu, cv, 31);
+                if (h > 0.74f) {
+                    float fade = std::min(1.0f, (horizon * 0.8f - y) / (horizon * 0.35f));
+                    float a = 0.75f * fade;
+                    r += (int)((CLOUD[0] - r) * a);
+                    g += (int)((CLOUD[1] - g) * a);
+                    b += (int)((CLOUD[2] - b) * a);
+                }
+            }
+            buf[rowOff + x] = 0xff000000u | ((b & 0xff) << 16) | ((g & 0xff) << 8) | (r & 0xff);
+        }
+    }
 
-        // DDA
-        float rayDirX = cosf(rayAngle);
-        float rayDirY = sinf(rayAngle);
+    // ---- textured floor (grass) with fog -------------------------------------
+    const uint32_t* grass = gTextures[TEX_FLOOR_BASE];
+    const float rayX0 = dirX - planeX, rayY0 = dirY - planeY;
+    const float stepX = (2 * planeX) / W, stepY = (2 * planeY) / W;
+    for (int y = (int)horizon + 1; y < H; y++) {
+        float dy = y - horizon;
+        float rowDist = (0.5f * H) / dy;
+        if (rowDist > 60) continue;
+        float shade = 1.0f / (1.0f + rowDist * 0.075f);
+        float fog = std::min(0.85f, std::max(0.0f, (rowDist - 7.0f) / 26.0f));
+        float fx = player.x + rowDist * rayX0;
+        float fy = player.y + rowDist * rayY0;
+        int rowOff = y * W;
+        for (int x = 0; x < W; x++) {
+            int cx = (int)floorf(fx), cy = (int)floorf(fy);
+            int tx = (int)((fx - cx) * TEX_SIZE) & (TEX_SIZE - 1);
+            int ty = (int)((fy - cy) * TEX_SIZE) & (TEX_SIZE - 1);
+            uint32_t c = grass[ty * TEX_SIZE + tx];
+            int r = (int)((c & 255) * shade);
+            int g = (int)(((c >> 8) & 255) * shade);
+            int b = (int)(((c >> 16) & 255) * shade);
+            r += (int)((SKY_HORIZON[0] - r) * fog);
+            g += (int)((SKY_HORIZON[1] - g) * fog);
+            b += (int)((SKY_HORIZON[2] - b) * fog);
+            buf[rowOff + x] = 0xff000000u | ((b << 16) & 0xff0000) | ((g << 8) & 0xff00) | (r & 0xff);
+            fx += stepX; fy += stepY;
+        }
+    }
 
-        int mapX = (int)player.x;
-        int mapY = (int)player.y;
+    // ---- walls (DDA) ----------------------------------------------------------
+    const int lavaScroll = ((int)(time * 8)) & (TEX_SIZE - 1);
+    for (int x = 0; x < W; x++) {
+        float cameraX = (2.0f * x) / W - 1.0f;
+        float rayDirX = dirX + planeX * cameraX;
+        float rayDirY = dirY + planeY * cameraX;
 
-        float deltaDistX = fabsf(1.0f / rayDirX);
-        float deltaDistY = fabsf(1.0f / rayDirY);
+        int mapX = (int)floorf(player.x);
+        int mapY = (int)floorf(player.y);
 
-        int stepX, stepY;
+        float deltaDistX = rayDirX == 0 ? 1e30f : fabsf(1.0f / rayDirX);
+        float deltaDistY = rayDirY == 0 ? 1e30f : fabsf(1.0f / rayDirY);
+        int stepXi, stepYi;
         float sideDistX, sideDistY;
-
-        if (rayDirX < 0) {
-            stepX = -1;
-            sideDistX = (player.x - mapX) * deltaDistX;
-        } else {
-            stepX = 1;
-            sideDistX = (mapX + 1.0f - player.x) * deltaDistX;
-        }
-        if (rayDirY < 0) {
-            stepY = -1;
-            sideDistY = (player.y - mapY) * deltaDistY;
-        } else {
-            stepY = 1;
-            sideDistY = (mapY + 1.0f - player.y) * deltaDistY;
-        }
+        if (rayDirX < 0) { stepXi = -1; sideDistX = (player.x - mapX) * deltaDistX; }
+        else { stepXi = 1; sideDistX = (mapX + 1 - player.x) * deltaDistX; }
+        if (rayDirY < 0) { stepYi = -1; sideDistY = (player.y - mapY) * deltaDistY; }
+        else { stepYi = 1; sideDistY = (mapY + 1 - player.y) * deltaDistY; }
 
         bool hit = false;
-        int side = 0;
-        int wallType = WALL_STONE;
-
-        for (int i = 0; i < 64; i++) {
+        int side = 0, wallType = 1;
+        for (int i = 0; i < 96; i++) {
             if (sideDistX < sideDistY) {
-                sideDistX += deltaDistX;
-                mapX += stepX;
-                side = 0;
+                sideDistX += deltaDistX; mapX += stepXi; side = 0;
             } else {
-                sideDistY += deltaDistY;
-                mapY += stepY;
-                side = 1;
+                sideDistY += deltaDistY; mapY += stepYi; side = 1;
             }
             if (mapX < 0 || mapX >= MAP_WIDTH || mapY < 0 || mapY >= MAP_HEIGHT) break;
-            float wallVal = map.wallGrid[mapY][mapX];
-            if (wallVal > 0) {
-                hit = true;
-                wallType = (int)wallVal;
-                break;
-            }
+            float w = map.wallGrid[mapY][mapX];
+            if (w > 0) { hit = true; wallType = (int)w; break; }
         }
+        if (!hit) { zbuf[x] = 1e30f; continue; }
 
-        float perpDist;
-        if (side == 0) {
-            perpDist = (mapX - player.x + (1 - stepX) / 2) / rayDirX;
-        } else {
-            perpDist = (mapY - player.y + (1 - stepY) / 2) / rayDirY;
-        }
+        float perpDist = side == 0
+            ? (mapX - player.x + (1 - stepXi) / 2.0f) / rayDirX
+            : (mapY - player.y + (1 - stepYi) / 2.0f) / rayDirY;
+        zbuf[x] = perpDist;
+        if (perpDist <= 0.01f) continue;
 
-        zBuffer[col] = (int)(perpDist * 10);
+        float wallX = side == 0
+            ? player.y + perpDist * rayDirY
+            : player.x + perpDist * rayDirX;
+        wallX -= floorf(wallX);
+        int texX = (int)(wallX * TEX_SIZE);
+        if ((side == 0 && rayDirX > 0) || (side == 1 && rayDirY < 0))
+            texX = TEX_SIZE - texX - 1;
+        texX = std::max(0, std::min(TEX_SIZE - 1, texX));
 
-        if (hit) {
-            float wallDist = perpDist;
-            float lineHeight = (int)(SCREEN_HEIGHT / wallDist);
-            int drawStartY = (SCREEN_HEIGHT - lineHeight) / 2;
-            int drawEndY = drawStartY + lineHeight;
+        float lineHeight = H / perpDist;
+        float drawStartF = horizon - lineHeight / 2.0f;
+        int drawStart = std::max(0, (int)ceilf(drawStartF));
+        int drawEnd = std::min(H, (int)ceilf(drawStartF + lineHeight));
 
-            // Texture coordinate
-            float wallX;
-            if (side == 0) {
-                wallX = player.y + wallDist * rayDirY;
-            } else {
-                wallX = player.x + wallDist * rayDirX;
+        const uint32_t* tex = gTextures[TEX_WALL_BASE + std::max(0, std::min(10, wallType - 1))];
+        float shade = (side == 1 ? 0.76f : 1.0f) / (1.0f + perpDist * 0.085f);
+        float fog = std::min(0.75f, std::max(0.0f, (perpDist - 10.0f) / 30.0f));
+        float texStep = TEX_SIZE / lineHeight;
+        float texPos = (drawStart - drawStartF) * texStep;
+        bool isLava = wallType == WALL_LAVA;
+
+        for (int y = drawStart; y < drawEnd; y++) {
+            int texY = ((int)texPos) & (TEX_SIZE - 1);
+            if (isLava) texY = (texY + lavaScroll) & (TEX_SIZE - 1);
+            texPos += texStep;
+            uint32_t c = tex[texY * TEX_SIZE + texX];
+            float r = (c & 255) * shade;
+            float g = ((c >> 8) & 255) * shade;
+            float b = ((c >> 16) & 255) * shade;
+            if (isLava) {
+                float glow = 1.0f + 0.18f * sinf(time * 3.0f + x * 0.15f);
+                r *= glow; g *= glow;
             }
-            wallX -= (int)wallX;
-
-            int texId = std::max(0, std::min(wallType - 1, gTexCount - 1));
-            const Texture& tex = gTextures[texId];
-            int drawStart = std::max(0, drawStartY);
-            int drawEnd = std::min(SCREEN_HEIGHT, drawEndY);
-
-            float texStep = TEX_WIDTH / (float)lineHeight;
-            float texStart = (wallX - 0.5f) * TEX_WIDTH;
-            if (texStart < 0) texStart += TEX_WIDTH;
-
-            float shade = computeShade(wallDist, side);
-
-            for (int y = drawStart; y < drawEnd; y++) {
-                float texYf = (float)(y - drawStartY) / lineHeight * TEX_HEIGHT;
-                int texY = (int)texYf & (TEX_HEIGHT - 1);
-                if (texY < 0) texY += TEX_HEIGHT;
-
-                float texXf = texStart + (float)(y - drawStart) * texStep;
-                int texX = (int)texXf & (TEX_WIDTH - 1);
-                if (texX < 0) texX += TEX_WIDTH;
-
-                uint8_t r = tex.pixels[texY][texX][0] * shade;
-                uint8_t g = tex.pixels[texY][texX][1] * shade;
-                uint8_t b = tex.pixels[texY][texX][2] * shade;
-
-                // Lava glow
-                if (wallType == WALL_LAVA) {
-                    float glow = sinf(col * 0.1f + wallDist * 0.5f) * 0.3f + 0.7f;
-                    r = (uint8_t)(r + 80 * glow);
-                    g = (uint8_t)(g + 40 * glow);
-                }
-
-                SDL_SetRenderDrawColor(gRenderer, r, g, b, 255);
-                SDL_RenderDrawPoint(gRenderer, col, y);
-            }
+            r += (SKY_HORIZON[0] - r) * fog;
+            g += (SKY_HORIZON[1] - g) * fog;
+            b += (SKY_HORIZON[2] - b) * fog;
+            buf[y * W + x] = 0xff000000u | (((int)b << 16) & 0xff0000) |
+                            (((int)g << 8) & 0xff00) | ((int)r & 0xff);
         }
     }
 
-    // Collect and sort sprites by distance
-    struct SpriteInfo {
-        const void* ptr;
-        bool isEnemy;
-        float dist;
-        int idx;
-    };
-
-    SpriteInfo sprites[256];
-    int spriteCount = 0;
-
-    // Add enemies
+    // ---- sprites ---------------------------------------------------------------
+    std::vector<SpriteItem> items;
     for (int i = 0; i < enemyCount; i++) {
-        if (enemies[i].state == ENTITY_DEAD || enemies[i].state == ENTITY_DYING) {
-            float dx = enemies[i].x - player.x;
-            float dy = enemies[i].y - player.y;
-            sprites[spriteCount].ptr = &enemies[i];
-            sprites[spriteCount].isEnemy = true;
-            sprites[spriteCount].dist = dx*dx + dy*dy;
-            sprites[spriteCount].idx = i;
-            spriteCount++;
-        }
+        const Enemy& e = enemies[i];
+        if (e.state == ENTITY_DEAD) continue;
+        float dx = e.x - player.x, dy = e.y - player.y;
+        items.push_back({e.x, e.y, TEX_ENEMY_BASE + e.type,
+                         ENEMY_SCALE[e.type & 7], dx * dx + dy * dy, e.hitFlash,
+                         e.state == ENTITY_DYING, 0});
     }
-
-    // Add projectiles
     for (int i = 0; i < projCount; i++) {
-        if (projectiles[i].active) {
-            float dx = projectiles[i].x - player.x;
-            float dy = projectiles[i].y - player.y;
-            sprites[spriteCount].ptr = &projectiles[i];
-            sprites[spriteCount].isEnemy = false;
-            sprites[spriteCount].dist = dx*dx + dy*dy;
-            sprites[spriteCount].idx = i;
-            spriteCount++;
-        }
+        const Projectile& p = projectiles[i];
+        if (!p.active) continue;
+        float dx = p.x - player.x, dy = p.y - player.y;
+        items.push_back({p.x, p.y, TEX_PROJ_BASE + (p.type == 1 ? 1 : 0),
+                         0.16f, dx * dx + dy * dy, 0, false, 0});
     }
+    for (int i = 0; i < pickupCount; i++) {
+        const Pickup& pk = pickups[i];
+        if (!pk.active) continue;
+        float dx = pk.x - player.x, dy = pk.y - player.y;
+        items.push_back({pk.x, pk.y,
+                         TEX_PICKUP_BASE + std::max(0, std::min(2, (int)pk.type - 1)),
+                         0.32f, dx * dx + dy * dy, 0, false, pk.bobPhase});
+    }
+    std::sort(items.begin(), items.end(),
+              [](const SpriteItem& a, const SpriteItem& b) { return a.distSq > b.distSq; });
 
-    // Sort back to front
-    for (int i = 0; i < spriteCount - 1; i++)
-        for (int j = i + 1; j < spriteCount; j++)
-            if (sprites[j].dist < sprites[i].dist) {
-                SpriteInfo tmp = sprites[i];
-                sprites[i] = sprites[j];
-                sprites[j] = tmp;
+    const float invDet = 1.0f / (planeX * dirY - dirX * planeY);
+    for (const auto& it : items) {
+        float relX = it.x - player.x;
+        float relY = it.y - player.y;
+        float transformX = invDet * (dirY * relX - dirX * relY);
+        float transformY = invDet * (-planeY * relX + planeX * relY);
+        if (transformY <= 0.12f) continue;
+
+        float screenX = (W / 2.0f) * (1.0f + transformX / transformY);
+        float spriteH = fabsf((H / transformY) * it.scale);
+        float spriteW = spriteH;
+        float vMove = it.bobPhase > 0 ? sinf(it.bobPhase) * 0.05f * (H / transformY) : 0;
+        int drawStartY = (int)floorf(horizon + (H / transformY) / 2.0f - spriteH + vMove);
+        int drawStartX = (int)floorf(screenX - spriteW / 2.0f);
+
+        const uint32_t* tex = gTextures[it.texIndex];
+        float shade = 1.0f / (1.0f + transformY * 0.085f);
+        float fog = std::min(0.75f, std::max(0.0f, (transformY - 10.0f) / 30.0f));
+        float dyingSquash = it.dying ? 0.45f : 1.0f;
+
+        int x0 = std::max(0, drawStartX);
+        int x1 = std::min(W, (int)ceilf(drawStartX + spriteW));
+        for (int sx = x0; sx < x1; sx++) {
+            if (transformY >= zbuf[sx]) continue;
+            int texX = (int)(((sx - drawStartX) / spriteW) * TEX_SIZE);
+            if (texX < 0 || texX >= TEX_SIZE) continue;
+            int yTop = std::max(0, (int)floorf(drawStartY + (1 - dyingSquash) * spriteH));
+            int yBot = std::min(H, (int)ceilf(drawStartY + spriteH));
+            for (int sy = yTop; sy < yBot; sy++) {
+                int texY = (int)(((sy - drawStartY) / (spriteH * dyingSquash)) * TEX_SIZE);
+                if (texY < 0 || texY >= TEX_SIZE) continue;
+                uint32_t c = tex[texY * TEX_SIZE + texX];
+                if ((c >> 24) == 0) continue;
+                float r = (c & 255) * shade;
+                float g = ((c >> 8) & 255) * shade;
+                float b = ((c >> 16) & 255) * shade;
+                if (it.hitFlash > 0) {
+                    float f = std::min(1.0f, it.hitFlash * 5.0f);
+                    r += (255 - r) * f; g += (255 - g) * f; b += (255 - b) * f;
+                }
+                if (it.dying) {
+                    r = r * 0.4f + 200 * 0.6f; g = g * 0.4f + 40 * 0.6f; b = b * 0.4f + 40 * 0.6f;
+                }
+                r += (SKY_HORIZON[0] - r) * fog;
+                g += (SKY_HORIZON[1] - g) * fog;
+                b += (SKY_HORIZON[2] - b) * fog;
+                buf[sy * W + sx] = 0xff000000u | (((int)b << 16) & 0xff0000) |
+                                   (((int)g << 8) & 0xff00) | ((int)r & 0xff);
             }
-
-    // Render sprites
-    for (int s = 0; s < spriteCount; s++) {
-        float dx, dy;
-        int screenX;
-
-        if (sprites[s].isEnemy) {
-            const Enemy* enemy = static_cast<const Enemy*>(sprites[s].ptr);
-            dx = enemy->x - player.x;
-            dy = enemy->y - player.y;
-        } else {
-            const Projectile* proj = static_cast<const Projectile*>(sprites[s].ptr);
-            dx = proj->x - player.x;
-            dy = proj->y - player.y;
-        }
-
-        float invDet = 1.0f / (cosf(player.angle * DEG2RAD - 0) * sinf(halfFov * DEG2RAD) +
-                               sinf(player.angle * DEG2RAD - 0) * (-cosf(halfFov * DEG2RAD)));
-
-        // Rotate sprite position relative to player
-        float planeX = -sinf(player.angle * DEG2RAD) * sinf(halfFov * DEG2RAD);
-        float planeY = cosf(player.angle * DEG2RAD) * sinf(halfFov * DEG2RAD);
-        float dirX = cosf(player.angle * DEG2RAD);
-        float dirY = sinf(player.angle * DEG2RAD);
-
-        float transformX = dirX * dx + dirY * dy;
-        float transformY = planeX * dx + planeY * dy;
-
-        if (transformX <= 0.1f) continue;
-
-        float shade = computeShade(sqrtf(dx*dx + dy*dy), 0);
-
-        int spriteScreenX = (int)((SCREEN_WIDTH / 2) * (1 + transformY / transformX));
-        float spriteDist = sqrtf(dx*dx + dy*dy);
-        int spriteHeight = abs((int)(SCREEN_HEIGHT / spriteDist));
-        int spriteWidth = spriteHeight;
-
-        int drawStartX = spriteScreenX - spriteWidth / 2;
-        int drawEndX = spriteScreenX + spriteWidth / 2;
-        int drawStartY = (SCREEN_HEIGHT - spriteHeight) / 2;
-
-        if (sprites[s].isEnemy) {
-            const Enemy& enemy = *static_cast<const Enemy*>(sprites[s].ptr);
-            renderSprite(enemy, spriteHeight, drawStartY,
-                        spriteDist, shade, drawStartX, drawEndX);
-        } else {
-            const Projectile& proj = *static_cast<const Projectile*>(sprites[s].ptr);
-            renderProjectile(proj, spriteHeight, drawStartY,
-                            spriteDist, shade);
         }
     }
 }

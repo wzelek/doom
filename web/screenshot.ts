@@ -9,6 +9,11 @@ function sleep(ms: number) {
 }
 
 async function ss(page: puppeteer.Page, name: string) {
+  // Keep the player alive so screenshots show live gameplay, not the death screen
+  await page.evaluate(() => {
+    const g = (window as any).game;
+    if (g) { g.player.health = 100; g.deathScreen = false; }
+  });
   await page.screenshot({ path: `${SCREENSHOT_DIR}/${name}.png`, fullPage: false });
   console.log(`  ${name}.png`);
 }
@@ -22,8 +27,8 @@ async function holdKeys(page: puppeteer.Page, keys: string[], ms: number) {
 
 async function shoot(page: puppeteer.Page) {
   await page.evaluate(() => {
-    const c = document.getElementById('game-canvas') as HTMLCanvasElement;
-    if (c) c.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    const g = (window as any).game;
+    if (g) g.shoot();
   });
 }
 

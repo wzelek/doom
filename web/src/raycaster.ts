@@ -1,265 +1,323 @@
+// Software raycasting renderer writing directly into a Uint32 frame buffer
+// (RENDER_W x RENDER_H, ABGR pixels). Upscaled by the Renderer with
+// nearest-neighbour filtering for the chunky Minecraft look.
+
 import {
-  SCREEN_W, SCREEN_H, TEX_SIZE, PI, FOV,
-  WALL_STONE, WALL_LAVA,
-  ENTITY_DYING
+  RENDER_W, RENDER_H, TEX_SIZE, PI, FOV,
+  WALL_LAVA, TEX_WALL_BASE, TEX_ENEMY_BASE, TEX_PICKUP_BASE,
+  TEX_PROJ_BASE, TEX_FLOOR_BASE, ENEMY_SCALE, ENTITY_DYING, ENTITY_DEAD,
 } from './types.js';
 import { Player } from './player.js';
-import { Enemy, Projectile } from './entities.js';
+import { Enemy, Projectile, Pickup } from './entities.js';
 import { Map } from './map.js';
 import { gTextures } from './textures.js';
 
+// Sky / fog colours
+const SKY_TOP: [number, number, number] = [88, 148, 238];
+const SKY_HORIZON: [number, number, number] = [172, 212, 248];
+const CLOUD: [number, number, number] = [242, 246, 252];
+
+function hash(x: number, y: number, seed = 0): number {
+  let n = (x | 0) * 374761393 + (y | 0) * 668265263 + (seed | 0) * 1442695041;
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  n = n ^ (n >>> 16);
+  return (n >>> 0) / 4294967296;
+}
+
+interface SpriteItem {
+  x: number; y: number;
+  texIndex: number;
+  scale: number;
+  distSq: number;
+  hitFlash: number;
+  dying: boolean;
+  bobPhase: number;
+}
+
 export class Raycaster {
-  computeShade(distance: number, side: number): number {
-    let shade = 1 / (1 + distance * 0.15);
-    if (side === 1) shade *= 0.7;
-    return shade;
+  render(buf: Uint32Array, zbuf: Float64Array, player: Player, map: Map,
+         enemies: Enemy[], projectiles: Projectile[], pickups: Pickup[],
+         time: number, pitch: number) {
+    const W = RENDER_W, H = RENDER_H;
+    const rad = player.angle * PI / 180;
+    const dirX = Math.cos(rad), dirY = Math.sin(rad);
+    const tanHalf = Math.tan((FOV / 2) * PI / 180);
+    const planeX = -dirY * tanHalf, planeY = dirX * tanHalf;
+    const horizon = H / 2 + pitch;
+
+    this.drawSkyAndFloor(buf, player, horizon, rad, dirX, dirY, planeX, planeY, time);
+    this.drawWalls(buf, zbuf, player, map, horizon, dirX, dirY, planeX, planeY, time);
+    this.drawSprites(buf, zbuf, player, map, enemies, projectiles, pickups,
+                     horizon, dirX, dirY, planeX, planeY, time);
   }
 
-  castRay(player: Player, rayAngle: number, map: Map) {
-    const rayDirX = Math.cos(rayAngle);
-    const rayDirY = Math.sin(rayAngle);
+  // ---- sky, clouds and textured floor --------------------------------------
 
-    let mapX = Math.floor(player.x);
-    let mapY = Math.floor(player.y);
+  private drawSkyAndFloor(buf: Uint32Array, player: Player, horizon: number,
+                          rad: number, dirX: number, dirY: number,
+                          planeX: number, planeY: number, time: number) {
+    const W = RENDER_W, H = RENDER_H;
+    const grass = gTextures[TEX_FLOOR_BASE];
+    const degPerPx = FOV / W;
+    const hStart = Math.max(0, Math.ceil(horizon - H));
+    const hEnd = Math.min(H, Math.floor(horizon + H));
 
-    const deltaDistX = Math.abs(1 / rayDirX);
-    const deltaDistY = Math.abs(1 / rayDirY);
-
-    let stepX: number, stepY: number;
-    let sideDistX: number, sideDistY: number;
-
-    if (rayDirX < 0) {
-      stepX = -1; sideDistX = (player.x - mapX) * deltaDistX;
-    } else {
-      stepX = 1; sideDistX = (mapX + 1 - player.x) * deltaDistX;
-    }
-    if (rayDirY < 0) {
-      stepY = -1; sideDistY = (player.y - mapY) * deltaDistY;
-    } else {
-      stepY = 1; sideDistY = (mapY + 1 - player.y) * deltaDistY;
-    }
-
-    let hit = false, side = 0, wallType = WALL_STONE;
-
-    for (let i = 0; i < 64; i++) {
-      if (sideDistX < sideDistY) {
-        sideDistX += deltaDistX; mapX += stepX; side = 0;
-      } else {
-        sideDistY += deltaDistY; mapY += stepY; side = 1;
+    // Sky
+    for (let y = Math.max(0, Math.floor(hStart)); y < Math.min(H, Math.ceil(horizon)); y++) {
+      const t = Math.max(0, Math.min(1, y / Math.max(1, horizon)));
+      const br = SKY_TOP[0] + (SKY_HORIZON[0] - SKY_TOP[0]) * t;
+      const bg = SKY_TOP[1] + (SKY_HORIZON[1] - SKY_TOP[1]) * t;
+      const bb = SKY_TOP[2] + (SKY_HORIZON[2] - SKY_TOP[2]) * t;
+      const rowOff = y * W;
+      for (let x = 0; x < W; x++) {
+        let r = br, g = bg, b = bb;
+        // Blocky drifting clouds (world-anchored azimuth)
+        if (y < horizon * 0.8) {
+          const az = rad * 180 / PI + (x - W / 2) * degPerPx;
+          const cu = Math.floor(az / 5);
+          const cv = Math.floor(y / 6);
+          const h = hash(cu, cv, 31);
+          if (h > 0.74) {
+            const fade = Math.min(1, (horizon * 0.8 - y) / (horizon * 0.35));
+            const a = 0.75 * fade;
+            r += (CLOUD[0] - r) * a;
+            g += (CLOUD[1] - g) * a;
+            b += (CLOUD[2] - b) * a;
+          }
+        }
+        buf[rowOff + x] = 0xff000000 | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0);
       }
-      if (mapX < 0 || mapX >= 32 || mapY < 0 || mapY >= 32) break;
-      if (map.wallGrid[mapY][mapX] > 0) {
-        hit = true; wallType = map.wallGrid[mapY][mapX]; break;
-      }
     }
 
-    let perpDist: number;
-    if (side === 0) perpDist = (mapX - player.x + (1 - stepX) / 2) / rayDirX;
-    else perpDist = (mapY - player.y + (1 - stepY) / 2) / rayDirY;
-
-    let wallX: number;
-    if (side === 0) wallX = player.y + perpDist * rayDirY;
-    else wallX = player.x + perpDist * rayDirX;
-    wallX -= Math.floor(wallX);
-
-    return { perpDist, wallType, side, wallX };
+    // Textured floor (grass) with distance fog
+    const rayX0 = dirX - planeX, rayY0 = dirY - planeY;
+    const stepX = (2 * planeX) / W, stepY = (2 * planeY) / W;
+    for (let y = Math.max(0, Math.floor(horizon) + 1); y < Math.min(H, hEnd + H); y++) {
+      const dy = y - horizon;
+      if (dy <= 0) continue;
+      const rowDist = (0.5 * H) / dy;
+      if (rowDist > 60) continue;
+      const shade = 1 / (1 + rowDist * 0.075);
+      const fog = Math.min(0.85, Math.max(0, (rowDist - 7) / 26));
+      let fx = player.x + rowDist * rayX0;
+      let fy = player.y + rowDist * rayY0;
+      const rowOff = y * W;
+      for (let x = 0; x < W; x++) {
+        const cx = Math.floor(fx), cy = Math.floor(fy);
+        const tx = ((fx - cx) * TEX_SIZE) & (TEX_SIZE - 1);
+        const ty = ((fy - cy) * TEX_SIZE) & (TEX_SIZE - 1);
+        const c = grass[ty * TEX_SIZE + tx];
+        let r = (c & 255) * shade;
+        let g = ((c >> 8) & 255) * shade;
+        let b = ((c >> 16) & 255) * shade;
+        r += (SKY_HORIZON[0] - r) * fog;
+        g += (SKY_HORIZON[1] - g) * fog;
+        b += (SKY_HORIZON[2] - b) * fog;
+        buf[rowOff + x] = 0xff000000 | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0);
+        fx += stepX; fy += stepY;
+      }
+    }
   }
 
-  render(ctx: CanvasRenderingContext2D, player: Player, map: Map,
-         enemies: Enemy[], projectiles: Projectile[]) {
-    const halfFov = FOV / 2;
-    const radAngle = player.angle * PI / 180;
-    const tanHalfFov = Math.tan(halfFov * PI / 180);
+  // ---- walls (DDA with dir/plane camera) ------------------------------------
 
-    // Draw sky
-    const skyGrad = ctx.createLinearGradient(0, 0, 0, SCREEN_H / 2);
-    skyGrad.addColorStop(0, '#0a0a1a');
-    skyGrad.addColorStop(1, '#1a1a30');
-    ctx.fillStyle = skyGrad;
-    ctx.fillRect(0, 0, SCREEN_W, SCREEN_H / 2);
+  private drawWalls(buf: Uint32Array, zbuf: Float64Array, player: Player, map: Map,
+                    horizon: number, dirX: number, dirY: number,
+                    planeX: number, planeY: number, time: number) {
+    const W = RENDER_W, H = RENDER_H;
+    const lavaScroll = Math.floor(time * 8) & (TEX_SIZE - 1);
 
-    // Draw floor
-    const floorGrad = ctx.createLinearGradient(0, SCREEN_H / 2, 0, SCREEN_H);
-    floorGrad.addColorStop(0, '#1a1a1a');
-    floorGrad.addColorStop(1, '#333333');
-    ctx.fillStyle = floorGrad;
-    ctx.fillRect(0, SCREEN_H / 2, SCREEN_W, SCREEN_H / 2);
+    for (let x = 0; x < W; x++) {
+      const cameraX = (2 * x) / W - 1;
+      const rayDirX = dirX + planeX * cameraX;
+      const rayDirY = dirY + planeY * cameraX;
 
-    const zBuffer = new Float64Array(SCREEN_W);
+      let mapX = Math.floor(player.x);
+      let mapY = Math.floor(player.y);
 
-    // DDA Raycasting
-    for (let col = 0; col < SCREEN_W; col++) {
-      const rayAngle = radAngle + Math.atan((col - SCREEN_W / 2) / (SCREEN_W / 2 / tanHalfFov));
-      const hit = this.castRay(player, rayAngle, map);
+      const deltaDistX = rayDirX === 0 ? 1e30 : Math.abs(1 / rayDirX);
+      const deltaDistY = rayDirY === 0 ? 1e30 : Math.abs(1 / rayDirY);
 
-      if (hit.perpDist <= 0) continue;
+      let stepX: number, stepY: number;
+      let sideDistX: number, sideDistY: number;
 
-      zBuffer[col] = hit.perpDist * 10;
+      if (rayDirX < 0) { stepX = -1; sideDistX = (player.x - mapX) * deltaDistX; }
+      else { stepX = 1; sideDistX = (mapX + 1 - player.x) * deltaDistX; }
+      if (rayDirY < 0) { stepY = -1; sideDistY = (player.y - mapY) * deltaDistY; }
+      else { stepY = 1; sideDistY = (mapY + 1 - player.y) * deltaDistY; }
 
-      const lineHeight = Math.floor(SCREEN_H / hit.perpDist);
-      let drawStartY = Math.floor((SCREEN_H - lineHeight) / 2);
-      let drawEndY = drawStartY + lineHeight;
-      drawStartY = Math.max(0, drawStartY);
-      drawEndY = Math.min(SCREEN_H, drawEndY);
+      let hit = false, side = 0, wallType = 1;
 
-      const texId = Math.max(0, Math.min(hit.wallType - 1, gTextures.length - 1));
-      const tex = gTextures[texId];
+      for (let i = 0; i < 96; i++) {
+        if (sideDistX < sideDistY) {
+          sideDistX += deltaDistX; mapX += stepX; side = 0;
+        } else {
+          sideDistY += deltaDistY; mapY += stepY; side = 1;
+        }
+        if (mapX < 0 || mapX >= 32 || mapY < 0 || mapY >= 32) break;
+        const w = map.wallGrid[mapY][mapX];
+        if (w > 0) { hit = true; wallType = w; break; }
+      }
+      if (!hit) { zbuf[x] = 1e30; continue; }
+
+      const perpDist = side === 0
+        ? (mapX - player.x + (1 - stepX) / 2) / rayDirX
+        : (mapY - player.y + (1 - stepY) / 2) / rayDirY;
+
+      zbuf[x] = perpDist;
+      if (perpDist <= 0.01) continue;
+
+      // Wall texture X coordinate (with correct orientation flipping)
+      let wallX: number;
+      if (side === 0) wallX = player.y + perpDist * rayDirY;
+      else wallX = player.x + perpDist * rayDirX;
+      wallX -= Math.floor(wallX);
+      let texX = Math.floor(wallX * TEX_SIZE);
+      if ((side === 0 && rayDirX > 0) || (side === 1 && rayDirY < 0))
+        texX = TEX_SIZE - texX - 1;
+      texX = Math.max(0, Math.min(TEX_SIZE - 1, texX));
+
+      const lineHeight = H / perpDist;
+      const drawStartF = horizon - lineHeight / 2;
+      const drawStart = Math.max(0, Math.ceil(drawStartF));
+      const drawEnd = Math.min(H, Math.ceil(drawStartF + lineHeight));
+
+      const texIndex = TEX_WALL_BASE + Math.max(0, Math.min(10, wallType - 1));
+      const tex = gTextures[texIndex];
       if (!tex) continue;
 
-      const shade = this.computeShade(hit.perpDist, hit.side);
+      const shade = (side === 1 ? 0.76 : 1) / (1 + perpDist * 0.085);
+      const fog = Math.min(0.75, Math.max(0, (perpDist - 10) / 30));
       const texStep = TEX_SIZE / lineHeight;
-      let texStart = (hit.wallX - 0.5) * TEX_SIZE;
-      if (texStart < 0) texStart += TEX_SIZE;
+      let texPos = (drawStart - drawStartF) * texStep;
+      const isLava = wallType === WALL_LAVA;
 
-      for (let y = drawStartY; y < drawEndY; y++) {
-        const texY = ((Math.floor((y - drawStartY) / lineHeight * TEX_SIZE)) & (TEX_SIZE - 1) + TEX_SIZE) % TEX_SIZE;
-        const texX = ((Math.floor(texStart + (y - drawStartY) * texStep)) & (TEX_SIZE - 1) + TEX_SIZE) % TEX_SIZE;
+      for (let y = drawStart; y < drawEnd; y++) {
+        let texY = (texPos | 0) & (TEX_SIZE - 1);
+        if (isLava) texY = (texY + lavaScroll) & (TEX_SIZE - 1);
+        texPos += texStep;
 
-        let r = tex[texY][texX].r * shade;
-        let g = tex[texY][texX].g * shade;
-        let b = tex[texY][texX].b * shade;
-
-        if (hit.wallType === WALL_LAVA) {
-          const glow = Math.sin(col * 0.1 + hit.perpDist * 0.5) * 0.3 + 0.7;
-          r += 80 * glow; g += 40 * glow;
+        const c = tex[texY * TEX_SIZE + texX];
+        let r = (c & 255) * shade;
+        let g = ((c >> 8) & 255) * shade;
+        let b = ((c >> 16) & 255) * shade;
+        if (isLava) { // pulsing glow
+          const glow = 1 + 0.18 * Math.sin(time * 3 + x * 0.15);
+          r *= glow; g *= glow;
         }
-
-        ctx.fillStyle = `rgb(${Math.max(0, Math.min(255, Math.floor(r)))},${Math.max(0, Math.min(255, Math.floor(g)))},${Math.max(0, Math.min(255, Math.floor(b)))})`;
-        ctx.fillRect(col, y, 1, 1);
+        r += (SKY_HORIZON[0] - r) * fog;
+        g += (SKY_HORIZON[1] - g) * fog;
+        b += (SKY_HORIZON[2] - b) * fog;
+        buf[y * W + x] = 0xff000000 | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0);
       }
     }
+  }
+  // ---- sprites (enemies, projectiles, pickups) ------------------------------
 
-    // Collect sprites
-    interface SpriteInfo { obj: Enemy | Projectile; distSq: number; isEnemy: boolean; }
-    const sprites: SpriteInfo[] = [];
+  private collectSprites(player: Player, enemies: Enemy[], projectiles: Projectile[],
+                         pickups: Pickup[]): SpriteItem[] {
+    const items: SpriteItem[] = [];
+    const px = player.x, py = player.y;
 
     for (const e of enemies) {
-      const dx = e.x - player.x, dy = e.y - player.y;
-      sprites.push({ obj: e, distSq: dx * dx + dy * dy, isEnemy: true });
+      if (e.state === ENTITY_DEAD) continue;
+      const dx = e.x - px, dy = e.y - py;
+      items.push({
+        x: e.x, y: e.y,
+        texIndex: TEX_ENEMY_BASE + e.type,
+        scale: ENEMY_SCALE[e.type] ?? 0.75,
+        distSq: dx * dx + dy * dy,
+        hitFlash: e.hitFlash,
+        dying: e.state === ENTITY_DYING,
+        bobPhase: 0,
+      });
     }
     for (const p of projectiles) {
       if (!p.active) continue;
-      const dx = p.x - player.x, dy = p.y - player.y;
-      sprites.push({ obj: p, distSq: dx * dx + dy * dy, isEnemy: false });
+      const dx = p.x - px, dy = p.y - py;
+      items.push({
+        x: p.x, y: p.y,
+        texIndex: TEX_PROJ_BASE + (p.type === 1 ? 1 : 0),
+        scale: 0.16,
+        distSq: dx * dx + dy * dy,
+        hitFlash: 0, dying: false, bobPhase: 0,
+      });
     }
-
-    // Sort back to front
-    sprites.sort((a, b) => b.distSq - a.distSq);
-
-    // Render sprites
-    for (const sp of sprites) {
-      const dx = (sp.obj as any).x - player.x;
-      const dy = (sp.obj as any).y - player.y;
-
-      const planeX = -Math.sin(radAngle) * tanHalfFov;
-      const planeY = Math.cos(radAngle) * tanHalfFov;
-      const dirX = Math.cos(radAngle);
-      const dirY = Math.sin(radAngle);
-
-      const transformX = dirX * dx + dirY * dy;
-      const transformY = planeX * dx + planeY * dy;
-
-      if (transformX <= 0.1) continue;
-
-      const spriteScreenX = Math.floor((SCREEN_W / 2) * (1 + transformY / transformX));
-      const spriteDist = Math.sqrt(dx * dx + dy * dy);
-      const spriteHeight = Math.abs(Math.floor(SCREEN_H / spriteDist));
-      const spriteWidth = spriteHeight;
-
-      const drawStartY = Math.floor((SCREEN_H - spriteHeight) / 2);
-      const drawEndY = drawStartY + spriteHeight;
-      const drawStartX = spriteScreenX - spriteWidth / 2;
-      const drawEndX = spriteScreenX + spriteWidth / 2;
-
-      if (sp.isEnemy) {
-        this.renderEnemy(ctx, sp.obj as Enemy, drawStartX, drawEndX, drawStartY, drawEndY, spriteDist, zBuffer);
-      } else {
-        this.renderProjectile(ctx, sp.obj as Projectile, drawStartY, spriteDist, zBuffer);
-      }
+    for (const pk of pickups) {
+      if (!pk.active) continue;
+      const dx = pk.x - px, dy = pk.y - py;
+      items.push({
+        x: pk.x, y: pk.y,
+        texIndex: TEX_PICKUP_BASE + Math.max(0, Math.min(2, pk.type - 1)),
+        scale: 0.32,
+        distSq: dx * dx + dy * dy,
+        hitFlash: 0, dying: false, bobPhase: pk.bobPhase,
+      });
     }
+    items.sort((a, b) => b.distSq - a.distSq); // far to near
+    return items;
   }
 
-  private renderEnemy(ctx: CanvasRenderingContext2D, enemy: Enemy,
-                       drawStartX: number, drawEndX: number,
-                       drawStartY: number, drawEndY: number,
-                       rayDist: number, zBuffer: Float64Array) {
-    const texId = 11 + enemy.type;
-    const tex = gTextures[texId];
-    if (!tex) return;
+  private drawSprites(buf: Uint32Array, zbuf: Float64Array, player: Player, map: Map,
+                      enemies: Enemy[], projectiles: Projectile[], pickups: Pickup[],
+                      horizon: number, dirX: number, dirY: number,
+                      planeX: number, planeY: number, time: number) {
+    const W = RENDER_W, H = RENDER_H;
+    const items = this.collectSprites(player, enemies, projectiles, pickups);
+    const invDet = 1.0 / (planeX * dirY - dirX * planeY);
 
-    const spriteWidth = drawEndX - drawStartX;
-    if (spriteWidth < 1) return;
+    for (const it of items) {
+      const relX = it.x - player.x;
+      const relY = it.y - player.y;
+      const transformX = invDet * (dirY * relX - dirX * relY);
+      const transformY = invDet * (-planeY * relX + planeX * relY);
+      if (transformY <= 0.12) continue; // behind camera / too close
 
-    const spriteHeight = drawEndY - drawStartY;
-    if (spriteHeight < 1) return;
+      const screenX = (W / 2) * (1 + transformX / transformY);
+      const spriteH = Math.abs((H / transformY) * it.scale);
+      const spriteW = spriteH; // square textures
+      const vMove = (it.bobPhase ? Math.sin(it.bobPhase) * 0.05 : 0) * (H / transformY);
+      // Floor-anchored: bottom of sprite sits on the floor line (horizon + halfWallHeight)
+      const drawStartY = Math.floor(horizon + (H / transformY) / 2 - spriteH + vMove);
+      const drawStartX = Math.floor(screenX - spriteW / 2);
 
-    const texStepX = TEX_SIZE / spriteWidth;
-    const texStepY = TEX_SIZE / spriteHeight;
+      const tex = gTextures[it.texIndex];
+      if (!tex) continue;
 
-    // Pre-build row data for faster rendering
-    type RowData = { x: number; shade: number; texRow: { r: number; g: number; b: number; a: number }[] }[];
-    const rows: RowData = [];
+      const shade = 1 / (1 + transformY * 0.085);
+      const fog = Math.min(0.75, Math.max(0, (transformY - 10) / 30));
+      const dyingSquash = it.dying ? 0.45 : 1;
 
-    for (let y = Math.max(0, Math.floor(drawStartY)); y < Math.min(SCREEN_H, Math.ceil(drawEndY)); y++) {
-      const globalY = y - Math.floor(drawStartY);
-      const texY = ((Math.floor(globalY * texStepY)) & (TEX_SIZE - 1) + TEX_SIZE) % TEX_SIZE;
-      const shade = this.computeShade(rayDist, 0);
-
-      // Collect all columns for this row
-      const rowCols: { x: number; tx: number }[] = [];
-      let texStartX = (Math.floor(drawStartX) - (SCREEN_W / 2 - Math.floor(spriteWidth / 2))) * texStepX;
-
-      for (let x = Math.floor(drawStartX); x < drawEndX; x++) {
-        if (x < 0 || x >= SCREEN_W) continue;
-        if (zBuffer[x] > rayDist * 10) continue;
-
-        const tx = ((Math.floor(texStartX)) & (TEX_SIZE - 1) + TEX_SIZE) % TEX_SIZE;
-        if (tx >= 0 && tx < TEX_SIZE) {
-          rowCols.push({ x, tx });
-        }
-        texStartX += texStepX;
-      }
-
-      if (rowCols.length === 0) continue;
-
-      const texRow = rowCols.map(({ tx }) => tex[texY][tx]);
-      rows.push({ x: y, shade, texRow });
-    }
-
-    // Render all rows
-    for (const row of rows) {
-      for (let i = 0; i < row.texRow.length; i++) {
-        const px = row.texRow[i];
-        if (px.a === 0) continue;
-
-        let r = px.r * row.shade;
-        let g = px.g * row.shade;
-        let b = px.b * row.shade;
-
-        if (enemy.hitFlash > 0) {
-          r = Math.min(255, r + 100);
-          g = Math.min(255, g + 100);
-          b = Math.min(255, b + 100);
-        }
-
-        const col = row.x;
-        const screenX = Math.floor(drawStartX) + i;
-        if (screenX >= 0 && screenX < SCREEN_W) {
-          ctx.fillStyle = `rgb(${Math.floor(r)},${Math.floor(g)},${Math.floor(b)})`;
-          ctx.fillRect(screenX, col, 1, 1);
+      const x0 = Math.max(0, drawStartX);
+      const x1 = Math.min(W, Math.ceil(drawStartX + spriteW));
+      for (let sx = x0; sx < x1; sx++) {
+        if (transformY >= zbuf[sx]) continue; // occluded by wall
+        const texX = Math.floor(((sx - drawStartX) / spriteW) * TEX_SIZE);
+        if (texX < 0 || texX >= TEX_SIZE) continue;
+        const yTop = Math.max(0, Math.floor(drawStartY + (1 - dyingSquash) * spriteH));
+        const yBot = Math.min(H, Math.ceil(drawStartY + spriteH));
+        for (let sy = yTop; sy < yBot; sy++) {
+          const texY = Math.floor(((sy - drawStartY) / (spriteH * dyingSquash)) * TEX_SIZE);
+          if (texY < 0 || texY >= TEX_SIZE) continue;
+          const c = tex[texY * TEX_SIZE + texX];
+          if ((c >>> 24) === 0) continue; // transparent
+          let r = (c & 255) * shade;
+          let g = ((c >> 8) & 255) * shade;
+          let b = ((c >> 16) & 255) * shade;
+          if (it.hitFlash > 0) { // damage flash: blend white
+            const f = Math.min(1, it.hitFlash * 5);
+            r += (255 - r) * f; g += (255 - g) * f; b += (255 - b) * f;
+          }
+          if (it.dying) { // fade out while dying
+            const f = 0.6;
+            r = r * (1 - f) + 200 * f; g = g * (1 - f) + 40 * f; b = b * (1 - f) + 40 * f;
+          }
+          r += (SKY_HORIZON[0] - r) * fog;
+          g += (SKY_HORIZON[1] - g) * fog;
+          b += (SKY_HORIZON[2] - b) * fog;
+          buf[sy * W + sx] = 0xff000000 | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0);
         }
       }
     }
-  }
-
-  private renderProjectile(ctx: CanvasRenderingContext2D, proj: Projectile,
-                             drawStartY: number, rayDist: number, zBuffer: Float64Array) {
-    const shade = this.computeShade(rayDist, 0);
-    const size = Math.max(2, Math.floor(10 / (rayDist + 0.1)));
-    const cx = Math.floor(SCREEN_W / 2);
-    const cy = Math.floor(SCREEN_H / 2);
-
-    ctx.fillStyle = `rgb(${Math.floor(50 * shade)},${Math.floor(255 * shade)},${Math.floor(50 * shade)})`;
-    ctx.fillRect(cx - size, cy - size, size * 2, size * 2);
   }
 }

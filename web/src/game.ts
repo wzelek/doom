@@ -1,7 +1,7 @@
-import { SCREEN_W, SCREEN_H, PI, FOV, MAX_ENEMIES,
-  ENTITY_DYING, ENTITY_DEAD, WEAPON_PISTOL, WEAPON_SHOTGUN,
-  WEAPON_ROCKET_LAUNCHER, WEAPON_PLASMA, WEAPON_DAMAGE, WEAPON_FIRE_RATE,
-  ENEMY_PINKY, WEAPON_NAMES } from './types.js';
+import { RENDER_W, RENDER_H, PI, MAX_ENEMIES, MOUSE_SENS,
+  ENTITY_DEAD, WEAPON_FIST, WEAPON_PISTOL, WEAPON_SHOTGUN, WEAPON_CHAINGUN,
+  WEAPON_ROCKET_LAUNCHER, WEAPON_PLASMA, WEAPON_BFG,
+  WEAPON_DAMAGE, WEAPON_FIRE_RATE } from './types.js';
 import { Player } from './player.js';
 import { Enemy, Projectile, Pickup } from './entities.js';
 import { Map, WALL_MAP, ENEMY_SPAWNS, NUM_ENEMY_SPAWNS,
@@ -18,8 +18,10 @@ export class Game {
   private projectiles: Projectile[] = [];
   private pickups: Pickup[] = [];
   private raycaster = new Raycaster();
-  private renderer = new Renderer();
+  private renderer!: Renderer;
   private soundManager = new SoundManager();
+  private zbuf = new Float64Array(RENDER_W);
+  private gameTime = 0;
 
   private frameTime = 0;
   private frameCount = 0;
@@ -29,47 +31,22 @@ export class Game {
   public gameActive = true;
   public deathScreen = false;
   public started = false;
-  private mouseRotAccum = 0;
   private _loopRunning = false;
 
+  // Mouse look: direct rotation in degrees, applied immediately
   onMouseMove(dx: number) {
-    this.mouseRotAccum += dx * 0.2; // Mouse sensitivity
-  }
-
-  getMouseRotation(): number {
-    const rot = this.mouseRotAccum;
-    this.mouseRotAccum = 0;
-    return rot;
+    if (this.paused || !this.gameActive || this.deathScreen) return;
+    this.player.angle += dx * MOUSE_SENS;
+    while (this.player.angle < 0) this.player.angle += 360;
+    while (this.player.angle >= 360) this.player.angle -= 360;
   }
 
   init(canvas: HTMLCanvasElement) {
-    // Generate procedural textures
     generateAllTextures();
-
-    // Initialize map
     this.map.load(WALL_MAP);
-    this.renderer.setMapRef(this.map);
-
-    // Init renderer
-    this.renderer.init(canvas);
-
-    // Init audio
+    this.renderer = new Renderer(canvas);
     this.soundManager.init();
-
-    // Spawn enemies
-    for (let i = 0; i < NUM_ENEMY_SPAWNS && i < MAX_ENEMIES; i++) {
-      const e = new Enemy();
-      e.reset(ENEMY_SPAWNS[i][0], ENEMY_SPAWNS[i][1], i % 8);
-      this.enemies.push(e);
-    }
-    this.player.totalEnemies = this.enemies.length;
-
-    // Spawn pickups
-    for (let i = 0; i < NUM_PICKUP_SPAWNS; i++) {
-      const p = new Pickup();
-      p.reset(PICKUP_SPAWNS[i][0], PICKUP_SPAWNS[i][1], PICKUP_SPAWNS[i][2]);
-      this.pickups.push(p);
-    }
+    this.resetGame();
   }
 
   resetGame() {
@@ -77,34 +54,30 @@ export class Game {
     this.enemies.length = 0;
     for (let i = 0; i < NUM_ENEMY_SPAWNS && i < MAX_ENEMIES; i++) {
       const e = new Enemy();
-      e.reset(ENEMY_SPAWNS[i][0], ENEMY_SPAWNS[i][1], i % 8);
+      e.reset(ENEMY_SPAWNS[i][0] + 0.5, ENEMY_SPAWNS[i][1] + 0.5, i % 8);
       this.enemies.push(e);
     }
     this.player.totalEnemies = this.enemies.length;
     this.projectiles.length = 0;
+    this.pickups.length = 0;
     for (let i = 0; i < NUM_PICKUP_SPAWNS; i++) {
       const p = new Pickup();
-      p.reset(PICKUP_SPAWNS[i][0], PICKUP_SPAWNS[i][1], PICKUP_SPAWNS[i][2]);
+      p.reset(PICKUP_SPAWNS[i][0] + 0.5, PICKUP_SPAWNS[i][1] + 0.5, PICKUP_SPAWNS[i][2]);
       this.pickups.push(p);
     }
     this.deathScreen = false;
     this.paused = false;
+    this.gameActive = true;
   }
 
   setRunning(running: boolean) {
     this.started = running;
-    if (!running && !this.gameActive) {
-      this.gameActive = true;
-      this.deathScreen = false;
-      this.resetGame();
-    }
   }
 
   handleKey(key: string, down: boolean) {
     if (!down) return;
     if (key === 'Escape') {
-      this.gameActive = false;
-      this.started = false;
+      this.paused = !this.paused;
       return;
     }
     if (key === 'p' || key === 'P') {
@@ -112,12 +85,10 @@ export class Game {
       return;
     }
     if (key === 'r' || key === 'R') {
-      if (this.deathScreen || !this.gameActive) {
-        this.resetGame();
-      }
+      this.resetGame();
       return;
     }
-    if (!this.paused && this.gameActive) {
+    if (!this.paused && this.gameActive && !this.deathScreen) {
       switch (key) {
         case '1': this.player.currentWeapon = 0; break;
         case '2': this.player.currentWeapon = 1; break;
@@ -141,48 +112,13 @@ export class Game {
       case WEAPON_PISTOL: {
         if (this.player.ammo <= 0) break;
         this.player.ammo--;
-        // Raycast straight ahead, hit nearest enemy
-        for (const e of this.enemies) {
-          if (e.state === ENTITY_DEAD || e.state === ENTITY_DYING) continue;
-          const edx = e.x - this.player.x;
-          const edy = e.y - this.player.y;
-          const edist = Math.sqrt(edx * edx + edy * edy);
-          const dot = edx * Math.cos(this.player.angle * PI / 180) +
-                      edy * Math.sin(this.player.angle * PI / 180);
-          if (dot > 0 && dot < edist && edist < 20) {
-            const angleToEnemy = Math.atan2(edy, edx) * 180 / PI;
-            let angleDiff = angleToEnemy - this.player.angle;
-            while (angleDiff > 180) angleDiff -= 360;
-            while (angleDiff < -180) angleDiff += 360;
-            if (Math.abs(angleDiff) < 3) {
-              e.takeDamage(WEAPON_DAMAGE[WEAPON_PISTOL]);
-              this.soundManager.playShoot(WEAPON_PISTOL);
-              break;
-            }
-          }
-        }
+        this.hitscan(3, 20, WEAPON_DAMAGE[WEAPON_PISTOL]);
         break;
       }
       case WEAPON_SHOTGUN: {
         if (this.player.ammo < 2) break;
         this.player.ammo -= 2;
-        const damage = WEAPON_DAMAGE[WEAPON_SHOTGUN];
-        for (const e of this.enemies) {
-          if (e.state === ENTITY_DEAD || e.state === ENTITY_DYING) continue;
-          const edx = e.x - this.player.x;
-          const edy = e.y - this.player.y;
-          const edist = Math.sqrt(edx * edx + edy * edy);
-          if (edist < 8) {
-            const angleToEnemy = Math.atan2(edy, edx) * 180 / PI;
-            let angleDiff = angleToEnemy - this.player.angle;
-            while (angleDiff > 180) angleDiff -= 360;
-            while (angleDiff < -180) angleDiff += 360;
-            if (Math.abs(angleDiff) < 12) {
-              e.takeDamage(damage);
-            }
-          }
-        }
-        this.soundManager.playShoot(WEAPON_SHOTGUN);
+        this.hitscan(12, 8, WEAPON_DAMAGE[WEAPON_SHOTGUN]);
         break;
       }
       case WEAPON_ROCKET_LAUNCHER: {
@@ -195,7 +131,6 @@ export class Game {
         p.speed = 6; p.damage = 50; p.lifetime = 5;
         p.active = true; p.owner = 1; p.type = 0;
         this.projectiles.push(p);
-        this.soundManager.playShoot(WEAPON_ROCKET_LAUNCHER);
         break;
       }
       case WEAPON_PLASMA: {
@@ -204,75 +139,101 @@ export class Game {
         const p = new Projectile();
         p.x = this.player.x; p.y = this.player.y;
         const rad = this.player.angle * PI / 180;
-        p.dx = Math.cos(rad + (Math.random() * 20 - 10) * 0.02);
-        p.dy = Math.sin(rad + (Math.random() * 20 - 10) * 0.02);
+        p.dx = Math.cos(rad); p.dy = Math.sin(rad);
         p.speed = 10; p.damage = 15; p.lifetime = 3;
         p.active = true; p.owner = 1; p.type = 1;
         this.projectiles.push(p);
-        this.soundManager.playShoot(WEAPON_PLASMA);
         break;
       }
-      default:
-        this.soundManager.playShoot(wp);
+      case WEAPON_CHAINGUN: {
+        if (this.player.ammo <= 0) break;
+        this.player.ammo--;
+        this.hitscan(4, 18, WEAPON_DAMAGE[WEAPON_CHAINGUN]);
         break;
+      }
+      case WEAPON_BFG: {
+        if (this.player.bfgAmmo <= 0) break;
+        this.player.bfgAmmo--;
+        this.hitscan(20, 30, WEAPON_DAMAGE[WEAPON_BFG]);
+        break;
+      }
+      case WEAPON_FIST: {
+        this.hitscan(6, 2.2, WEAPON_DAMAGE[WEAPON_FIST]);
+        break;
+      }
     }
-
+    this.soundManager.playShoot(wp);
     this.player.weaponFrame = 1;
     this.player.weaponTimer = 0.15;
   }
 
-  update(dt: number) {
-    if (!this.gameActive || this.paused) return;
-
-    // Update player movement from keys
-    let moveInput = 0, rotInput = 0;
-    if (keys.current['KeyW'] || keys.current['ArrowUp']) moveInput = 1;
-    if (keys.current['KeyS'] || keys.current['ArrowDown']) moveInput = -1;
-    if (keys.current['KeyA'] || keys.current['ArrowLeft']) rotInput = -1;
-    if (keys.current['KeyD'] || keys.current['ArrowRight']) rotInput = 1;
-
-    // Add mouse rotation
-    rotInput += this.getMouseRotation();
-
-    this.player.update(dt, moveInput, rotInput);
-
-    // Update entities
-    this.player.update(dt, moveInput, rotInput);
+  // Hitscan: damage all alive enemies within a cone (half-angle deg) and range
+  private hitscan(halfAngleDeg: number, range: number, damage: number) {
+    const rad = this.player.angle * PI / 180;
+    const cosA = Math.cos(rad), sinA = Math.sin(rad);
     for (const e of this.enemies) {
-      e.update(dt, this.player);
+      if (e.state === ENTITY_DEAD) continue;
+      const edx = e.x - this.player.x;
+      const edy = e.y - this.player.y;
+      const edist = Math.hypot(edx, edy);
+      if (edist > range || edist < 0.01) continue;
+      const dot = (edx * cosA + edy * sinA) / edist;
+      const angDiff = Math.acos(Math.max(-1, Math.min(1, dot))) * 180 / PI;
+      if (angDiff <= halfAngleDeg) {
+        e.takeDamage(damage);
+        this.soundManager.playHit();
+      }
     }
-    // Remove dead enemies
-    this.enemies = this.enemies.filter(e => {
-      if (e.isDead()) {
+  }
+
+  update(dt: number) {
+    if (!this.gameActive || this.paused || this.deathScreen) return;
+    this.gameTime += dt;
+
+    // Movement input: W/S forward-back, A/D strafe, arrows turn
+    let fwd = 0, strafe = 0, turn = 0;
+    if (keys.current['KeyW'] || keys.current['ArrowUp']) fwd = 1;
+    if (keys.current['KeyS'] || keys.current['ArrowDown']) fwd = -1;
+    if (keys.current['KeyA']) strafe = -1;
+    if (keys.current['KeyD']) strafe = 1;
+    if (keys.current['ArrowLeft']) turn = -1;
+    if (keys.current['ArrowRight']) turn = 1;
+
+    this.player.update(dt, fwd, strafe, turn);
+
+    for (const e of this.enemies) e.update(dt, this.player);
+
+    // Count kills once when enemies finish dying
+    for (const e of this.enemies) {
+      if (e.state === ENTITY_DEAD && !e.killCounted) {
+        e.killCounted = true;
         this.player.kills++;
         this.soundManager.playEnemyDeath();
       }
-      return !e.isDead();
-    });
+    }
 
-    // Update projectiles
     for (const p of this.projectiles) p.update(dt);
-    this.projectiles = this.projectiles.filter(p => p.active);
-
-    // Projectile hits
+    // Projectile vs enemy / wall hits
     for (const p of this.projectiles) {
       if (!p.active || p.owner !== 1) continue;
       for (const e of this.enemies) {
+        if (e.state === ENTITY_DEAD) continue;
         const dx = e.x - p.x, dy = e.y - p.y;
-        if (dx * dx + dy * dy < 1) {
+        if (dx * dx + dy * dy < 0.6) {
           e.takeDamage(p.damage);
           p.active = false;
           this.soundManager.playHit();
+          break;
         }
       }
     }
+    this.projectiles = this.projectiles.filter(p => p.active);
 
-    // Pickups
     for (const p of this.pickups) p.update(dt);
     for (const p of this.pickups) {
       if (!p.active) continue;
       const dx = p.x - this.player.x, dy = p.y - this.player.y;
-      if (dx * dx + dy * dy < 1) {
+      if (dx * dx + dy * dy < 0.5) {
         p.active = false;
         switch (p.type) {
           case 1: this.player.health = Math.min(100, this.player.health + 25); break;
@@ -282,8 +243,8 @@ export class Game {
         this.soundManager.playPickup();
       }
     }
+    this.pickups = this.pickups.filter(p => p.active);
 
-    // Death check
     if (this.player.health <= 0) {
       this.player.health = 0;
       this.deathScreen = true;
@@ -291,70 +252,54 @@ export class Game {
   }
 
   render() {
-    this.renderer.clear();
+    const r = this.renderer;
+    r.clearFrame();
 
-    // Render raycasted world
-    this.raycaster.render(this.renderer.ctx, this.player, this.map,
-                          this.enemies, this.projectiles);
+    this.raycaster.render(r.frame, this.zbuf, this.player, this.map,
+      this.enemies, this.projectiles, this.pickups, this.gameTime, 0);
 
-    // Minimap
-    this.renderer.drawMinimap(this.player, this.enemies);
+    r.drawWeapon(this.player);
+    r.drawHUD(this.player, this.fps);
 
-    // Weapon display
-    const bobY = this.player.moving ? Math.sin(this.player.bobPhase) * this.player.bobAmount : 0;
-    const weaponX = SCREEN_W / 2 - 40 + bobY;
-    const weaponY = SCREEN_H - 180 + Math.abs(bobY);
-
-    this.renderer.fillRect(weaponX, weaponY, 80, 160, '#666');
-    this.renderer.fillRect(weaponX + 10, weaponY + 20, 60, 80, '#555');
-
-    // Muzzle flash
-    if (this.player.weaponTimer > 0) {
-      this.renderer.fillRect(weaponX + 25, weaponY - 20, 30, 30, '#FF0');
-    }
-
-    // HUD bar
-    this.renderer.fillRect(0, SCREEN_H - 60, SCREEN_W, 60, '#333');
-
-    // Health
-    const hpW = Math.floor(this.player.health * 2.5);
-    this.renderer.fillRect(20, SCREEN_H - 45, hpW, 15,
-                           this.player.health > 30 ? '#0A0' : '#A00');
-    this.renderer.drawText(`HP: ${Math.floor(this.player.health)}`, 20, SCREEN_H - 20, '#FFF');
-
-    // Armor
-    this.renderer.drawText(`ARMOR: ${Math.floor(this.player.armor)}`, 200, SCREEN_H - 20, '#FF0');
-
-    // Ammo
-    this.renderer.drawText(`AMMO: ${this.player.ammo}`, 400, SCREEN_H - 20, '#FFF');
-
-    // Weapon name
-    this.renderer.drawText(`WEAPON: ${WEAPON_NAMES[this.player.currentWeapon]}`, 600, SCREEN_H - 20, '#FFF');
-
-    // Kills
-    this.renderer.drawText(`KILLS: ${this.player.kills}/${this.player.totalEnemies}`, 800, SCREEN_H - 20, '#FFF');
-
-    // FPS
-    this.renderer.drawText(`FPS: ${Math.floor(this.fps)}`, SCREEN_W - 80, 20, '#FFF');
-
-    // Death screen
     if (this.deathScreen) {
-      this.renderer.fillRect(0, 0, SCREEN_W, SCREEN_H, '#88000080');
-      this.renderer.drawTextCentered('YOU DIED', SCREEN_H / 2 - 40, '#FFF', 48);
-      this.renderer.drawTextCentered('Press R to restart', SCREEN_H / 2 + 20, '#FF0', 24);
-      this.renderer.drawTextCentered(`Kills: ${this.player.kills}/${this.player.totalEnemies}`,
-                                     SCREEN_H / 2 + 60, '#FFF', 20);
+      // Red tint overlay
+      const buf = r.frame;
+      for (let i = 0; i < buf.length; i++) {
+        const c = buf[i];
+        const rr = (c & 255) * 0.55 + 60;
+        const gg = ((c >> 8) & 255) * 0.25;
+        const bb = ((c >> 16) & 255) * 0.25;
+        buf[i] = 0xff000000 | ((bb | 0) << 16) | ((gg | 0) << 8) | (rr | 0);
+      }
+      const t1 = 'YOU DIED';
+      r.drawTextShadow((RENDER_W - r.textWidth(t1, 3)) / 2, RENDER_H / 2 - 24, t1, 0xff3030e0, 3);
+      const t2 = 'PRESS R TO RESTART';
+      r.drawTextShadow((RENDER_W - r.textWidth(t2, 1)) / 2, RENDER_H / 2 + 4, t2, 0xffe8e8e8, 1);
+      const t3 = 'KILLS ' + this.player.kills + '/' + this.player.totalEnemies;
+      r.drawTextShadow((RENDER_W - r.textWidth(t3, 1)) / 2, RENDER_H / 2 + 14, t3, 0xffd0d0d0, 1);
     }
 
-    // Paused overlay
     if (this.paused) {
-      this.renderer.fillRect(0, 0, SCREEN_W, SCREEN_H, '#00000080');
-      this.renderer.drawTextCentered('PAUSED - Press P to continue', SCREEN_H / 2, '#FFF', 32);
+      const buf = r.frame;
+      for (let i = 0; i < buf.length; i++) {
+        const c = buf[i];
+        const rr = (c & 255) * 0.3;
+        const gg = ((c >> 8) & 255) * 0.3;
+        const bb = ((c >> 16) & 255) * 0.3;
+        buf[i] = 0xff000000 | ((bb | 0) << 16) | ((gg | 0) << 8) | (rr | 0);
+      }
+      const t = 'PAUSED - PRESS P';
+      r.drawTextShadow((RENDER_W - r.textWidth(t, 2)) / 2, RENDER_H / 2 - 7, t, 0xfff0f0f0, 2);
     }
+
+    r.present();
+
+    // Minimap drawn on the upscaled canvas (after present, so it isn't overwritten)
+    r.drawMinimap(this.player, this.map,
+      this.enemies.map(e => ({ x: e.x, y: e.y, isDead: e.state === ENTITY_DEAD })));
   }
 
   startGameLoop() {
-    // Public method to start the game loop (for Puppeteer/testing)
     if (this._loopRunning) return;
     this._loopRunning = true;
     this.started = true;
@@ -369,7 +314,6 @@ export class Game {
       this.update(this.frameTime);
       this.render();
 
-      // FPS
       this.frameCount++;
       this.fpsTimer += this.frameTime;
       if (this.fpsTimer >= 1) {

@@ -15,6 +15,7 @@ export class Enemy {
   attackCooldown = 0;
   damageDealt = 0;
   deathTimer = 0; hitFlash = 0;
+  killCounted = false;
   targetX = 0; targetY = 0;
 
   reset(x: number, y: number, type: number) {
@@ -24,7 +25,7 @@ export class Enemy {
     this.damage = s[1]; this.moveSpeed = s[8];
     this.sightRange = s[3]; this.attackRange = s[4];
     this.attackCooldown = s[5]; this.deathTimer = s[7];
-    this.state = ENTITY_IDLE; this.hitFlash = 0;
+    this.state = ENTITY_IDLE; this.hitFlash = 0; this.killCounted = false;
     this.targetX = x; this.targetY = y;
   }
 

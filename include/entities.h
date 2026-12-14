@@ -20,6 +20,7 @@ struct Enemy {
 
     float deathTimer;
     float hitFlash;
+    bool killCounted;
 
     // Sprite rendering
     float screenX;

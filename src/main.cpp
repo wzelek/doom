@@ -7,9 +7,9 @@ int main(int argc, char* argv[]) {
     (void)argc; (void)argv;
 
     printf("DOOM - Raycasting Engine\n");
-    printf("Controls: WASD/Arrows to move, Mouse to look\n");
-    printf("Space to shoot, 1-7 for weapons, P for pause\n");
-    printf("ESC to quit, R to restart\n\n");
+    printf("Controls: W/S forward-back, A/D strafe\n");
+    printf("Arrows/Mouse to turn, Space to shoot\n");
+    printf("1-7 weapons, P/ESC pause, R restart\n\n");
 
     Game game;
     if (!game.init()) {

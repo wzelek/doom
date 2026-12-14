@@ -1,22 +1,40 @@
 // === Constants ===
 export const SCREEN_W = 1024;
 export const SCREEN_H = 768;
+// Internal retro resolution, upscaled 4x with nearest-neighbour (Minecraft-style chunky pixels)
+export const RENDER_W = 256;
+export const RENDER_H = 192;
+export const RENDER_SCALE = 4;
 export const TEX_SIZE = 64;
+export const TEX_LOGICAL = 16; // textures are designed on a 16x16 grid (4px blocks)
 export const MAP_W = 32;
 export const MAP_H = 32;
-export const FOV = 60;
+export const FOV = 66;
 export const MAX_ENEMIES = 20;
 export const MAX_PROJECTILES = 50;
 export const NUM_WALL_TYPES = 12;
 export const NUM_SPRITE_TYPES = 8;
+
+// Texture atlas indices
+export const TEX_WALL_BASE = 0;    // 11 wall textures (wall types 1..11)
+export const TEX_ENEMY_BASE = 16;  // 8 enemy sprites (types 0..7)
+export const TEX_PICKUP_BASE = 24; // health=24, armor=25, ammo=26
+export const TEX_PROJ_BASE = 27;   // rocket=27, plasma=28
+export const TEX_FLOOR_BASE = 29;  // grass floor=29
+
+// Enemy visual scale (fraction of wall height)
+export const ENEMY_SCALE: Record<number, number> = {
+  0: 0.72, 1: 0.8, 2: 0.7, 3: 0.78, 4: 0.95, 5: 0.72, 6: 0.55, 7: 0.9,
+};
 
 export const PI = Math.PI;
 export const DEG2RAD = PI / 180;
 export const RAD2DEG = 180 / PI;
 
 // Player
-export const PLAYER_SPEED = 3.0;
-export const ROTATION_SPEED = 2.0;
+export const PLAYER_SPEED = 3.4;
+export const KEY_TURN_SPEED = 140; // degrees per second (arrow keys)
+export const MOUSE_SENS = 0.16;    // degrees per pixel of mouse movement
 
 // Wall types
 export const WALL_EMPTY = 0;
@@ -80,19 +98,19 @@ export const WEAPON_DAMAGE: Record<number, number> = {
   [WEAPON_BFG]: 50,
 };
 
-// Wall colors for minimap
+// Wall colors for minimap (Minecraft-style palette)
 export const WALL_COLORS: Record<number, string> = {
-  [WALL_STONE]: '#808080',
-  [WALL_BRICK]: '#8B4513',
-  [WALL_METAL]: '#4682B4',
-  [WALL_WOOD]: '#8B6914',
-  [WALL_CONCRETE]: '#999999',
-  [WALL_GRATE]: '#404040',
-  [WALL_DOOR]: '#808000',
-  [WALL_CORNER_OUT]: '#696969',
-  [WALL_CORNER_IN]: '#444444',
-  [WALL_TALL]: '#505060',
-  [WALL_LAVA]: '#FF4500',
+  [WALL_STONE]: '#7d7d7d',
+  [WALL_BRICK]: '#96543c',
+  [WALL_METAL]: '#a5a5ac',
+  [WALL_WOOD]: '#a07d48',
+  [WALL_CONCRETE]: '#d4c994',
+  [WALL_GRATE]: '#55555e',
+  [WALL_DOOR]: '#9b7642',
+  [WALL_CORNER_OUT]: '#6e6e70',
+  [WALL_CORNER_IN]: '#5d7a4a',
+  [WALL_TALL]: '#695232',
+  [WALL_LAVA]: '#e8641e',
 };
 
 // Enemy colors

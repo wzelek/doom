@@ -20,7 +20,7 @@ Enemy::Enemy()
     : x(0), y(0), health(100), maxHealth(100), type(ENEMY_PINKY),
       state(ENTITY_IDLE), damage(8), attackCooldown(0), moveSpeed(1.5f),
       sightRange(15), attackRange(1.5f), damageDealt(0),
-      deathTimer(0), hitFlash(0), screenX(0), screenY(0), distance(0),
+      deathTimer(0), hitFlash(0), killCounted(false), screenX(0), screenY(0), distance(0),
       spriteSize(0), spriteX1(0), spriteX2(0), spriteY1(0), spriteY2(0),
       targetX(0), targetY(0) {}
 
@@ -34,6 +34,7 @@ void Enemy::reset(float x, float y, EnemyType t) {
     deathTimer = s[7];
     state = ENTITY_IDLE;
     this->hitFlash = 0;
+    this->killCounted = false;
     targetX = x; targetY = y;
 }
 

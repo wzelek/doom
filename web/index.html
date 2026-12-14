@@ -30,6 +30,10 @@
     #game-canvas {
       image-rendering: pixelated;
       image-rendering: crisp-edges;
+      width: 100vw;
+      height: 100vh;
+      object-fit: contain;
+      background: #000;
     }
     #overlay h1 { font-size: 72px; color: #c00; text-shadow: 0 0 30px #f00; margin-bottom: 20px; }
     #overlay p { font-size: 18px; color: #aaa; margin: 4px 0; }
@@ -41,8 +45,8 @@
   <canvas id="game-canvas"></canvas>
   <div id="overlay">
     <h1>DOOM</h1>
-    <p>WASD / Arrows: Move</p>
-    <p>Mouse: Look</p>
+    <p>W/S: Forward-Back &nbsp; A/D: Strafe</p>
+    <p>Arrows / Mouse: Turn</p>
     <p>Left Click / Space: Shoot</p>
     <p>1-7: Weapons</p>
     <p>P: Pause &nbsp; R: Restart</p>

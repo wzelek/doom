@@ -34,26 +34,35 @@ bool Player::canMoveTo(float nx, float ny, const float* map) const {
     return true;
 }
 
-void Player::update(float dt, float inputMove, float inputRotate) {
-    angle += inputRotate * ROTATION_SPEED * dt;
+void Player::update(float dt, float inputForward, float inputStrafe, float inputTurn) {
+    angle += inputTurn * KEY_TURN_SPEED * dt;
     while (angle < 0) angle += 360.0f;
     while (angle >= 360.0f) angle -= 360.0f;
 
     float rad = angle * 3.14159265f / 180.0f;
-    float dx = cosf(rad) * inputMove * speed * dt;
-    float dy = sinf(rad) * inputMove * speed * dt;
+    float cosA = cosf(rad), sinA = sinf(rad);
 
-    moving = (fabsf(inputMove) > 0.1f);
+    // Minecraft-style: W/S forward-back along view, A/D strafe perpendicular
+    float mx = cosA * inputForward - sinA * inputStrafe;
+    float my = sinA * inputForward + cosA * inputStrafe;
+    float len = sqrtf(mx * mx + my * my);
+    if (len > 1.0f) { mx /= len; my /= len; }
+
+    float dx = mx * speed * dt;
+    float dy = my * speed * dt;
+
+    moving = (len > 0.1f);
 
     if (moving) {
-        bobPhase += dt * 8.0f;
-        bobAmount = fminf(bobAmount + dt * 2.0f, 8.0f);
+        bobPhase += dt * 9.0f;
+        bobAmount = fminf(bobAmount + dt * 24.0f, 6.0f);
     } else {
-        bobAmount = fmaxf(bobAmount - dt * 4.0f, 0.0f);
+        bobAmount = fmaxf(bobAmount - dt * 30.0f, 0.0f);
     }
 
-    if (dx != 0 && canMoveTo(x + dx, y, reinterpret_cast<const float*>(WALL_MAP))) x += dx;
-    if (dy != 0 && canMoveTo(x, y + dy, reinterpret_cast<const float*>(WALL_MAP))) y += dy;
+    const float* map = reinterpret_cast<const float*>(WALL_MAP);
+    if (dx != 0 && canMoveTo(x + dx, y, map)) x += dx;
+    if (dy != 0 && canMoveTo(x, y + dy, map)) y += dy;
 
     if (shootTimer > 0) shootTimer -= dt;
     if (weaponTimer > 0) {

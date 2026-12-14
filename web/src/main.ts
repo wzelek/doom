@@ -28,21 +28,26 @@ document.addEventListener('mousemove', (e) => {
   game.onMouseMove(e.movementX);
 });
 
-// Shoot
+// Shoot: left mouse button or Space
 document.addEventListener('mousedown', (e) => {
   if (document.pointerLockElement !== canvas) return;
-  if (e.button === 0) {
-    game.shoot();
+  if (e.button === 0) game.shoot();
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    if (document.pointerLockElement === canvas) game.shoot();
+    return;
+  }
+  game.handleKey(e.key, true);
+});
+
+// Click to (re)acquire pointer lock
+canvas.addEventListener('click', () => {
+  if (game.started && document.pointerLockElement !== canvas) {
+    canvas.requestPointerLock();
   }
 });
 
-// Click to restart pointer lock
-const gameCanvas = document.getElementById('game-canvas') as HTMLCanvasElement;
-gameCanvas.addEventListener('click', () => {
-  if (game.started && document.pointerLockElement !== gameCanvas) {
-    gameCanvas.requestPointerLock();
-  }
-});
-
-// Prevent context menu
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());

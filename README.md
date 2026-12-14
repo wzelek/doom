@@ -1,41 +1,58 @@
 # DOOM — Raycasting Engine
 
-A classic Doom-style FPS game, built from scratch in C++ using DDA raycasting and SDL2.
+A classic Doom-style FPS with a **Minecraft-like chunky-pixel look**, built from scratch in two versions:
+
+- **C++ / SDL2** (Windows + Linux) — software-rendered back-buffer upscaled with nearest-neighbour
+- **Web / TypeScript + Canvas 2D** (Vite) — same engine, runs in the browser
+
+No external rendering or asset libraries — everything (textures, mobs, sounds) is generated procedurally in code.
+
+## 📸 Screenshots
+
+| | |
+|---|---|
+| ![Start](web/screenshots/01_start.png) | ![Moving](web/screenshots/02_moving.png) |
+| ![Exploring](web/screenshots/03_exploring.png) | ![Combat](web/screenshots/04_combat.png) |
+| ![Rocket launcher](web/screenshots/05_rocket_launcher.png) | ![Shotgun](web/screenshots/06_shotgun.png) |
+| ![Different angle](web/screenshots/07_different_angle.png) | ![Chaingun](web/screenshots/08_chaingun.png) |
+| ![Deep map](web/screenshots/09_deep_map.png) | ![BFG](web/screenshots/10_bfg.png) |
 
 ## 🎮 Features
 
-- **DDA Raycasting** — real-time pseudo-3D rendering
-- **11 wall types** — stone, brick, metal, wood, concrete, grate, door, corner, tall wall, lava
-- **9 enemy types** — Pinky, Caco, Imp, Demon, Baron, Knight, Berserk, Cyborg
+- **DDA Raycasting** — real-time pseudo-3D rendering with dir/plane camera
+- **Minecraft-style visuals** — 256×192 internal resolution upscaled 4× (crisp pixels), blocky 16×16-grid procedural textures
+- **11 wall types** — stone, brick, metal, planks, sandstone, bars, door, cobble, mossy cobble, log, animated lava
+- **8 enemy types** — zombie, creeper, imp, demon, baron, skeleton, berserk, cyborg
 - **7 weapons** — fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG
 - **Enemy AI** — detection, tracking, attacking, pathfinding
 - **Projectiles** — rockets and plasma bolts with collision
-- **Pickups** — health, armor, ammo
-- **Procedural textures** — generated in code (noise, bricks, metal...)
+- **Pickups** — health, armor, ammo (rendered as bobbing sprites)
+- **Textured floor + sky with clouds**, distance fog
 - **Procedural audio** — gunshots, hits, deaths, pickups
-- **HUD** — HP, armor, ammo, kills, FPS counter
+- **HUD** — HP, armor, ammo, kills, FPS, pixel-font bitmap text
 - **Minimap** — map overview with player and enemy positions
 
 ## 🛠 Building
 
 ### Requirements
 
-- C++17 compiler (g++ 9+, clang 10+)
-- [SDL2](https://www.libsdl.org/) + SDL2_mixer + SDL2_ttf
+- C++17 compiler (g++ 9+, clang 10+, MSVC 2019+)
+- [SDL2](https://www.libsdl.org/) + SDL2_mixer
 
 ### Building on Linux (Ubuntu/Debian)
 
 ```bash
-sudo apt install -y libsdl2-dev libsdl2-mixer-dev libsdl2-ttf-dev g++ cmake
+sudo apt install -y libsdl2-dev libsdl2-mixer-dev g++ cmake
 
 cmake -B build
 cmake --build build
+./build/doom
 ```
 
 ### Building on macOS (Homebrew)
 
 ```bash
-brew install sdl2 sdl2_mixer sdl2_ttf cmake
+brew install sdl2 sdl2_mixer cmake
 
 cmake -B build
 cmake --build build
@@ -44,11 +61,19 @@ cmake --build build
 ### Building on Windows (MSVC)
 
 ```powershell
-# Install SDL2, SDL2_mixer, SDL2_ttf via vcpkg
-vcpkg install sdl2 sdl2-mixer sdl2-ttf
+vcpkg install sdl2 sdl2-mixer
 
 cmake -B build -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake
 cmake --build build --config Release
+```
+
+### Web version
+
+```bash
+cd web
+npm install
+npm run dev      # dev server
+npm run build    # production build in dist/
 ```
 
 ## 🕹 Controls
@@ -57,63 +82,55 @@ cmake --build build --config Release
 |-----|--------|
 | **W / ↑** | Move forward |
 | **S / ↓** | Move backward |
-| **A / ←** | Turn left |
-| **D / →** | Turn right |
+| **A** | Strafe left |
+| **D** | Strafe right |
+| **← / →** | Turn left / right |
 | **Mouse** | Look around |
 | **Space / Left Click** | Shoot |
-| **1** | Fist |
-| **2** | Pistol |
-| **3** | Shotgun |
-| **4** | Chaingun |
-| **5** | Rocket Launcher |
-| **6** | Plasma Gun |
-| **7** | BFG |
-| **P** | Pause |
+| **1–7** | Select weapon (fist → BFG) |
+| **P / ESC** | Pause |
 | **R** | Restart |
-| **ESC** | Quit |
 
 ## 📁 Project Structure
 
 ```
-include/
-├── defines.h      # Constants, enums (weapons, walls, enemies)
-├── player.h       # Player: position, health, weapons
-├── map.h          # 32x32 map, walls, spawns
-├── renderer.h     # SDL2 renderer, drawing helpers
-├── raycaster.h    # DDA raycasting, sprite casting
-├── entities.h     # Enemies, projectiles, pickups
-├── textures.h     # Procedural texture generation
-├── sound.h        # Procedural audio generation
-└── game.h         # Main game class, game loop
-src/
-├── main.cpp       # Entry point
-├── game.cpp       # Game loop, input, update, render, HUD
-├── player.cpp     # Player movement, collision
-├── map.cpp        # Map data, enemy/pickup spawns
-├── renderer.cpp   # SDL2 renderer implementation
-├── raycaster.cpp  # DDA + sprite casting (walls, enemies, projectiles)
-├── textures.cpp   # Procedural wall, enemy, weapon textures
-├── sound.cpp      # Procedural audio (Mix_QuickLoad_RAW)
-└── entities.cpp   # Enemy AI, projectiles, pickups
+include/           # C++ headers (defines, player, map, renderer, raycaster, entities, textures, sound, game)
+src/               # C++ sources
+web/               # Web version (TypeScript + Vite + Canvas 2D)
+├── src/
+│   ├── types.ts       # constants, atlas layout
+│   ├── textures.ts    # procedural texture atlas
+│   ├── raycaster.ts   # DDA walls, floor casting, sky, sprites
+│   ├── renderer.ts    # back-buffer, pixel font, HUD, weapon, minimap
+│   ├── game.ts        # game loop, input, combat
+│   └── main.ts        # keyboard/mouse wiring
+├── screenshot.ts  # Puppeteer screenshot generator
+└── screenshots/   # README screenshots
 CMakeLists.txt     # Build configuration
-README.md          # This file
 ```
 
 ## 🔧 Architecture
 
 ### Raycasting (DDA)
 Each screen column is rendered independently:
-1. Cast a ray in the camera's direction
+1. Cast a ray in the camera's direction (Lodev-style dir/plane formulation)
 2. DDA (Digital Differential Analyzer) algorithm finds the first wall
-3. Compute distance and texture coordinate
-4. Draw column with distance shading
-5. Sprite casting: enemies and projectiles sorted far to near
+3. Compute perpendicular distance and texture coordinate
+4. Draw textured column with distance shading and fog
+5. Textured floor casting below the horizon; sky gradient with blocky clouds above
+6. Sprite casting: enemies, projectiles and pickups sorted far→near with a float z-buffer
+
+### Retro pipeline
+All rendering writes into a 256×192 software back-buffer (ABGR pixels), which is
+upscaled to the window with nearest-neighbour filtering — giving the chunky
+Minecraft-style look on both Canvas 2D (`imageSmoothingEnabled = false`) and SDL2
+(`SDL_HINT_RENDER_SCALE_QUALITY = 0`).
 
 ### Procedural Textures
-All textures are generated mathematically in code:
-- **Walls**: Perlin noise, brick patterns, metals, planks, lava glow
-- **Enemies**: Pixel-art with type-specific color and red eyes
-- **Weapons**: Simple gun shapes
+All textures are generated mathematically in code on a 16×16 logical grid (4px blocks):
+- **Walls**: stone noise, brick patterns, riveted metal, planks, cobble, animated lava
+- **Enemies**: blocky Minecraft-style mobs (head/body/arms/legs, type-specific palettes)
+- **Pickups**: heart, chestplate, ammo box; projectiles: rocket, plasma ball
 
 ### Enemy AI
 - **Detection**: raycast check from enemy to player
@@ -131,29 +148,15 @@ Download pre-built binaries from GitHub Actions artifacts:
 
 1. Go to the [Actions tab](https://github.com/wzelek/doom/actions)
 2. Click the latest build run
-3. Download `doom-windows.zip` (Windows) or `doom-linux` (Linux)
+3. Download `doom-windows.zip`
 
-### Running on Windows with Wine
-
-If you're on Linux and want to run the Windows build:
-
-```bash
-sudo apt install wine64
-wine doom.exe
-```
-
-Or use [WinArk](https://github.com/bottles-org/winark) / [Bottles](https://usebottles.com/) for a managed Wine environment:
-
-```bash
-# With Bottles
-bottles -e "doom.exe" --prefix "Doom"
-```
+The web version can be played after `npm run build` — serve the `dist/` folder
+with any static server.
 
 ## 🏗 Continuous Integration
 
 This project uses GitHub Actions to automatically build on every push to `main`:
 
-- **Linux** (Ubuntu 24.04) — builds with system SDL2 packages → uploads binary artifact
 - **Windows** (Windows 2025) — builds with vcpkg → uploads `.zip` with executable + DLLs
 
 Artifacts are available for 14 days in the [Actions → Artifacts](https://github.com/wzelek/doom/actions) section.

@@ -30,6 +30,6 @@ struct Player {
 
     Player();
     void reset(float startX, float startY, float startAngle);
-    void update(float dt, float inputMove, float inputRotate);
+    void update(float dt, float inputForward, float inputStrafe, float inputTurn);
     bool canMoveTo(float x, float y, const float* map) const;
 };

@@ -1,6 +1,6 @@
 #pragma once
 #include <SDL2/SDL.h>
-#include <memory>
+#include <vector>
 #include "defines.h"
 #include "player.h"
 #include "entities.h"
@@ -18,30 +18,23 @@ public:
     void run();
     void shutdown();
 
+    void resetGame();
+
 private:
     void update(float dt);
     void render();
     void handleInput();
+    void shoot();
+    void hitscan(float halfAngleDeg, float range, float damage);
 
-    // Game systems
-    void updatePlayer(float dt);
     void updateEnemies(float dt);
     void updateProjectiles(float dt);
     void updatePickups(float dt);
-    void processCombat();
 
-    // Minimap
-    void drawMinimap(int x, int y, int scale);
-
-    // Ammo drop
-    struct AmmoDrop {
-        float x, y;
-        uint8_t type; // 0=health, 1=armor, 2=ammo, 3=rockets
-        int amount;
-        float spawnTime;
-        bool active;
-    };
-    std::vector<AmmoDrop> ammoDrops_;
+    // Back-buffer drawing
+    void drawWeapon();
+    void drawHUD();
+    void drawMinimap();
 
     // Game state
     Player player_;
@@ -58,11 +51,13 @@ private:
     int frameCount_ = 0;
     float fps_ = 0.0f;
     float fpsTimer_ = 0.0f;
+    float gameTime_ = 0.0f;
 
     bool paused_ = false;
     bool gameActive_ = true;
     bool deathScreen_ = false;
 
-    // Weapon bob
-    int stepCounter_ = 0;
+    // Input state
+    float fwd_ = 0, strafe_ = 0, turn_ = 0;
+    bool wantShoot_ = false;
 };

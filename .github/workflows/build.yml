@@ -27,7 +27,7 @@ jobs:
       - name: Install dependencies via vcpkg
         run: |
           cd ${{ github.workspace }}/vcpkg
-          .\vcpkg.exe install sdl2 sdl2-ttf sdl2-mixer --triplet x64-windows
+          .\vcpkg.exe install sdl2 sdl2-mixer --triplet x64-windows
 
       - name: Configure
         run: >
@@ -68,12 +68,13 @@ jobs:
           To play: .\\doom.exe
 
           Controls:
-          WASD / Arrows: Move
-          Mouse: Look
+          W/S: Forward/Backward
+          A/D: Strafe
+          Arrows / Mouse: Turn
           Space / LMB: Shoot
           1-7: Weapons
-          P: Pause
-          ESC: Quit
+          P / ESC: Pause
+          R: Restart
           "@ | Out-File -FilePath "$dist/README.txt" -Encoding ascii
 
           Compress-Archive -Path "$dist\\*" -DestinationPath "${{ github.workspace }}/doom-windows.zip" -Force
