@@ -26,6 +26,7 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 - **14 wall types** — stone, brick, metal, planks, sandstone, bars, door, cobble, mossy cobble, log, animated lava, plus **procedurally scattered obstacles** (crates, chiselled blocks, barricades) placed deterministically with a connectivity guarantee
 - **8 enemy types** — zombie, creeper, imp, demon, baron, skeleton, berserk, cyborg
 - **7 weapons** — fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG
+- **Basic character physics (web)** — momentum movement (acceleration + friction glide instead of instant stop/strafe), solid-body collision with mobs (you and enemies push each other apart), knockback when hit and a blast shove from rocket explosions
 - **Enemy AI** — detection, tracking, attacking, wall sidestep so obstacles never trap them
 - **Projectiles** — rockets and plasma bolts with collision
 - **Pickups** — health, armor, ammo (rendered as bobbing sprites)

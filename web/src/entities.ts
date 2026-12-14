@@ -101,8 +101,8 @@ export class Enemy {
           if (ranged) {
             this.fireRequest = true; // game spawns the fireball toward the player
           } else {
-            // Melee release (takeHit respects player i-frames)
-            player.takeHit(this.damage);
+            // Melee release (takeHit respects i-frames; source pos = knockback)
+            player.takeHit(this.damage, this.x, this.y);
             this.damageDealt = Math.floor(this.damage);
           }
         }

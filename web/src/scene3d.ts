@@ -101,8 +101,10 @@ function genSkyCanvas(): HTMLCanvasElement {
     }
   }
   ctx.putImageData(img, 0, 0);
-  // Sun: warm glow + bright disc. Canvas u = az/360 + 0.5 (sphere seam sits at -x).
-  const sx = ((SUN_AZ / 360) + 0.5) * W, sy = SUN_T * (H / 2);
+  // Sun: warm glow + bright disc. With map y -> +z the panorama runs backwards
+  // in u, so canvas u = 0.5 - az/360 keeps the sun at its world azimuth
+  // (sphere seam sits at -x; u=0.5 is +x = east = az 0).
+  const sx = (0.5 - SUN_AZ / 360) * W, sy = SUN_T * (H / 2);
   ctx.save();
   ctx.translate(sx, sy);
   ctx.scale(1, 2.2);            // stretch the glow vertically, like the raycaster did
@@ -214,8 +216,8 @@ export class World3D {
     // matching the sun painted into the sky dome)
     this.scene.add(new THREE.HemisphereLight(0xcfe4fa, 0x697a58, 1.15));
     const sun = new THREE.DirectionalLight(0xffeecc, 2.1);
-    sun.position.set(16 + 33.7, 89.1, -16 - 30.4);
-    sun.target.position.set(16, 0, -16);
+    sun.position.set(16 + 33.7, 89.1, 16 + 30.4);
+    sun.target.position.set(16, 0, 16);
     this.scene.add(sun, sun.target);
 
     // sky dome (equirect canvas on a back-side sphere)
@@ -281,7 +283,7 @@ export class World3D {
       for (let y = 0; y < MAP_H; y++)
         for (let x = 0; x < MAP_W; x++) {
           if (WALL_MAP[y][x] !== type) continue;
-          mat4.makeTranslation(x + 0.5, 0.5, -(y + 0.5));
+          mat4.makeTranslation(x + 0.5, 0.5, y + 0.5);
           im.setMatrixAt(i, mat4);
           // per-cell brightness variation (same hash as the raycaster)
           const v = 1 + (hash(x, y, 41) - 0.5) * 0.12;
@@ -341,14 +343,14 @@ export class World3D {
         if (wallAt(cx, cy + 1)) edge(px, py + CELL, px, py + CELL - aoDepth, px, py + CELL - aoDepth, CELL, aoDepth);
       }
     }
-    // flipY = false: canvas row 0 (map north) must land at v=0 -> the +z edge
+    // flipY = true (default): canvas row 0 (map north) lands at v=1, which the
+    // -90 deg X rotation points at -z -> the z=0 (north) edge of the plane
     const ftex = mkTex(cv, true);
-    ftex.flipY = false;
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(MAP_W, MAP_H),
       new THREE.MeshLambertMaterial({ map: ftex }));
     floor.rotation.x = -PI / 2;
-    floor.position.set(MAP_W / 2, 0, -MAP_H / 2);
+    floor.position.set(MAP_W / 2, 0, MAP_H / 2);
     this.scene.add(floor);
   }
 
@@ -446,11 +448,14 @@ export class World3D {
   }
 
   // ---- per-frame update ------------------------------------------------------
-  // Map (x, y) -> three (x, up, -y); game angle 0 = +x, 90 deg = map +y = -z.
+  // Map (x, y) -> three (x, up, y): the y-down map lands directly on the XZ
+  // plane (no mirror). Game angle 0 = +x (east), 90 deg = map +y (south) = +z,
+  // so screen-right (the old raycaster's plane vector (-sin a, cos a)) maps to
+  // the camera's +X only with a NEGATED yaw: rotation.y = -angle - 90 deg.
   render(p: Player, enemies: Enemy[], projectiles: Projectile[], pickups: Pickup[],
          particles: Particle[], time: number, remotes: RemoteSprite[]) {
-    this.camera.position.set(p.x, EYE, -p.y);
-    this.camera.rotation.y = p.angle * PI / 180 - PI / 2;
+    this.camera.position.set(p.x, EYE, p.y);
+    this.camera.rotation.y = -p.angle * PI / 180 - PI / 2;
     // pitch is a screen-pixel horizon shift; convert to a look angle
     this.camera.rotation.x = Math.atan(p.pitch * 0.0025367);
 
@@ -471,7 +476,7 @@ export class World3D {
       mat.map = this.enemyTex[e.type][frame];
       const dying = e.state === ENTITY_DYING;
       const h = dying ? scale * 0.45 : scale;   // death squash, floor-anchored
-      s.position.set(e.x, h / 2, -e.y);
+      s.position.set(e.x, h / 2, e.y);
       s.scale.set(scale, h, 1);
       // tint: white hit-flash / orange attack telegraph / red death fade
       let cr = 1, cg = 1, cb = 1;
@@ -491,7 +496,7 @@ export class World3D {
       if (frac >= 0 && !dying) {
         this.drawBar(bar, frac);
         bar.sprite.visible = true;
-        bar.sprite.position.set(e.x, scale + 0.10, -e.y);
+        bar.sprite.position.set(e.x, scale + 0.10, e.y);
         const bw = Math.max(0.30, scale * 0.7);
         bar.sprite.scale.set(bw, 0.075, 1);
       }
@@ -500,7 +505,7 @@ export class World3D {
         const sh = this.shadows[shI++];
         sh.visible = true;
         const r = scale * 0.62;
-        sh.position.set(e.x, 0.02, -e.y);
+        sh.position.set(e.x, 0.02, e.y);
         sh.scale.set(r, r, 1);
       }
     }
@@ -513,7 +518,7 @@ export class World3D {
       s.visible = true;
       const mat = s.material as THREE.SpriteMaterial;
       mat.map = this.projTex[Math.min(2, pj.type)];
-      s.position.set(pj.x, 0.50, -pj.y);
+      s.position.set(pj.x, 0.50, pj.y);
       s.scale.set(0.16, 0.16, 1);
     }
 
@@ -526,11 +531,11 @@ export class World3D {
       const mat = s.material as THREE.SpriteMaterial;
       mat.map = this.pickupTex[Math.max(0, Math.min(8, pk.type - 1))];
       const bob = Math.sin(pk.bobPhase) * 0.05;
-      s.position.set(pk.x, 0.16 + bob, -pk.y);
+      s.position.set(pk.x, 0.16 + bob, pk.y);
       s.scale.set(0.32, 0.32, 1);
       const sh = this.shadows[shI++];
       sh.visible = true;
-      sh.position.set(pk.x, 0.02, -pk.y);
+      sh.position.set(pk.x, 0.02, pk.y);
       sh.scale.set(0.24, 0.24, 1);
     }
 
@@ -541,19 +546,19 @@ export class World3D {
       const mat = s.material as THREE.SpriteMaterial;
       s.visible = true;
       mat.map = this.playerTex[Math.min(1, r.frame)];
-      s.position.set(r.x, 0.39, -r.y);
+      s.position.set(r.x, 0.39, r.y);
       s.scale.set(0.78, 0.78, 1);
       const bar = this.hpBars[this.enemySprites.length + i];
       const frac = r.hp < 100 ? Math.max(0, r.hp / 100) : -1;
       if (frac >= 0) {
         this.drawBar(bar, frac);
         bar.sprite.visible = true;
-        bar.sprite.position.set(r.x, 0.88, -r.y);
+        bar.sprite.position.set(r.x, 0.88, r.y);
         bar.sprite.scale.set(0.55, 0.075, 1);
       } else bar.sprite.visible = false;
       const sh = this.shadows[shI++];
       sh.visible = true;
-      sh.position.set(r.x, 0.02, -r.y);
+      sh.position.set(r.x, 0.02, r.y);
       sh.scale.set(0.48, 0.48, 1);
     }
     // hide whatever shadow pool slots this frame did not use
@@ -566,7 +571,7 @@ export class World3D {
       const fade = Math.min(1, pa.life / 0.35);
       this.pointPos[i * 3] = pa.x;
       this.pointPos[i * 3 + 1] = pa.z;
-      this.pointPos[i * 3 + 2] = -pa.y;
+      this.pointPos[i * 3 + 2] = pa.y;
       this.pointCol[i * 3] = (pa.r / 255) * fade;
       this.pointCol[i * 3 + 1] = (pa.g / 255) * fade;
       this.pointCol[i * 3 + 2] = (pa.b / 255) * fade;
@@ -584,8 +589,8 @@ export class World3D {
         this.lavaMat.color.setRGB(glow, glow * 0.98, glow * 0.95);
       }
     }
-    this.cloudTex1.offset.x = (time * 0.0035) % 1;
-    this.cloudTex2.offset.x = (-time * 0.006) % 1;
+    this.cloudTex1.offset.x = (-time * 0.0035) % 1;
+    this.cloudTex2.offset.x = (time * 0.006) % 1;
 
     // muzzle flash light rides with the camera
     const wt = p.weaponTimer;

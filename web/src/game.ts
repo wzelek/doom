@@ -313,6 +313,7 @@ export class Game {
         if (byId === this.myId) { this.hitMarker = 0.18; this.player.shotsHit++; }
       }
     }
+    this.blastShove(x, y);
   }
 
   // All living targets enemies can chase/attack (host: local + remote players)
@@ -337,12 +338,44 @@ export class Game {
     if (this.mpActive) this.sendEnemyDmg(idx, byId);
   }
 
-  private damagePlayer(dmg: number) {
+  private damagePlayer(dmg: number, fromX?: number, fromY?: number) {
     const before = this.player.health;
-    this.player.takeHit(dmg);
+    this.player.takeHit(dmg, fromX, fromY); // (fromX, fromY) drives knockback
     if (this.player.health < before) {
       this.soundManager.playHurt();
       this.shakeTimer = 0.2; this.shakeMag = 2.5;
+    }
+  }
+
+  // Blast shove: push the local player away from an explosion (physics only,
+  // rockets stay friendly-fire-free). Shared by local blasts and MP 'boom'.
+  private blastShove(x: number, y: number) {
+    const dx = this.player.x - x, dy = this.player.y - y;
+    const d = Math.hypot(dx, dy);
+    if (d < 1.6 && d > 0.01) {
+      const f = (1 - d / 1.6) * 6;
+      this.player.kick(dx / d * f, dy / d * f);
+    }
+  }
+
+  // Player <-> enemy body collision: both are solid, so overlapping bodies
+  // push each other apart (the player's half is wall-checked, so a shove can
+  // never embed them into geometry). Runs for single player, host and client.
+  private collideWithEnemies() {
+    if (this.deathScreen) return;
+    const p = this.player;
+    for (const e of this.enemies) {
+      if (e.state === ENTITY_DEAD || e.state === 3 /* DYING */) continue;
+      const dx = p.x - e.x, dy = p.y - e.y;
+      const d2 = dx * dx + dy * dy;
+      const minD = 0.65; // player radius 0.30 + enemy radius 0.35
+      if (d2 < minD * minD && d2 > 0.0001) {
+        const d = Math.sqrt(d2);
+        const px = dx / d * (minD - d), py = dy / d * (minD - d);
+        const nx = p.x + px * 0.6, ny = p.y + py * 0.6;
+        if (p.canMoveTo(nx, ny)) { p.x = nx; p.y = ny; }
+        e.x -= px * 0.4; e.y -= py * 0.4;
+      }
     }
   }
 
@@ -501,6 +534,10 @@ export class Game {
       }
     }
 
+    // Solid bodies: the player can't walk through (or let enemies walk
+    // through) living mobs — push overlapping pairs apart
+    this.collideWithEnemies();
+
     // Held FIRE button auto-fires at the weapon's fire rate
     if (touch.enabled && touch.firing) this.shoot();
 
@@ -602,7 +639,8 @@ export class Game {
           if (dx * dx + dy * dy < 0.25) {
             p.active = false;
             this.spawnExplosion(p.x, p.y);
-            if (tgt instanceof Player) this.damagePlayer(p.damage);
+            if (tgt instanceof Player)
+              this.damagePlayer(p.damage, p.x - p.dx, p.y - p.dy); // shove along the bolt's flight
             else tgt.takeHit(p.damage); // queued, broadcast as phit
             break;
           }
@@ -1073,6 +1111,7 @@ export class Game {
         this.soundManager.playExplosion();
         this.spawnExplosion(msg.x, msg.y);
         this.shakeTimer = 0.3; this.shakeMag = 3.0;
+        this.blastShove(msg.x, msg.y);
         break;
       }
       case 'shotfx': {
