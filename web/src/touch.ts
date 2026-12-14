@@ -39,6 +39,8 @@ export function initTouchControls(game: Game) {
   window.addEventListener('touchstart', (e) => {
     for (const t of Array.from(e.changedTouches)) {
       if (onButton(t)) continue;
+      // Tap anywhere on death/victory screens restarts the game
+      if (game.deathScreen || game.victoryScreen) { game.resetGame(); break; }
       if (t.clientX < window.innerWidth * 0.45 && joyId === -1) {
         // left side: floating joystick anchored at the touch point
         joyId = t.identifier; joyOX = t.clientX; joyOY = t.clientY;

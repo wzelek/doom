@@ -24,14 +24,23 @@ if (isTouch) {
   initTouchControls(game);
 }
 
-overlay.addEventListener('click', () => {
+let startedFromOverlay = false;
+const startGame = () => {
+  if (startedFromOverlay) return;
+  startedFromOverlay = true;
   overlay.style.display = 'none';
   document.body.classList.add('playing');
   game.unlockAudio(); // mobile: AudioContext needs a user gesture
   if (!isTouch) canvas.requestPointerLock();
   game.setRunning(true);
   game.startGameLoop();
-});
+};
+overlay.addEventListener('click', startGame);
+// Touch: tap directly (touch-action on the page suppresses the compat click)
+overlay.addEventListener('touchstart', (e) => {
+  e.preventDefault(); // don't also fire the click below
+  startGame();
+}, { passive: false });
 
 // Mouse look
 document.addEventListener('mousemove', (e) => {

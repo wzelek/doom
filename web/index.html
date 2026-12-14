@@ -6,7 +6,9 @@
   <title>DOOM - Raycasting Engine</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-    html, body { touch-action: none; overscroll-behavior: none; }
+    /* manipulation: no double-tap zoom, but taps still produce click events.
+       (touch-action: none here would suppress the compat click on Android) */
+    html, body { touch-action: manipulation; overscroll-behavior: none; }
     body {
       background: #000;
       display: flex;
@@ -35,6 +37,7 @@
     }
     /* Letterbox: keep the 4:3 aspect instead of stretching */
     #game-canvas {
+      touch-action: none; /* block scroll/zoom while playing */
       image-rendering: pixelated;
       image-rendering: crisp-edges;
       width: min(100vw, calc(100vh * 4 / 3));
