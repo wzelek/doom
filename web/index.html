@@ -148,6 +148,27 @@
       resize: none;
     }
     .mpstatus { font-size: 13px; color: #ffd94a; min-height: 18px; letter-spacing: 1px; margin: 10px 0 0; }
+    .roomcode {
+      font-size: 34px;
+      letter-spacing: 10px;
+      color: #ffd24a;
+      text-shadow: 0 0 12px rgba(255, 190, 40, 0.45);
+      margin: 6px 0 10px;
+      text-align: center;
+      font-family: monospace;
+    }
+    .roominput {
+      background: #14100e;
+      color: #ffd24a;
+      border: 1px solid #5a4a42;
+      font-family: monospace;
+      font-size: 22px;
+      letter-spacing: 6px;
+      padding: 6px 10px;
+      width: 180px;
+      text-align: center;
+      text-transform: uppercase;
+    }
     #mp-name {
       background: #14100e;
       color: #ffe9c9;
@@ -283,11 +304,32 @@
       <div id="view-mp" style="display:none">
         <p class="mplabel">YOUR NAME: <input id="mp-name" value="PLAYER" maxlength="8" spellcheck="false"></p>
         <div class="mp-buttons">
-          <button id="btn-host" class="mpbtn primary">HOST GAME</button>
-          <button id="btn-join" class="mpbtn">JOIN GAME</button>
+          <button id="btn-create-room" class="mpbtn primary">CREATE ROOM</button>
+          <button id="btn-join-code" class="mpbtn">JOIN BY CODE</button>
           <button id="btn-mp-back" class="mpbtn">&#9664; BACK</button>
         </div>
-        <p class="foot">LAN co-op over WebRTC: phones on a hotspot, zero internet.<br>Exchange the codes by copy-paste or chat, then play peer-to-peer.</p>
+        <div class="mp-buttons">
+          <button id="btn-host" class="mpbtn small">MANUAL HOST (LAN)</button>
+          <button id="btn-join" class="mpbtn small">MANUAL JOIN (LAN)</button>
+        </div>
+        <p class="foot">Quick match: the host gets a short room code to share — a public
+          broker pairs the players, then everything runs peer-to-peer.<br>
+          Manual mode needs zero internet (phones on a hotspot): long codes, copy-paste.</p>
+      </div>
+      <div id="view-room-host" style="display:none">
+        <button id="btn-room-host-back" class="mpbtn small">&#9664; BACK</button>
+        <p class="mplabel">SHARE THIS ROOM CODE:</p>
+        <p id="room-code" class="roomcode">······</p>
+        <button id="btn-room-copy" class="mpbtn">COPY CODE</button>
+        <p class="mplabel">They press MULTIPLAYER &rarr; JOIN BY CODE and type it.<br>Anyone with the code can join.</p>
+        <p id="room-host-status" class="mpstatus"></p>
+      </div>
+      <div id="view-room-join" style="display:none">
+        <button id="btn-room-join-back" class="mpbtn small">&#9664; BACK</button>
+        <p class="mplabel">ROOM CODE:</p>
+        <p><input id="room-code-in" class="roominput" maxlength="8" spellcheck="false" placeholder="ABC123"></p>
+        <button id="btn-room-join-go" class="mpbtn primary">JOIN</button>
+        <p id="room-join-status" class="mpstatus"></p>
       </div>
       <div id="view-host" style="display:none">
         <button id="btn-host-back" class="mpbtn small">&#9664; BACK</button>

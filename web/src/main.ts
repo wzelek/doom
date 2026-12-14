@@ -59,7 +59,8 @@ const startGame = () => {
 // Taps/clicks on the menu background or the main view start single player;
 // the multiplayer UI has its own handlers and must not be swallowed here.
 const inMpUi = (t: EventTarget | null) =>
-  !!(t as HTMLElement | null)?.closest('.mpbtn, textarea, input, #view-mp, #view-host, #view-join');
+  !!(t as HTMLElement | null)?.closest(
+    '.mpbtn, textarea, input, .roomcode, #view-mp, #view-host, #view-join, #view-room-host, #view-room-join');
 overlay.addEventListener('click', (e) => {
   if (inMpUi(e.target)) return;
   startGame();
@@ -75,6 +76,7 @@ overlay.addEventListener('touchstart', (e) => {
 const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const views: Record<string, HTMLElement> = {
   main: $('view-main'), mp: $('view-mp'), host: $('view-host'), join: $('view-join'),
+  'room-host': $('view-room-host'), 'room-join': $('view-room-join'),
 };
 const showView = (name: string) => {
   for (const k of Object.keys(views)) views[k].style.display = k === name ? 'block' : 'none';
@@ -146,6 +148,82 @@ $('btn-join-gen').addEventListener('click', async () => {
   }
 });
 $('btn-join-copy').addEventListener('click', () => { copyTa('join-answer'); });
+
+// ---- quick match: short room code via the public PeerJS broker --------------
+// The broker only pairs peers; gameplay runs peer-to-peer. The manual
+// copy-paste flow above stays available for zero-internet LAN play.
+const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O/1/I lookalikes
+const genRoomCode = () => {
+  let s = '';
+  for (let i = 0; i < 6; i++) s += ROOM_ALPHABET[(Math.random() * ROOM_ALPHABET.length) | 0];
+  return s;
+};
+
+$('btn-create-room').addEventListener('click', async () => {
+  showView('room-host');
+  setStatus('room-host-status', 'CONNECTING TO BROKER…');
+  ($('room-code') as HTMLElement).textContent = '······';
+  // A taken room code is the only expected failure: retry with a fresh code
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const code = genRoomCode();
+    const n = new Net();
+    net = n;
+    game.attachNet(n, true, mpName());
+    game.onHostStatus = (s) => {
+      setStatus('room-host-status', s);
+      if (s === 'PLAYER CONNECTED') startGame(); // auto-start on first player
+    };
+    try {
+      await n.hostRoom(code);
+      ($('room-code') as HTMLElement).textContent = code;
+      setStatus('room-host-status', 'ROOM OPEN — SHARE THE CODE');
+      return;
+    } catch (e) {
+      if (!String((e as Error)?.message ?? e).includes('ROOM-TAKEN')) {
+        setStatus('room-host-status', 'BROKER ERROR: ' + e);
+        return;
+      }
+    }
+  }
+  setStatus('room-host-status', 'COULD NOT RENT A ROOM CODE — TRY AGAIN');
+});
+$('btn-room-host-back').addEventListener('click', () => {
+  net?.close(); net = null;
+  showView('mp');
+});
+$('btn-room-copy').addEventListener('click', async () => {
+  const code = ($('room-code') as HTMLElement).textContent ?? '';
+  try { await navigator.clipboard.writeText(code); } catch { /* file:// */ }
+});
+
+$('btn-join-code').addEventListener('click', () => {
+  showView('room-join');
+  setStatus('room-join-status', '');
+  (($('room-code-in') as HTMLInputElement).value = '');
+});
+$('btn-room-join-back').addEventListener('click', () => {
+  net?.close(); net = null;
+  showView('mp');
+});
+$('btn-room-join-go').addEventListener('click', async () => {
+  const code = (($('room-code-in') as HTMLInputElement).value.trim()).toUpperCase();
+  if (!/^[A-Z0-9]{4,8}$/.test(code)) {
+    setStatus('room-join-status', 'CODE LOOKS WRONG (4-8 LETTERS/DIGITS)');
+    return;
+  }
+  setStatus('room-join-status', 'CONNECTING…');
+  const n = new Net();
+  net = n;
+  game.attachNet(n, false, mpName());
+  game.onClientReady = () => startGame();
+  game.onHostLost = () => window.location.reload(); // host gone: back to a clean state
+  try {
+    await n.joinRoom(code);
+    setStatus('room-join-status', 'CONNECTED — WAITING FOR HOST…');
+  } catch (e) {
+    setStatus('room-join-status', 'JOIN FAILED: ' + e);
+  }
+});
 
 // Mouse look
 document.addEventListener('mousemove', (e) => {

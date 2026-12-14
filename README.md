@@ -35,7 +35,7 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 - **HUD** — HP, armor, ammo, kills, FPS, pixel-font bitmap text
 - **Minimap** — map overview with player and enemy positions
 - **Robust controls** — auto-pause on focus loss, no stuck keys, Esc pauses via pointer-lock loss
-- **LAN multiplayer (web only)** — co-op over WebRTC data channels: phones on a hotspot, zero internet, manual copy-paste signalling codes. See [LAN Multiplayer](#lan-multiplayer-web-only)
+- **Multiplayer (web only)** — co-op over WebRTC data channels: quick match with a short room code (public broker pairs players, gameplay stays P2P), or manual copy-paste codes for zero-internet LAN. See [Multiplayer](#multiplayer-web-only)
 - **Android app** — Capacitor shell around the web build; debug APK built by CI
 - **Single-file web build** — `dist/index.html` is fully self-contained and runs straight from disk (`file://`), no server needed
 
@@ -87,19 +87,30 @@ The build inlines the JS/CSS bundle into `dist/index.html`, so you can open
 that file directly (double-click, `file://`, USB stick) — no HTTP server or
 CORS setup needed.
 
-### LAN Multiplayer (web only)
+### Multiplayer (web only)
 
 Co-op multiplayer for the web build — **the C++ version stays single player**
-(WebRTC is a browser API). Designed for phones sharing a hotspot with no
-internet access: signalling is fully manual (copy-paste codes), and all game
-traffic then flows directly peer-to-peer over the local network.
+(WebRTC is a browser API). Two ways to connect:
 
-**How to play:**
+**Quick match (room code):**
+
+1. Phone A: **MULTIPLAYER → CREATE ROOM** — gets a short 6-letter room code
+   (e.g. `K7J2QF`) to share with anyone.
+2. Phone B: **MULTIPLAYER → JOIN BY CODE**, types the code, presses **JOIN**.
+   Both games start automatically; anyone with the code can join.
+3. A public PeerJS broker only pairs the players (signalling); all gameplay
+   traffic then flows directly peer-to-peer (STUN helps across NATs).
+
+**Manual LAN mode (zero internet):**
+
+Designed for phones sharing a hotspot with no internet access: signalling is
+fully manual (copy-paste codes), and all game traffic then flows directly
+peer-to-peer over the local network.
 
 1. Open the game on two phones (same hotspot — no internet required).
-2. Phone A: **MULTIPLAYER → HOST GAME**, then send the generated code to
-   phone B (any channel: chat, notes app, QR of a screenshot…).
-3. Phone B: **MULTIPLAYER → JOIN GAME**, paste the code, press
+2. Phone A: **MULTIPLAYER → MANUAL HOST (LAN)**, then send the generated code
+   to phone B (any channel: chat, notes app, QR of a screenshot…).
+3. Phone B: **MULTIPLAYER → MANUAL JOIN (LAN)**, paste the code, press
    **GENERATE REPLY** and send the reply back.
 4. Phone A: paste the reply, press **CONNECT**. Both games start
    automatically. **"+ NEXT PLAYER"** on the host generates another code for
@@ -107,11 +118,13 @@ traffic then flows directly peer-to-peer over the local network.
 
 **Architecture:**
 
-- `web/src/net.ts` — WebRTC transport: one `RTCPeerConnection` per peer
-  (`iceServers: []` — host candidates only, no STUN/TURN), two data channels
-  (`reliable` for game events, `fast` unordered/unreliable for 20 Hz
-  snapshots). SDP is compacted to the lines that matter and base64-encoded
-  into a short copy-paste code.
+- `web/src/net.ts` — WebRTC transport, two modes. *Manual*: one
+  `RTCPeerConnection` per peer (`iceServers: []` — host candidates only, no
+  STUN/TURN); SDP is compacted to the lines that matter and base64-encoded
+  into a short copy-paste code. *Room*: PeerJS registers the host under a
+  short room id on the public broker; the broker only pairs peers. Both modes
+  use two data channels (`reliable` for game events, `fast`
+  unordered/unreliable for 20 Hz snapshots).
 - **Host-authoritative simulation**: the host runs enemy AI, projectiles,
   pickup state and hit validation; clients send transforms (20 Hz) and shot
   requests, and render snapshots with position smoothing. Remote players are

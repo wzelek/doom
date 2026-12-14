@@ -1,20 +1,30 @@
-// WebRTC transport for LAN multiplayer (phone hotspot, no internet needed).
-// Signalling is manual: the host generates a compact connection code, the
-// joiner pastes it and generates a reply code, which goes back to the host.
-// Both sides then talk directly over the local network (host ICE candidates
-// only — iceServers is empty, so zero internet required).
+// WebRTC transport for multiplayer. Two modes:
+//
+//   manual — LAN/hotspot, zero internet. The host generates a compact
+//            connection code, the joiner pastes it and generates a reply
+//            code, which goes back to the host. Host ICE candidates only
+//            (iceServers empty), so no internet is required at all.
+//   room   — quick match. The host registers a short room code on the public
+//            PeerJS broker; joiners type the code and connect. The broker
+//            only pairs the peers (signalling) — all gameplay traffic then
+//            flows directly peer-to-peer (STUN helps across NATs).
 //
 // Two data channels per peer:
 //   reliable — ordered, for game events (join, damage, pickups, victory)
 //   fast     — unordered/unreliable, for 20 Hz state snapshots (stale frames
 //              are worse than lost ones)
 
+import { Peer } from 'peerjs';
+import type { DataConnection } from 'peerjs';
+
 export interface NetPeer {
   id: number;          // host-assigned player id (2, 3, ...); 0 before join
   name: string;
-  pc: RTCPeerConnection;
+  pc: RTCPeerConnection | null;              // manual mode only
   reliable: RTCDataChannel | null;
   fast: RTCDataChannel | null;
+  brokerId?: string;                          // room mode: remote PeerJS id
+  conns?: Map<string, DataConnection>;        // room mode: label -> connection
 }
 
 // SDP lines we keep when compacting a code (everything else is boilerplate
@@ -30,6 +40,7 @@ export class Net {
   peers: NetPeer[] = [];          // host: all clients; client: single peer
   nextId = 2;
   private pendingAnswers: NetPeer[] = []; // host: peers awaiting an answer paste
+  private brokerPeer: Peer | null = null; // room mode: our broker connection
 
   onMessage: (fromId: number, msg: any) => void = () => {};
   onPeerOpen: (id: number) => void = () => {};
@@ -85,11 +96,90 @@ export class Net {
   private dropPeer(peer: NetPeer) {
     const i = this.peers.indexOf(peer);
     if (i >= 0) { this.peers.splice(i, 1); this.onPeerClose(peer.id); }
-    try { peer.pc.close(); } catch { /* already closed */ }
+    try { peer.pc?.close(); } catch { /* already closed */ }
+    if (peer.conns) for (const c of peer.conns.values()) { try { c.close(); } catch { /* */ } }
   }
 
+  // ---- room mode (quick match via the public PeerJS broker) -------------------
+
+  // Host: register the room code on the broker. Throws 'ROOM-TAKEN' when the
+  // id collides with another live room (caller should retry with a new code).
+  async hostRoom(code: string): Promise<void> {
+    this.isHost = true;
+    const peer = new Peer(Net.roomId(code));
+    this.brokerPeer = peer;
+    peer.on('connection', (conn) => this.acceptBrokerConn(conn));
+    await new Promise<void>((resolve, reject) => {
+      peer.on('open', () => resolve());
+      peer.on('error', (err: any) => {
+        this.brokerPeer = null;
+        try { peer.destroy(); } catch { /* */ }
+        reject(new Error(err?.type === 'unavailable-id' ? 'ROOM-TAKEN' : 'BROKER: ' + err?.type));
+      });
+    });
+  }
+
+  // The broker delivers one DataConnection per peer.connect() call; the host
+  // groups them by the remote PeerJS id into a single NetPeer (reliable+fast).
+  private acceptBrokerConn(conn: DataConnection) {
+    let peer = this.peers.find((p) => p.brokerId === conn.peer);
+    if (!peer) {
+      peer = {
+        id: this.nextId++, name: '', pc: null, reliable: null, fast: null,
+        brokerId: conn.peer, conns: new Map(),
+      };
+      this.peers.push(peer);
+    }
+    this.bindBrokerConn(peer, conn);
+  }
+
+  private bindBrokerConn(peer: NetPeer, conn: DataConnection) {
+    const label = conn.label === 'fast' ? 'fast' : 'reliable';
+    peer.conns!.set(label, conn);
+    conn.on('data', (d) => this.onMessage(peer!.id, d));
+    conn.on('close', () => this.dropPeer(peer!));
+    conn.on('error', () => this.dropPeer(peer!));
+    conn.on('open', () => this.checkBrokerOpen(peer!));
+    this.checkBrokerOpen(peer);
+  }
+
+  private checkBrokerOpen(peer: NetPeer) {
+    const r = peer.conns!.get('reliable'), f = peer.conns!.get('fast');
+    if (r?.open && f?.open) this.onPeerOpen(peer.id);
+  }
+
+  // Joiner: connect to a room code. Throws 'NO-SUCH-ROOM' / 'BROKER: ...'.
+  async joinRoom(code: string): Promise<void> {
+    this.isHost = false;
+    const peer = new Peer();
+    this.brokerPeer = peer;
+    await new Promise<void>((resolve, reject) => {
+      peer.on('open', () => resolve());
+      peer.on('error', (err: any) => {
+        this.brokerPeer = null;
+        try { peer.destroy(); } catch { /* */ }
+        reject(new Error(err?.type === 'peer-unavailable' ? 'NO-SUCH-ROOM'
+          : 'BROKER: ' + err?.type));
+      });
+    });
+    const me: NetPeer = {
+      id: 0, name: '', pc: null, reliable: null, fast: null, conns: new Map(),
+    };
+    this.peers = [me];
+    const mk = (label: string, reliable: boolean) => {
+      const conn = peer.connect(Net.roomId(code), {
+        serialization: 'json', label, reliable,
+      });
+      this.bindBrokerConn(me, conn);
+    };
+    mk('reliable', true);
+    mk('fast', false);
+  }
+
+  static roomId(code: string): string { return 'dmc9-' + code.toUpperCase(); }
+
   private waitGather(peer: NetPeer): Promise<void> {
-    const pc = peer.pc;
+    const pc = peer.pc!; // manual-mode peers always have a PC
     if (pc.iceGatheringState === 'complete') return Promise.resolve();
     return new Promise((resolve) => {
       const done = () => {
@@ -112,19 +202,20 @@ export class Net {
     const peer = this.newPc(this.nextId++);
     this.peers.push(peer);
     this.pendingAnswers.push(peer);
-    this.bindChannel(peer, peer.pc.createDataChannel('reliable', { ordered: true }));
-    this.bindChannel(peer, peer.pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 }));
-    const offer = await peer.pc.createOffer();
-    await peer.pc.setLocalDescription(offer);
+    const pc = peer.pc!;
+    this.bindChannel(peer, pc.createDataChannel('reliable', { ordered: true }));
+    this.bindChannel(peer, pc.createDataChannel('fast', { ordered: false, maxRetransmits: 0 }));
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
     await this.waitGather(peer);
-    return Net.encode(peer.pc.localDescription!.sdp);
+    return Net.encode(pc.localDescription!.sdp);
   }
 
   // Host pastes the joiner's reply code (oldest pending offer first).
   async acceptAnswer(code: string): Promise<void> {
     const peer = this.pendingAnswers.shift();
     if (!peer) throw new Error('no pending offer');
-    await peer.pc.setRemoteDescription({ type: 'answer', sdp: Net.decode(code) });
+    await peer.pc!.setRemoteDescription({ type: 'answer', sdp: Net.decode(code) });
   }
 
   // ---- client flow ----------------------------------------------------------------
@@ -134,11 +225,12 @@ export class Net {
     this.isHost = false;
     const peer = this.newPc(0); // real id arrives in the host's welcome message
     this.peers = [peer];
-    await peer.pc.setRemoteDescription({ type: 'offer', sdp: Net.decode(code) });
-    const answer = await peer.pc.createAnswer();
-    await peer.pc.setLocalDescription(answer);
+    const pc = peer.pc!; // manual-mode peers always have a PC
+    await pc.setRemoteDescription({ type: 'offer', sdp: Net.decode(code) });
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
     await this.waitGather(peer);
-    return Net.encode(peer.pc.localDescription!.sdp);
+    return Net.encode(pc.localDescription!.sdp);
   }
 
   // ---- messaging --------------------------------------------------------------------
@@ -151,6 +243,12 @@ export class Net {
   send(msg: any, id = -1, reliable = true) {
     for (const peer of this.peers) {
       if (id >= 0 && peer.id !== id) continue;
+      if (peer.conns) {
+        // room mode: PeerJS serializes objects itself ('json' serialization)
+        const conn = peer.conns.get(reliable ? 'reliable' : 'fast');
+        if (conn?.open) { try { conn.send(msg); } catch { /* drop */ } }
+        continue;
+      }
       const ch = this.channelFor(peer, reliable);
       if (ch && ch.readyState === 'open') {
         try { ch.send(JSON.stringify(msg)); } catch { /* drop */ }
@@ -160,10 +258,14 @@ export class Net {
 
   peerOpen(id: number): boolean {
     const p = this.peers.find(p => p.id === id);
-    return !!p && p.reliable?.readyState === 'open';
+    if (!p) return false;
+    if (p.conns) return p.conns.get('reliable')?.open === true;
+    return p.reliable?.readyState === 'open';
   }
 
   close() {
     for (const peer of [...this.peers]) this.dropPeer(peer);
+    try { this.brokerPeer?.destroy(); } catch { /* */ }
+    this.brokerPeer = null;
   }
 }
