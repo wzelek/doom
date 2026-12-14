@@ -137,17 +137,22 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
-      - name: Download artifacts
+      - name: Download Windows package
         uses: actions/download-artifact@v5
         with:
-          pattern: doom-*
-          merge-multiple: true
+          name: doom-windows
+
+      - name: Download Linux package
+        uses: actions/download-artifact@v5
+        with:
+          name: doom-linux
 
       - name: Create release with packages
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ls -la *.zip
+          set -x
+          ls -la
           gh release create "v${{ github.run_number }}" \
             doom-windows.zip doom-linux.zip \
             --title "DOOM v${{ github.run_number }}" \
