@@ -33,6 +33,7 @@ No external rendering or asset libraries — everything (textures, mobs, sounds)
 - **HUD** — HP, armor, ammo, kills, FPS, pixel-font bitmap text
 - **Minimap** — map overview with player and enemy positions
 - **Robust controls** — auto-pause on focus loss, no stuck keys, Esc pauses via pointer-lock loss
+- **LAN multiplayer (web only)** — co-op over WebRTC data channels: phones on a hotspot, zero internet, manual copy-paste signalling codes. See [LAN Multiplayer](#lan-multiplayer-web-only)
 - **Android app** — Capacitor shell around the web build; debug APK built by CI
 - **Single-file web build** — `dist/index.html` is fully self-contained and runs straight from disk (`file://`), no server needed
 
@@ -83,6 +84,39 @@ npm run build    # production build in dist/ (single self-contained index.html)
 The build inlines the JS/CSS bundle into `dist/index.html`, so you can open
 that file directly (double-click, `file://`, USB stick) — no HTTP server or
 CORS setup needed.
+
+### LAN Multiplayer (web only)
+
+Co-op multiplayer for the web build — **the C++ version stays single player**
+(WebRTC is a browser API). Designed for phones sharing a hotspot with no
+internet access: signalling is fully manual (copy-paste codes), and all game
+traffic then flows directly peer-to-peer over the local network.
+
+**How to play:**
+
+1. Open the game on two phones (same hotspot — no internet required).
+2. Phone A: **MULTIPLAYER → HOST GAME**, then send the generated code to
+   phone B (any channel: chat, notes app, QR of a screenshot…).
+3. Phone B: **MULTIPLAYER → JOIN GAME**, paste the code, press
+   **GENERATE REPLY** and send the reply back.
+4. Phone A: paste the reply, press **CONNECT**. Both games start
+   automatically. **"+ NEXT PLAYER"** on the host generates another code for
+   a third player (repeat the exchange).
+
+**Architecture:**
+
+- `web/src/net.ts` — WebRTC transport: one `RTCPeerConnection` per peer
+  (`iceServers: []` — host candidates only, no STUN/TURN), two data channels
+  (`reliable` for game events, `fast` unordered/unreliable for 20 Hz
+  snapshots). SDP is compacted to the lines that matter and base64-encoded
+  into a short copy-paste code.
+- **Host-authoritative simulation**: the host runs enemy AI, projectiles,
+  pickup state and hit validation; clients send transforms (20 Hz) and shot
+  requests, and render snapshots with position smoothing. Remote players are
+  interpolated billboards with their own sprite and health bar; the HUD lists
+  everyone with HP.
+- Death → **respawn** (tap / `R`) keeps your weapons; when all enemies are
+  down the host declares the round over and any player can start a new round.
 
 ### Android app (Capacitor)
 

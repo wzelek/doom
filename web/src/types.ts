@@ -24,7 +24,8 @@ export const TEX_PROJ_BASE = 41;   // rocket=41, plasma=42, fireball=43
 export const TEX_FLOOR_BASE = 44;  // grass floor=44
 export const TEX_FLOOR_MIP1 = 45;  // box-filtered grass 8x8 (kills far shimmer)
 export const TEX_FLOOR_MIP2 = 46;  // box-filtered grass 4x4 (far rows)
-export const TEX_ATLAS_COUNT = 45;
+export const TEX_PLAYER_BASE = 47; // remote players: 2 walk frames (47..48)
+export const TEX_ATLAS_COUNT = 49;
 
 // Pickup types
 export const PICKUP_HEALTH = 1;

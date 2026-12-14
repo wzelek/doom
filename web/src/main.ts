@@ -2,6 +2,7 @@ import { SCREEN_W, SCREEN_H } from './types.js';
 import { Game, keys } from './game.js';
 import { isTouchDevice, initTouchControls } from './touch.js';
 import { StatusBar, Style } from '@capacitor/status-bar';
+import { Net } from './net.js';
 
 const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 canvas.width = SCREEN_W;
@@ -31,6 +32,17 @@ if ((window as any).Capacitor?.isNativePlatform?.()) {
   StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
 }
 
+// Pointer lock is unavailable in some contexts (headless, iframe); never let
+// it break game start
+const grabPointerLock = () => {
+  if (isTouch) return;
+  try {
+    const r = canvas.requestPointerLock() as unknown;
+    if (r && typeof (r as Promise<void>).catch === 'function')
+      (r as Promise<void>).catch(() => { /* not lockable here */ });
+  } catch { /* not lockable here */ }
+};
+
 let startedFromOverlay = false;
 const startGame = () => {
   if (startedFromOverlay) return;
@@ -38,16 +50,100 @@ const startGame = () => {
   overlay.style.display = 'none';
   document.body.classList.add('playing');
   game.unlockAudio(); // mobile: AudioContext needs a user gesture
-  if (!isTouch) canvas.requestPointerLock();
+  grabPointerLock();
   game.setRunning(true);
   game.startGameLoop();
 };
-overlay.addEventListener('click', startGame);
+// Taps/clicks on the menu background or the main view start single player;
+// the multiplayer UI has its own handlers and must not be swallowed here.
+const inMpUi = (t: EventTarget | null) =>
+  !!(t as HTMLElement | null)?.closest('.mpbtn, textarea, input, #view-mp, #view-host, #view-join');
+overlay.addEventListener('click', (e) => {
+  if (inMpUi(e.target)) return;
+  startGame();
+});
 // Touch: tap directly (touch-action on the page suppresses the compat click)
 overlay.addEventListener('touchstart', (e) => {
+  if (inMpUi(e.target)) return;
   e.preventDefault(); // don't also fire the click below
   startGame();
 }, { passive: false });
+
+// ---- multiplayer menu wiring (WebRTC, manual copy-paste signalling) ----
+const $ = (id: string) => document.getElementById(id) as HTMLElement;
+const views: Record<string, HTMLElement> = {
+  main: $('view-main'), mp: $('view-mp'), host: $('view-host'), join: $('view-join'),
+};
+const showView = (name: string) => {
+  for (const k of Object.keys(views)) views[k].style.display = k === name ? 'block' : 'none';
+};
+const mpName = () => (($('mp-name') as HTMLInputElement).value.trim() || 'PLAYER').slice(0, 8);
+const setStatus = (id: string, s: string) => { $(id).textContent = s; };
+const copyTa = async (id: string) => {
+  const ta = $(id) as HTMLTextAreaElement;
+  ta.select();
+  try { await navigator.clipboard.writeText(ta.value); }
+  catch { document.execCommand('copy'); } // file:// fallback
+};
+
+let net: Net | null = null;
+
+$('btn-sp').addEventListener('click', startGame);
+$('btn-mp').addEventListener('click', () => showView('mp'));
+$('btn-mp-back').addEventListener('click', () => showView('main'));
+$('btn-host-back').addEventListener('click', () => showView('mp'));
+$('btn-join').addEventListener('click', () => showView('join'));
+$('btn-join-back').addEventListener('click', () => showView('mp'));
+
+// HOST: generate an offer code per player; paste each reply back in order
+$('btn-host').addEventListener('click', async () => {
+  showView('host');
+  net = new Net();
+  game.attachNet(net, true, mpName());
+  game.onHostStatus = (s) => {
+    setStatus('host-status', s);
+    if (s === 'PLAYER CONNECTED') startGame(); // auto-start on first player
+  };
+  try {
+    ($('host-code') as HTMLTextAreaElement).value = await net.hostOffer();
+    setStatus('host-status', 'CODE READY — SEND IT, THEN PASTE THE REPLY');
+  } catch (e) {
+    setStatus('host-status', 'ERROR: ' + e);
+  }
+});
+$('btn-host-copy').addEventListener('click', () => { copyTa('host-code'); });
+$('btn-host-connect').addEventListener('click', async () => {
+  const ta = $('host-answer') as HTMLTextAreaElement;
+  try {
+    await net!.acceptAnswer(ta.value);
+    setStatus('host-status', 'CONNECTING…');
+  } catch (e) {
+    setStatus('host-status', 'BAD REPLY CODE: ' + e);
+  }
+});
+$('btn-host-next').addEventListener('click', async () => {
+  try {
+    ($('host-code') as HTMLTextAreaElement).value = await net!.hostOffer();
+    setStatus('host-status', 'NEW CODE — SEND IT TO THE NEXT PLAYER');
+  } catch { /* ignore */ }
+});
+
+// JOIN: paste the host code, get a reply to send back; auto-start on welcome
+$('btn-join-gen').addEventListener('click', async () => {
+  const code = ($('join-code') as HTMLTextAreaElement).value;
+  if (!code.trim()) { setStatus('join-status', 'PASTE THE HOST CODE FIRST'); return; }
+  try {
+    net = new Net();
+    game.attachNet(net, false, mpName());
+    game.onClientReady = () => startGame();
+    game.onHostLost = () => window.location.reload(); // host gone: back to a clean state
+    ($('join-answer') as HTMLTextAreaElement).value = await net.joinOffer(code);
+    setStatus('join-status', 'SEND THE REPLY BACK — WAITING FOR HOST…');
+  } catch (e) {
+    setStatus('join-status', 'BAD HOST CODE: ' + e);
+  }
+});
+$('btn-join-copy').addEventListener('click', () => { copyTa('join-answer'); });
 
 // Mouse look
 document.addEventListener('mousemove', (e) => {
@@ -72,9 +168,7 @@ window.addEventListener('keydown', (e) => {
 
 // Click to (re)acquire pointer lock (desktop only)
 canvas.addEventListener('click', () => {
-  if (!isTouch && game.started && document.pointerLockElement !== canvas) {
-    canvas.requestPointerLock();
-  }
+  if (game.started && document.pointerLockElement !== canvas) grabPointerLock();
 });
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());

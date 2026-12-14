@@ -5,7 +5,7 @@
 import {
   RENDER_W, RENDER_H, TEX_SIZE, PI, FOV,
   WALL_LAVA, TEX_WALL_BASE, TEX_ENEMY_BASE, TEX_PICKUP_BASE,
-  TEX_PROJ_BASE, TEX_FLOOR_BASE, TEX_FLOOR_MIP1, TEX_FLOOR_MIP2,
+  TEX_PROJ_BASE, TEX_FLOOR_BASE, TEX_FLOOR_MIP1, TEX_FLOOR_MIP2, TEX_PLAYER_BASE,
   ENEMY_SCALE, ENTITY_DYING, ENTITY_DEAD,
 } from './types.js';
 import { Player } from './player.js';
@@ -39,11 +39,18 @@ interface SpriteItem {
   hpFrac: number;     // enemy health 0..1, -1 = no bar (non-enemy / full health)
 }
 
+// A remote player in multiplayer (position already interpolated by Game)
+export interface RemoteSprite {
+  x: number; y: number;
+  hp: number;         // 0..100, for the health bar
+  frame: number;      // walk frame 0..1
+}
+
 export class Raycaster {
   render(buf: Uint32Array, zbuf: Float64Array, player: Player, map: Map,
          enemies: Enemy[], projectiles: Projectile[], pickups: Pickup[],
          particles: Particle[],
-         time: number, pitch: number) {
+         time: number, pitch: number, remotes: RemoteSprite[] = []) {
     const W = RENDER_W, H = RENDER_H;
     const rad = player.angle * PI / 180;
     const dirX = Math.cos(rad), dirY = Math.sin(rad);
@@ -54,7 +61,7 @@ export class Raycaster {
     this.drawSkyAndFloor(buf, player, horizon, rad, dirX, dirY, planeX, planeY, time);
     this.drawWalls(buf, zbuf, player, map, horizon, dirX, dirY, planeX, planeY, time);
     this.drawSprites(buf, zbuf, player, map, enemies, projectiles, pickups, particles,
-                     horizon, dirX, dirY, planeX, planeY, time);
+                     horizon, dirX, dirY, planeX, planeY, time, remotes);
   }
 
   // ---- sky, clouds and textured floor --------------------------------------
@@ -237,10 +244,23 @@ export class Raycaster {
   // ---- sprites (enemies, projectiles, pickups) ------------------------------
 
   private collectSprites(player: Player, enemies: Enemy[], projectiles: Projectile[],
-                         pickups: Pickup[], particles: Particle[]): SpriteItem[] {
+                         pickups: Pickup[], particles: Particle[],
+                         remotes: RemoteSprite[]): SpriteItem[] {
     const items: SpriteItem[] = [];
     const px = player.x, py = player.y;
 
+    for (const r of remotes) {
+      const dx = r.x - px, dy = r.y - py;
+      items.push({
+        x: r.x, y: r.y,
+        texIndex: TEX_PLAYER_BASE + Math.min(1, r.frame),
+        scale: 0.78,
+        distSq: dx * dx + dy * dy,
+        hitFlash: 0, dying: false, bobPhase: 0,
+        windup: false, z: 0, pr: 0, pg: 0, pb: 0,
+        hpFrac: r.hp < 100 ? Math.max(0, r.hp / 100) : -1,
+      });
+    }
     for (const e of enemies) {
       if (e.state === ENTITY_DEAD) continue;
       const dx = e.x - px, dy = e.y - py;
@@ -300,9 +320,10 @@ export class Raycaster {
                       enemies: Enemy[], projectiles: Projectile[], pickups: Pickup[],
                       particles: Particle[],
                       horizon: number, dirX: number, dirY: number,
-                      planeX: number, planeY: number, time: number) {
+                      planeX: number, planeY: number, time: number,
+                      remotes: RemoteSprite[]) {
     const W = RENDER_W, H = RENDER_H;
-    const items = this.collectSprites(player, enemies, projectiles, pickups, particles);
+    const items = this.collectSprites(player, enemies, projectiles, pickups, particles, remotes);
     const invDet = 1.0 / (planeX * dirY - dirX * planeY);
 
     for (const it of items) {

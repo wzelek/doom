@@ -6,7 +6,7 @@
 import {
   TEX_SIZE, TEX_LOGICAL, NUM_SPRITE_TYPES,
   TEX_WALL_BASE, TEX_ENEMY_BASE, TEX_PICKUP_BASE, TEX_PROJ_BASE, TEX_FLOOR_BASE,
-  TEX_FLOOR_MIP1, TEX_FLOOR_MIP2,
+  TEX_FLOOR_MIP1, TEX_FLOOR_MIP2, TEX_PLAYER_BASE,
 } from './types.js';
 
 export type Texture = Uint32Array;
@@ -567,6 +567,20 @@ function genMob(type: number, walk = false): Texture {
   return t;
 }
 
+// Remote-player avatar (multiplayer): a marine in blue armour with a visor,
+// clearly distinct from the enemy roster. Two walk frames like the mobs.
+function genPlayerMob(walk = false): Texture {
+  const t = newTex(); // fully transparent
+  genHumanoid(t, {
+    skin: [214, 170, 130], shirt: [64, 96, 178], pants: [46, 54, 84],
+    eye: [30, 34, 44], mouth: [150, 96, 74],
+  }, 900, { brows: true }, walk);
+  // visor strip across the eyes for a "helmet" read
+  box(t, 4, 2, 11, 3, [40, 46, 66], 950, 0);
+  box(t, 5, 2, 10, 2, [120, 200, 255], 951, 0); // glowing visor slit
+  return t;
+}
+
 // ---- pickups ----------------------------------------------------------------
 
 // Health: red heart
@@ -764,6 +778,10 @@ export function generateAllTextures() {
     gTextures[TEX_ENEMY_BASE + i * 2] = genMob(i, false);
     gTextures[TEX_ENEMY_BASE + i * 2 + 1] = genMob(i, true);
   }
+
+  // Remote player avatars (multiplayer)
+  gTextures[TEX_PLAYER_BASE] = genPlayerMob(false);
+  gTextures[TEX_PLAYER_BASE + 1] = genPlayerMob(true);
 
   // Pickups
   gTextures[TEX_PICKUP_BASE + 0] = genHeart();
