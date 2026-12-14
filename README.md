@@ -87,8 +87,10 @@ CORS setup needed.
 ### Android app (Capacitor)
 
 The web build doubles as an Android app. The debug APK is produced by the
-**Android APK** GitHub Actions workflow on every push — download it from the
-run's artifacts. To build locally:
+**Build** workflow (job `build-apk`) on every push — download it from the
+run's artifacts or from [Releases](https://github.com/wzelek/doom/releases)
+as `doom-android.apk`. The **Android APK** workflow is kept for manual runs
+(`workflow_dispatch`). To build locally:
 
 ```bash
 # requirements: JDK 17 + Android SDK (ANDROID_HOME)
@@ -177,6 +179,7 @@ Download pre-built binaries from GitHub [Releases](https://github.com/wzelek/doo
 - `doom-windows.zip` — run `doom.exe` (SDL2 DLLs included)
 - `doom-linux.zip` — run `./doom` (needs `libsdl2`, `libsdl2-mixer`)
 - `doom-web.zip` — serve with any static server, e.g. `npx serve`
+- `doom-android.apk` — sideload on Android (debug build, allow unknown sources)
 
 Or build everything from source (see [Building](#-building) above).
 
@@ -185,5 +188,6 @@ Or build everything from source (see [Building](#-building) above).
 This project uses GitHub Actions to automatically build on every push to `main`:
 
 - **Windows** (Windows 2025) — builds with vcpkg → uploads `.zip` with executable + DLLs
+- **Android** (Ubuntu) — web bundle + Capacitor → uploads `doom-android.apk`
 
 Artifacts are available for 14 days in the [Actions → Artifacts](https://github.com/wzelek/doom/actions) section.

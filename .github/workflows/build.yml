@@ -165,8 +165,43 @@ jobs:
           path: web/doom-web.zip
           retention-days: 14
 
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Build web bundle (inlined single-file dist)
+        run: cd web && npm ci && npm run build
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Sync Capacitor (copy dist into android assets)
+        run: cd web && npx cap sync android
+
+      - name: Build debug APK
+        run: cd web/android && ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v5
+        with:
+          name: doom-android
+          path: web/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
   release:
-    needs: [build-linux, build-windows, build-web]
+    needs: [build-linux, build-windows, build-web, build-apk]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
@@ -188,6 +223,14 @@ jobs:
         with:
           name: doom-web
 
+      - name: Download Android package
+        uses: actions/download-artifact@v5
+        with:
+          name: doom-android
+
+      - name: Rename APK
+        run: mv app-debug.apk doom-android.apk
+
       - name: Create release with packages
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -196,11 +239,12 @@ jobs:
           ls -la
           TAG_NAME="v${{ github.run_number }}"
           RELEASE_NAME="DOOM $TAG_NAME"
-          NOTES="Windows, Linux and Web builds #${{ github.run_number }}
+          NOTES="Windows, Linux, Web and Android builds #${{ github.run_number }}
 
           - doom-windows.zip: run doom.exe (SDL2 DLLs included)
           - doom-linux.zip: run ./doom (needs libsdl2, libsdl2-mixer)
           - doom-web.zip: serve with any static server, e.g. npx serve
+          - doom-android.apk: sideload on Android (debug build, enable unknown sources)
 
           Controls: W/S forward-back, A/D strafe, arrows/mouse turn, Space/LMB shoot, 1-7 weapons, P/ESC pause, R restart."
 
@@ -220,4 +264,9 @@ jobs:
               --data-binary @"$ZIP" \
               "$UPLOAD_URL?name=$ZIP" | jq -r '.name // .message'
           done
+          curl -s -H "Authorization: token $GH_TOKEN" \
+            -H "Accept: application/vnd.github.v3+json" \
+            -H "Content-Type: application/vnd.android.package-archive" \
+            --data-binary @doom-android.apk \
+            "$UPLOAD_URL?name=doom-android.apk" | jq -r '.name // .message'
           echo "Asset upload completed"

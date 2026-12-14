@@ -1,8 +1,8 @@
 name: Android APK
 
+# APK builds for releases live in build.yml (job build-apk).
+# This workflow is kept for manual runs only.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:
