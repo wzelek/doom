@@ -246,7 +246,7 @@ async function main() {
       const p = g.player;
       p.x = l.x + 0.5; p.y = l.y + 0.5; p.angle = 0; p.pitch = 0;
       p.currentWeapon = 1; p.shootTimer = 0; p.ammo = 50;
-      const e = g.enemies[0]; // pinky: 40 HP, pistol does 25
+      const e = g.enemies[0]; // bunny: 40 HP, pistol does 25
       e.state = 0; e.inPlay = true; e.x = p.x + 2.0; e.y = p.y;
       e.health = e.maxHealth; e.killCounted = false;
       g.shoot();
@@ -277,23 +277,32 @@ async function main() {
       window.game.player.health === 100 && !window.game.deathScreen);
     check('respawn sync: client back alive, host agrees', respawnOk && clientAlive);
 
-    // ---- victory + new round sync ----
-    step('victory + new round sync test');
+    // ---- continuous spawning + new round ----
+    // (endless modes: no victory screen — killing everything never ends the run)
+    step('continuous spawn test');
+    const spawnOk = await poll(host, () => window.game.enemies.some((e) => e.inPlay),
+      undefined, 12000);
+    check('monsters spawn continuously (no fixed roster)', spawnOk);
     await host.evaluate(() => {
       const g = window.game;
       g.enemies.forEach((e, i) => { if (e.inPlay) g.applyEnemyDamage(i, 99999, 1); });
     });
-    const vicOk = await poll(client, () => window.game.victoryScreen === true);
-    check('victory sync: client got the victory screen from host', vicOk);
-    await client.evaluate(() => window.game.screenAction()); // request new round
-    // state <= 1: enemies that see the player right after the reset wake up
-    // (IDLE -> WALKING) within the first ticks, which is correct behaviour
+    for (let i = 0; i < 30; i++) await tick();
+    const noVictory = await client.evaluate(() => window.game.victoryScreen === false);
+    check('no victory screen in endless mode', noVictory);
+    const refillOk = await poll(host, () =>
+      window.game.enemies.filter((e) => e.inPlay && e.state < 2).length > 0,
+      undefined, 15000);
+    check('killed monsters are replaced (endless horde)', refillOk);
+    const pkFlow = await poll(host, () =>
+      window.game.pickups.filter((p) => p.active).length >= 14, undefined, 10000);
+    check('pickup director keeps the stash flowing', pkFlow);
+    // new round still works
+    await host.evaluate(() => window.game.mpNewGame());
     const hostResetOk = await poll(host, () =>
-      window.game.enemies.filter((e) => e.inPlay)
-        .every((e) => e.state <= 1 && e.health === e.maxHealth));
+      window.game.enemies.every((e) => !e.inPlay));
     const clientResetOk = await poll(client, () =>
-      !window.game.victoryScreen &&
-      window.game.enemies.filter((e) => e.inPlay).every((e) => e.state <= 1));
+      window.game.player.health === 100 && !window.game.deathScreen);
     const connStill = await host.evaluate(() => window.game.remotes.length === 1);
     check('new round: world reset on both, connection kept', hostResetOk && clientResetOk && connStill);
 

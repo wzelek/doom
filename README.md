@@ -26,12 +26,12 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 - **64×64 open world** — four districts around a central plaza: brick fortress, lava fields, hedge-maze forest, industrial yard; ring corridor along the border; ~3100 walkable cells (4× the old arena)
 - **Organic vegetation** — real low-poly 3D trees, pines, bushes, rocks and flowers (flat-shaded instanced geometry, solid trunks with connectivity-checked placement) — no Minecraft-style cube bushes
 - **15 wall types** — stone, brick, metal, planks, sandstone, bars, door, cobble, mossy cobble, log, animated lava, hedges, plus **procedurally scattered obstacles** (crates, chiselled blocks, barricades) placed deterministically with a connectivity guarantee
-- **8 enemy types, 40 at once** — zombie, creeper, imp, demon, baron, skeleton, berserk, cyborg; smarter spawning (far from players, out of their sight) and an alarm system: a spotting monster wakes the neighbourhood
+- **10 cute critters, endless horde** — bunny, kitty, puppy, chick, piglet, hamster, panda, koala, penguin, fennec fox; **continuous spawn director**: monsters trickle in forever (no fixed roster to clear) and the pace ramps up the longer you survive; weapons/meds/ammo flow in the same way. Spawns land far from players and out of their sight, a spotting critter wakes the neighbourhood, and every kill pops into a fountain of blood + fur
 - **7 weapons** — fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG
 - **Basic character physics (web)** — momentum movement (acceleration + friction glide instead of instant stop/strafe), solid-body collision with mobs (you and enemies push each other apart), knockback when hit and a blast shove from rocket explosions
 - **Enemy AI** — detection, tracking, attacking, wall sidestep so obstacles never trap them
 - **Projectiles** — rockets and plasma bolts with collision; rockets splash players in deathmatch
-- **Pickups** — health, armor, ammo (rendered as bobbing sprites); deathmatch respawns taken pickups so the map stays contested
+- **Pickups** — health, armor, ammo, guns (bobbing sprites); a director keeps the stash flowing: taken items are replaced over time, faster as the game runs
 - **Baked terrain floor** — per-cell grass tint, dirt/gravel/moss patches, wall-contact shadow ramps; distance fog towards the horizon haze
 - **Procedural audio** — gunshots, hits, deaths, pickups
 - **HUD** — HP, armor, ammo, kills/frags, wave counter, FPS, pixel-font bitmap text; minimap shows vegetation and monsters
@@ -94,7 +94,9 @@ Multiplayer for up to **8 players** in the web build — **the C++ version stays
 single player** (WebRTC is a browser API). The host picks the game mode in the
 menu before creating a room; joiners inherit it automatically:
 
-- **CO-OP** — the classic shared run: clear all 40 monsters together.
+- **CO-OP** — shared endless horde run: the spawn director trickles monsters
+  (and pickups) in forever and the pace ramps up over time; the run ends only
+  when the whole team is down at the same time.
 - **SURVIVAL** — endless co-op waves: bigger monster mixes each wave, spawned
   far from the players and out of their sight; clearing a wave refills part of
   the pickup stash. Death never ends the run (3.5 s auto-respawn); the game is

@@ -85,13 +85,23 @@ function css(color: number): string {
 // ---- renderer -----------------------------------------------------------------
 
 export class Renderer {
-  ctx: CanvasRenderingContext2D;
-  private vignette: HTMLCanvasElement;
+  ctx!: CanvasRenderingContext2D;
+  private canvas: HTMLCanvasElement;
+  private vignette!: HTMLCanvasElement;
 
   constructor(canvas: HTMLCanvasElement) {
-    canvas.width = RENDER_W;
-    canvas.height = RENDER_H;
-    this.ctx = canvas.getContext('2d')!;
+    this.canvas = canvas;
+    this.relayout();
+  }
+
+  // (Re)size the HUD backing store to the current internal resolution and
+  // rebuild the vignette. Called once at boot and whenever the stage aspect
+  // changes (phone rotation / resize).
+  relayout() {
+    const c = this.canvas;
+    c.width = RENDER_W;
+    c.height = RENDER_H;
+    this.ctx = c.getContext('2d')!;
     this.ctx.imageSmoothingEnabled = false;
     this.vignette = this.genVignette();
   }
@@ -221,7 +231,8 @@ export class Renderer {
     const killText =
       mp && mp.mode === MODE_DM ? 'FRAGS ' + player.frags + '  DEATHS ' + player.deaths :
       mp && mp.mode === MODE_SURVIVAL ? 'WAVE ' + mp.wave + '  KILLS ' + player.kills :
-      'KILLS ' + player.kills + '/' + player.totalEnemies;
+      player.totalEnemies > 0 ? 'KILLS ' + player.kills + '/' + player.totalEnemies
+        : 'KILLS ' + player.kills;
     this.drawPlate(10, RENDER_H - 28, this.textWidth(killText, 2) + 12, 19);
     this.drawTextShadow(16, RENDER_H - 22, killText, 0xffd0d0d0, 2);
     this.drawCrosshair(hitMarker);

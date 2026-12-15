@@ -17,6 +17,7 @@ import {
   TEX_WALL_BASE, TEX_ENEMY_BASE, TEX_PICKUP_BASE,
   TEX_PROJ_BASE, TEX_FLOOR_BASE, TEX_PLAYER_BASE,
   ENEMY_SCALE, ENTITY_DYING, ENTITY_DEAD, ENTITY_WALKING, MAP_W, MAP_H,
+  NUM_SPRITE_TYPES,
 } from './types.js';
 import type { Player } from './player.js';
 import { Enemy, Projectile, Pickup, Particle } from './entities.js';
@@ -634,8 +635,8 @@ export class World3D {
 
   // ---- dynamic sprite pools -------------------------------------------------
   private buildPools(enemyCount: number, pickupCount: number, remoteCount: number) {
-    // enemy walk textures per type (8 types x 2 frames)
-    for (let t = 0; t < 8; t++) {
+    // enemy walk textures per type (10 critters x 2 frames)
+    for (let t = 0; t < NUM_SPRITE_TYPES; t++) {
       this.enemyTex[t] = [this.mkTex(texCanvas(gTextures[TEX_ENEMY_BASE + t * 2])),
                           this.mkTex(texCanvas(gTextures[TEX_ENEMY_BASE + t * 2 + 1]))];
     }
@@ -729,6 +730,14 @@ export class World3D {
   // Map (x, y) -> three (x, up, y): the y-down map lands directly on the XZ
   // plane (no mirror). Game angle 0 = +x (east), 90 deg = map +y (south) = +z,
   // so screen-right maps to the camera's +X with a NEGATED yaw.
+  // (Re)match the render buffers + camera aspect to the current internal
+  // resolution (phone rotation / resize).
+  relayout() {
+    this.camera.aspect = RENDER_W / RENDER_H;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(RENDER_W * 2, RENDER_H * 2, false);
+  }
+
   render(p: Player, enemies: Enemy[], projectiles: Projectile[], pickups: Pickup[],
          particles: Particle[], time: number, remotes: RemoteSprite[]) {
     this.camera.position.set(p.x, EYE, p.y);

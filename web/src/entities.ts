@@ -1,6 +1,6 @@
 import {
   ENTITY_IDLE, ENTITY_WALKING, ENTITY_ATTACKING, ENTITY_DYING, ENTITY_DEAD,
-  PI, ENEMY_STATS, ENEMY_PINKY
+  PI, ENEMY_STATS, ENEMY_BUNNY
 } from './types.js';
 import { Player } from './player.js';
 import { solidAt } from './map.js';
@@ -8,7 +8,7 @@ import { solidAt } from './map.js';
 export class Enemy {
   x = 0; y = 0;
   health = 100; maxHealth = 100;
-  type = ENEMY_PINKY;
+  type = ENEMY_BUNNY;
   state = ENTITY_IDLE;
   inPlay = false;        // slot occupied by a live/wave monster (pool slots idle otherwise)
   damage = 8; moveSpeed = 1.5;
@@ -26,7 +26,7 @@ export class Enemy {
 
   reset(x: number, y: number, type: number) {
     this.x = x; this.y = y; this.type = type;
-    const s = ENEMY_STATS[type] ?? ENEMY_STATS[ENEMY_PINKY];
+    const s = ENEMY_STATS[type] ?? ENEMY_STATS[ENEMY_BUNNY];
     this.maxHealth = this.health = s[0];
     this.damage = s[1]; this.moveSpeed = s[8];
     this.sightRange = s[3]; this.attackRange = s[4];

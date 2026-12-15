@@ -145,10 +145,12 @@ async function main() {
     g.particles.length = 0;
     p.x = 31.5; p.y = 58.5; p.angle = 270; p.pitch = 0;
     const e0 = g.enemies[0];
+    e0.inPlay = true;
     e0.x = p.x + 0.4; e0.y = p.y - 2.2;
     e0.takeDamage(e0.maxHealth * 0.55); // orange bar
     e0.hitFlash = 0;
     const e1 = g.enemies[1];
+    e1.inPlay = true;
     e1.x = p.x - 0.6; e1.y = p.y - 3.0;
     e1.takeDamage(e1.maxHealth * 0.8);  // red bar
     e1.hitFlash = 0;
@@ -194,7 +196,7 @@ async function main() {
     g.projectiles.length = 0;
     g.player.kills = 0;
     p.x = 43.5; p.y = 55.0; p.angle = 90; p.pitch = 0; // inside a shed, wall 2.5 ahead
-    g.enemies.forEach((e: any, i: number) => { e.x = 30.5 + (i % 5) * 0.5; e.y = 30.0; });
+    g.enemies.forEach((e: any, i: number) => { e.inPlay = true; e.x = 30.5 + (i % 5) * 0.5; e.y = 30.0; });
     p.ownsRocket = true; p.rocketAmmo = 20;
     p.currentWeapon = 4; p.shootTimer = 0; p.weaponTimer = 0;
     g.shoot();
@@ -234,8 +236,10 @@ async function main() {
     g.player.kills = 0;
     p.x = 31.5; p.y = 58.5; p.angle = 270; p.pitch = 0;
     const e0 = g.enemies[0];
+    e0.inPlay = true;
     e0.state = 0; e0.x = p.x + 0.4; e0.y = p.y - 2.4; e0.health = e0.maxHealth;
     const e1 = g.enemies[1];
+    e1.inPlay = true;
     e1.state = 0; e1.x = p.x - 0.5; e1.y = p.y - 3.2; e1.health = e1.maxHealth;
     p.ownsBfg = true; p.bfgAmmo = 10;
     p.currentWeapon = 6; p.shootTimer = 0; p.weaponTimer = 0;
@@ -253,19 +257,20 @@ async function main() {
     g.particles.length = 0;
     g.projectiles.length = 0;
     p.x = 46.0; p.y = 13.5; p.angle = 90; p.pitch = 0; // face south: lava pool at 46,19
-    g.enemies.forEach((e: any, i: number) => { e.x = 30.5 + (i % 5) * 0.5; e.y = 30.0; });
+    g.enemies.forEach((e: any, i: number) => { e.inPlay = true; e.x = 30.5 + (i % 5) * 0.5; e.y = 30.0; });
     g.update(1 / 60);
     g.render();
   });
   await ss(page, '12_lava');
 
-  // 11: victory screen with stats
+  // 11: victory screen with stats (endless modes end on team wipe / DM limit —
+  // captured here as a UI shot)
   console.log('11: victory');
   await page.evaluate(() => {
     const g = (window as any).game;
-    g.player.kills = g.player.totalEnemies;
+    g.player.kills = 37;
     g.player.shotsFired = 42; g.player.shotsHit = 33;
-    g.update(1 / 60);
+    g.victoryScreen = true;
     g.render();
   });
   await ss(page, '11_victory');

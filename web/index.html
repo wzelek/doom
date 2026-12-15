@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Doomcraft - 3D FPS (Three.js)</title>
+  <title>Doomcraft - 3D FPS</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     /* manipulation: no double-tap zoom, but taps still produce click events.
@@ -64,6 +64,12 @@
       touch-action: none; /* block scroll/zoom while playing */
       image-rendering: pixelated;
       image-rendering: crisp-edges;
+    }
+    /* Phones: fill the whole screen — the internal resolution adapts to the
+       device aspect (setRenderAspect), so nothing is letterboxed or stretched */
+    body.touch #stage {
+      width: 100vw;
+      height: 100dvh;
     }
     #overlay h1 {
       font-size: clamp(38px, 9vw, 74px);
@@ -288,7 +294,7 @@
   <div id="overlay">
     <div class="menu">
       <h1>DOOMCRAFT</h1>
-      <p class="tagline">Three.js FPS · DOOM meets Minecraft</p>
+      <p class="tagline">DOOM meets Minecraft</p>
       <div class="controls desktop-help">
         <div class="row"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move / strafe</span></div>
         <div class="row"><span class="keys"><kbd>Mouse</kbd><kbd>◀</kbd><kbd>▶</kbd></span><span>Look around</span></div>
@@ -325,8 +331,8 @@
           <button id="btn-host" class="mpbtn small">MANUAL HOST (LAN)</button>
           <button id="btn-join" class="mpbtn small">MANUAL JOIN (LAN)</button>
         </div>
-        <p class="foot">CO-OP: clear the level together &middot; SURVIVAL: endless monster
-          waves &middot; DEATHMATCH: players vs players (first to 15 frags).<br>
+        <p class="foot">CO-OP: endless horde together &middot; SURVIVAL: wave attacks &middot;
+          DEATHMATCH: players vs players (first to 15 frags).<br>
           Up to 8 players. Quick match: the host gets a short room code to share —
           a public broker pairs the players, then everything runs peer-to-peer.</p>
       </div>
@@ -369,7 +375,6 @@
         <button id="btn-join-copy" class="mpbtn">COPY REPLY</button>
         <p id="join-status" class="mpstatus"></p>
       </div>
-      <p class="foot">100% procedural — textures, sprites &amp; sound generated in code</p>
     </div>
   </div>
   <div id="touch-ui">

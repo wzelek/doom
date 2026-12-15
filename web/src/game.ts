@@ -7,7 +7,7 @@ import { RENDER_W, RENDER_H, PI, MAX_ENEMIES, MAX_PLAYERS, MOUSE_SENS,
   PICKUP_PLASMA_GUN, PICKUP_BFG, PICKUP_ROCKET_AMMO, PICKUP_PLASMA_AMMO,
   PICKUP_BFG_AMMO,
   MODE_COOP, MODE_SURVIVAL, MODE_DM, MODE_NAMES, FRAG_LIMIT,
-  DM_RESPAWN_DELAY, COOP_RESPAWN_DELAY } from './types.js';
+  DM_RESPAWN_DELAY, COOP_RESPAWN_DELAY, ENEMY_FLUFF } from './types.js';
 import { Player } from './player.js';
 import { Enemy, Projectile, Pickup, Particle } from './entities.js';
 import { Map, WALL_MAP, PLAYER_START, ENEMY_SPAWNS,
@@ -112,11 +112,14 @@ export class Game {
   wave = 0;                                  // survival wave number
   private waveState: 'intermission' | 'active' = 'intermission';
   private waveTimer = 0;
+  private spawnTimer = 0;                    // continuous-horde director timer
+  private pickupTimer = 0;                   // continuous pickup director timer
+  private pkCooldown: number[] = [];          // slot: gameTime until it may respawn
+  private pkPending = new Set<number>();     // client: locally taken, awaiting sync
   private respawnTimer = 0;                  // own respawn countdown (MP)
   private winnerName = '';                   // deathmatch winner
   private killerName = '';                   // who fragged me (death screen)
   private lastHitBy = 0;                     // who last hurt the host player
-  private dmPickupTimer = 12;                // deathmatch pickup refill
 
   togglePause() { this.paused = !this.paused; }
   get isPaused() { return this.paused; }
@@ -172,11 +175,19 @@ export class Game {
     this.particles.length = 0;
     this.messages.length = 0;
     this.pickups.length = 0;
+    this.pkPending.clear();
+    this.pkCooldown.length = 0;
     for (let i = 0; i < PICKUP_SPAWNS.length; i++) {
       const p = new Pickup();
       p.reset(PICKUP_SPAWNS[i][0] + 0.5, PICKUP_SPAWNS[i][1] + 0.5, PICKUP_SPAWNS[i][2]);
+      p.active = false; // the director seeds/trickles the stash in over time
       this.pickups.push(p);
+      this.pkCooldown.push(0);
     }
+    // opening stash: seeded by the authoritative side (host / single player);
+    // clients receive the active set through the 20 Hz snapshots
+    if (!this.mpActive || this.mpHost) this.seedPickups(14);
+    this.pickupTimer = 4;
     this.deathScreen = false;
     this.victoryScreen = false;
     this.gameOverScreen = false;
@@ -191,36 +202,68 @@ export class Game {
     this.waveState = 'intermission';
     this.waveTimer = 4;
     this.respawnTimer = 0;
-    this.dmPickupTimer = 12;
     this.remotes.length = 0;
     this.enTgtX.length = this.enTgtY.length = 0;
   }
 
   // (Re)build the enemy roster for the current mode:
-  //  CO-OP / single player — every fixed spawn point alive at once
+  //  CO-OP / single player — endless horde: the spawn director trickles
+  //    monsters in over time (no fixed roster to clear)
   //  SURVIVAL — pool idle; waves spawn progressively (host drives)
   //  DEATHMATCH — no monsters at all, pure PvP
   private applyModeToWorld() {
-    if (this.mpMode === MODE_DM) {
-      for (const e of this.enemies) e.release();
-      this.player.totalEnemies = 0;
-      return;
-    }
+    for (const e of this.enemies) e.release();
+    this.player.totalEnemies = 0;
+    this.spawnTimer = 2.5; // opening grace before the horde arrives
     if (this.mpMode === MODE_SURVIVAL) {
-      for (const e of this.enemies) e.release();
-      this.player.totalEnemies = 0;
       this.waveState = 'intermission';
       this.waveTimer = 4;
-      return;
     }
-    let n = 0;
-    for (let i = 0; i < ENEMY_SPAWNS.length && i < MAX_ENEMIES; i++) {
-      const e = this.enemies[i];
-      const [sx, sy] = this.nudgeSpawn(e, ENEMY_SPAWNS[i][0] + 0.5, ENEMY_SPAWNS[i][1] + 0.5);
-      e.reset(sx, sy, ENEMY_SPAWNS[i][2]);
-      n++;
+  }
+
+  // ---- continuous horde director (single player + co-op) -------------------
+  // There is no fixed monster count: monsters trickle in forever and the pace
+  // ramps up the longer the game runs — early on one critter every few
+  // seconds, later on bursts arrive roughly every second.
+  private updateSpawnDirector(dt: number) {
+    this.spawnTimer -= dt;
+    if (this.spawnTimer > 0) return;
+    const live = this.enemies.filter(e => e.inPlay && e.state < ENTITY_DYING).length;
+    const cap = this.hordeCap();
+    const burst = Math.min(cap - live, 1 + Math.floor(this.gameTime / 60));
+    if (burst > 0) {
+      const pts = this.pickSpawnPoints(burst, 12);
+      for (const [x, y] of pts) {
+        const slot = this.enemies.find(e => !e.inPlay || e.state === ENTITY_DEAD);
+        if (!slot) break;
+        const [sx, sy] = this.nudgeSpawn(slot, x, y);
+        slot.reset(sx, sy, this.hordeType());
+      }
     }
-    this.player.totalEnemies = n;
+    this.spawnTimer = this.spawnInterval();
+  }
+
+  // Seconds between spawns: starts relaxed, tightens the longer you survive.
+  private spawnInterval(): number {
+    return Math.max(0.9, 5.5 - this.gameTime * 0.035);
+  }
+
+  // Concurrent monster cap grows with time (and with every extra player).
+  private hordeCap(): number {
+    const players = this.mpActive ? this.aliveTargets().length : 1;
+    return Math.min(MAX_ENEMIES,
+      12 + 3 * Math.max(0, players - 1) + Math.floor(this.gameTime / 40));
+  }
+
+  // Critter mix ramps with elapsed time (same curve as the survival waves).
+  private hordeType(): number {
+    const d = Math.floor(this.gameTime / 45);
+    const pool =
+      d <= 1 ? [0, 0, 2, 2, 6] :
+      d <= 3 ? [0, 1, 2, 2, 3, 5, 6, 6] :
+      d <= 5 ? [0, 1, 2, 3, 3, 5, 6, 8, 8] :
+               [1, 2, 3, 4, 5, 6, 8, 9, 9, 7];
+    return pool[(Math.random() * pool.length) | 0];
   }
 
   // Defensive: never let a spawn overlap geometry — slide it to the nearest
@@ -322,6 +365,13 @@ export class Game {
     this.started = running;
   }
 
+  // Internal resolution changed (phone rotation / window resize): rebuild the
+  // HUD backing store and the 3D render buffers + camera aspect.
+  resizeRender() {
+    this.renderer.relayout();
+    this.world?.relayout();
+  }
+
   handleKey(key: string, down: boolean) {
     if (!down) return;
     if (key === 'Escape') {
@@ -401,6 +451,40 @@ export class Game {
     }
   }
 
+  // Cute critters do not just fall over: they POP — a fountain of blood plus
+  // a cloud of fur/feathers in the species color and a couple of grey puffs.
+  private spawnCritterPop(e: Enemy) {
+    this.spawnBlood(e.x, e.y, 34);
+    const fluff = ENEMY_FLUFF[e.type] ?? [240, 240, 240];
+    for (let i = 0; i < 16; i++) {
+      const p = new Particle();
+      const a = Math.random() * 2 * PI;
+      const sp = 0.9 + Math.random() * 2.0;
+      p.x = e.x; p.y = e.y; p.z = 0.3 + Math.random() * 0.5;
+      p.dx = Math.cos(a) * sp; p.dy = Math.sin(a) * sp;
+      p.dz = 0.8 + Math.random() * 1.8;
+      p.life = p.maxLife = 0.5 + Math.random() * 0.5;
+      p.size = 0.05 + Math.random() * 0.07;
+      const j = 0.85 + Math.random() * 0.3;
+      p.r = fluff[0] * j; p.g = fluff[1] * j; p.b = fluff[2] * j;
+      this.particles.push(p);
+    }
+    for (let i = 0; i < 6; i++) {
+      const p = new Particle();
+      const a = Math.random() * 2 * PI;
+      const sp = 0.5 + Math.random() * 1.2;
+      p.x = e.x; p.y = e.y; p.z = 0.3 + Math.random() * 0.4;
+      p.dx = Math.cos(a) * sp; p.dy = Math.sin(a) * sp;
+      p.dz = 1.0 + Math.random() * 1.6;
+      p.life = p.maxLife = 0.3 + Math.random() * 0.3;
+      p.size = 0.06 + Math.random() * 0.06;
+      const g = 90 + Math.floor(Math.random() * 40);
+      p.r = g; p.g = g; p.b = g + 5;
+      this.particles.push(p);
+    }
+    this.shakeTimer = 0.12; this.shakeMag = 1.6;
+  }
+
   private spawnExplosion(x: number, y: number) {
     for (let i = 0; i < 18; i++) {
       const p = new Particle();
@@ -477,7 +561,7 @@ export class Game {
     if (e.state >= ENTITY_DYING && !e.killCounted) {
       e.killCounted = true;
       this.soundManager.playEnemyDeath();
-      this.spawnBlood(e.x, e.y, 14);
+      this.spawnCritterPop(e);
       if (byId === this.myId) this.player.kills++;
     }
     if (this.mpActive) this.sendEnemyDmg(idx, byId);
@@ -679,7 +763,6 @@ export class Game {
         this.waveState = 'intermission';
         this.waveTimer = 5;
         this.addMessage('WAVE ' + this.wave + ' CLEARED', 0xff60e060);
-        this.refillPickups(4); // reward: part of the stash comes back
       }
     }
   }
@@ -699,14 +782,14 @@ export class Game {
     }
   }
 
-  // Monster mix ramps up with the wave: weak fodder first, demons/knights in
-  // the middle, the heavy hitters (baron, cyber) late.
+  // Monster mix ramps up with the wave: starter critters first, the heavier
+  // and ranged ones (panda, penguin, fennec, hamster) late.
   private waveType(n: number): number {
     const pool =
       n <= 2 ? [0, 0, 2, 2, 6] :
-      n <= 4 ? [0, 0, 2, 2, 3, 5, 6, 6] :
-      n <= 6 ? [0, 2, 2, 3, 3, 5, 6, 1, 1] :
-               [0, 2, 3, 3, 5, 6, 1, 4, 7];
+      n <= 4 ? [0, 1, 2, 2, 3, 5, 6, 6] :
+      n <= 6 ? [0, 1, 2, 3, 3, 5, 6, 8, 8] :
+               [1, 2, 3, 4, 5, 6, 8, 9, 9, 7];
     return pool[(Math.random() * pool.length) | 0];
   }
 
@@ -743,7 +826,53 @@ export class Game {
     return out;
   }
 
-  // Survival: everyone down at the same time = game over (host decides).
+  // Pickup director: the stash (weapons, meds, ammo) is not a fixed set
+  // either — taken items are replaced over time and the pace ramps with the
+  // game clock. The authoritative side (host / single player) seeds and
+  // refills; clients learn the active set from the snapshots.
+  private updatePickupDirector(dt: number) {
+    this.pickupTimer -= dt;
+    if (this.pickupTimer > 0) return;
+    this.pickupTimer = this.pickupInterval();
+    const active = this.pickups.filter(p => p.active).length;
+    const cap = Math.min(this.pickups.length, 14 + Math.floor(this.gameTime / 30));
+    if (active >= cap) return;
+    const free: number[] = [];
+    this.pickups.forEach((p, i) => {
+      if (!p.active && this.pkCooldown[i] <= this.gameTime) free.push(i);
+    });
+    if (free.length === 0) return;
+    const i = free[(Math.random() * free.length) | 0];
+    this.activatePickup(i);
+  }
+
+  private pickupInterval(): number {
+    return Math.max(2.0, 6.5 - this.gameTime * 0.02);
+  }
+
+  // Meds, armor, ammo and guns in roughly equal measure
+  private pickupType(): number {
+    const pool = [1, 1, 2, 2, 3, 3, 3, 4, 5, 6, 7, 8, 9];
+    return pool[(Math.random() * pool.length) | 0];
+  }
+
+  private activatePickup(i: number) {
+    const p = this.pickups[i];
+    p.reset(PICKUP_SPAWNS[i][0] + 0.5, PICKUP_SPAWNS[i][1] + 0.5, this.pickupType());
+    p.bobPhase = 0;
+  }
+
+  private seedPickups(n: number) {
+    const free: number[] = [];
+    this.pickups.forEach((p, i) => { if (!p.active) free.push(i); });
+    for (let k = 0; k < n && free.length > 0; k++) {
+      const j = (Math.random() * free.length) | 0;
+      this.activatePickup(free[j]);
+      free.splice(j, 1);
+    }
+  }
+
+  // Survival / co-op: everyone down at the same time = game over (host decides).
   private checkGameOver() {
     let anyAlive = this.player.health > 0 && !this.deathScreen;
     if (!anyAlive)
@@ -752,19 +881,6 @@ export class Game {
     this.gameOverScreen = true;
     this.soundManager.playEnemyDeath();
     this.net!.send({ t: 'gameover', wv: this.wave }, -1);
-  }
-
-  // Deathmatch: periodically bring taken pickups back so the map stays hot.
-  private refillPickups(n: number) {
-    const inactive: number[] = [];
-    this.pickups.forEach((p, i) => { if (!p.active) inactive.push(i); });
-    for (let k = 0; k < n && inactive.length > 0; k++) {
-      const j = (Math.random() * inactive.length) | 0;
-      this.pickups[inactive[j]].active = true;
-      this.pickups[inactive[j]].bobPhase = 0;
-      this.net?.send({ t: 'pkup', i: inactive[j], on: 1 }, -1);
-      inactive.splice(j, 1);
-    }
   }
 
   // When a monster spots a player, nearby idle monsters wake up too (the
@@ -905,14 +1021,13 @@ export class Game {
       this.updateSurvival(dt);
     }
 
-    // Deathmatch: keep the stash flowing
-    if (this.mpActive && this.mpHost && this.mpMode === MODE_DM && !this.gameOverScreen) {
-      this.dmPickupTimer -= dt;
-      if (this.dmPickupTimer <= 0) {
-        this.dmPickupTimer = 12;
-        this.refillPickups(3);
-      }
+    // Continuous horde director (single player + co-op): monsters trickle in
+    // forever, faster the longer the game runs. No fixed roster to clear.
+    if ((!this.mpActive || this.mpMode === MODE_COOP) && !this.gameOverScreen) {
+      this.updateSpawnDirector(dt);
     }
+    // Pickup director: weapons/meds/ammo keep flowing in, pace ramps with time
+    if (!this.gameOverScreen) this.updatePickupDirector(dt);
 
     // Host: broadcast melee/PvP damage landed on remote players; the host is
     // authoritative for their HP, so it also detects their death here.
@@ -1023,26 +1138,13 @@ export class Game {
     // own death / respawn countdown
     if (this.deathScreen) this.tickRespawn(dt);
 
-    // win / lose conditions
+    // win / lose conditions (endless modes: no victory screen — the horde
+    // never runs out; the match ends on team wipe or the DM frag limit)
     if (this.mpActive && this.mpHost) {
-      if (this.mpMode === MODE_SURVIVAL && !this.gameOverScreen) this.checkGameOver();
+      if (this.mpMode !== MODE_DM && !this.gameOverScreen) this.checkGameOver();
     }
     if (!this.deathScreen && this.player.health <= 0) {
       this.ownDeath();
-    } else if (!this.deathScreen && !this.gameOverScreen) {
-      if (this.mpActive) {
-        // Host: authoritative co-op victory — every monster of the roster down
-        if (this.mpHost && this.mpMode === MODE_COOP &&
-          this.enemies.some(e => e.inPlay) &&
-          this.enemies.every(e => !e.inPlay || e.state >= ENTITY_DYING)) {
-          this.victoryScreen = true;
-          this.soundManager.playVictory();
-          this.net!.send({ t: 'victory' });
-        }
-      } else if (this.player.kills >= this.player.totalEnemies && this.player.totalEnemies > 0) {
-        this.victoryScreen = true;
-        this.soundManager.playVictory();
-      }
     }
   }
 
@@ -1186,6 +1288,7 @@ export class Game {
         }
         if (took) {
           p.active = false;
+          this.pkPending.add(pi); // stay hidden until the host confirms
           if (newGun) this.soundManager.playWeaponPickup();
           else this.soundManager.playPickup();
           if (this.mpActive && !this.mpHost) this.net!.send({ t: 'pickup', i: pi });
@@ -1267,7 +1370,8 @@ export class Game {
       } else {
         const t2 = (this.touchDevice ? 'TAP TO ' : 'PRESS R TO ') + 'RESTART';
         r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 + 8, t2, 0xffe8e8e8, 2);
-        const t3 = 'KILLS ' + this.player.kills + '/' + this.player.totalEnemies;
+        const mins = Math.floor(this.gameTime / 60), secs = Math.floor(this.gameTime % 60);
+        const t3 = 'KILLS ' + this.player.kills + '  TIME ' + mins + ':' + String(secs).padStart(2, '0');
         r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 28, t3, 0xffd0d0d0, 2);
       }
     }
@@ -1288,7 +1392,8 @@ export class Game {
         t3 = 'FRAGS ' + pl.frags + '  DEATHS ' + pl.deaths;
       } else {
         const acc = pl.shotsFired > 0 ? Math.min(100, Math.round(pl.shotsHit * 100 / pl.shotsFired)) : 100;
-        t3 = 'KILLS ' + pl.kills + '/' + pl.totalEnemies + '  ACC ' + acc + '%';
+        t3 = (pl.totalEnemies > 0 ? 'KILLS ' + pl.kills + '/' + pl.totalEnemies : 'KILLS ' + pl.kills)
+          + '  ACC ' + acc + '%';
       }
       r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 8, t3, 0xffe8e8e8, 2);
       const t4 = this.mpActive
@@ -1476,7 +1581,9 @@ export class Game {
         : [0, 0, ENTITY_DEAD, 0, 1]);
     const pr: number[][] = this.projectiles.filter(p => p.active).map(p =>
       [+p.x.toFixed(2), +p.y.toFixed(2), +p.dx.toFixed(2), +p.dy.toFixed(2), p.type, p.owner]);
-    this.net!.send({ t: 'snap', ps, es, pr, wv: this.wave }, -1, false);
+    const pk: number[][] = [];
+    this.pickups.forEach((p, i) => { if (p.active) pk.push([i, p.type]); });
+    this.net!.send({ t: 'snap', ps, es, pr, wv: this.wave, pk }, -1, false);
   }
 
   private mpHandle(fromId: number, msg: any) {
@@ -1543,6 +1650,8 @@ export class Game {
         const pk = this.pickups[msg.i];
         if (pk && pk.active) {
           pk.active = false;
+          // the taken slot rests a while before the director refills it
+          this.pkCooldown[msg.i] = this.gameTime + 6;
           this.net!.send({ t: 'pkup', i: msg.i }, -1);
         }
         break;
@@ -1584,7 +1693,7 @@ export class Game {
           e.state = ENTITY_DYING;
           e.deathTimer = 0; // mirrors host: corpse settles next tick
           this.soundManager.playEnemyDeath();
-          this.spawnBlood(e.x, e.y, 14);
+          this.spawnCritterPop(e);
           if (msg.by === this.myId && !e.killCounted) {
             e.killCounted = true;
             this.player.kills++;
@@ -1613,8 +1722,10 @@ export class Game {
         break;
       }
       case 'pkup': {
+        // host confirmed a pickup is gone (clears the local pending guard)
+        this.pkPending.delete(msg.i);
         const pk = this.pickups[msg.i];
-        if (pk) pk.active = msg.on ? true : false;
+        if (pk && !msg.on) pk.active = false;
         break;
       }
       case 'dmkill': {
@@ -1746,6 +1857,19 @@ export class Game {
       this.enTgtX[i] = x; this.enTgtY[i] = y;
       if (e.state < ENTITY_DYING) e.state = st;
       e.health = hp;
+    }
+    // pickup stash sync (host-authoritative: which slots are active AND
+    // which item they rolled; locally taken items stay hidden until the
+    // host confirms the deactivation)
+    if (Array.isArray(msg.pk)) {
+      // (plain array, not Map: the grid facade class shadows the builtin)
+      const types: (number | undefined)[] = new Array(this.pickups.length).fill(undefined);
+      for (const row of msg.pk as number[][]) types[row[0]] = row[1];
+      this.pickups.forEach((p, i) => {
+        const t = types[i];
+        if (t !== undefined) p.type = t;
+        p.active = t !== undefined && !this.pkPending.has(i);
+      });
     }
     const projs: Projectile[] = [];
     for (const row of msg.pr as number[][]) {

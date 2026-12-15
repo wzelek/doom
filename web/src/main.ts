@@ -2,7 +2,7 @@ import { Game, keys } from './game.js';
 import { isTouchDevice, initTouchControls } from './touch.js';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { Net } from './net.js';
-import { MODE_COOP, MODE_SURVIVAL, MODE_DM, MODE_NAMES } from './types.js';
+import { MODE_COOP, MODE_SURVIVAL, MODE_DM, MODE_NAMES, setRenderAspect } from './types.js';
 
 // Two layered canvases in #stage: the 3D world (WebGL/three.js) below and the
 // transparent 2D HUD canvas on top. Both are 512x384 internally and upscaled
@@ -34,6 +34,17 @@ if ((window as any).Capacitor?.isNativePlatform?.()) {
   StatusBar.hide().catch(() => {});
   StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
 }
+
+// Full-screen aspect: on phones the stage fills the viewport (body.touch CSS)
+// and the internal resolution follows its shape, so there are no 4:3
+// letterbox bars and no stretched image. Desktop keeps the retro letterbox.
+const applyAspect = () => {
+  const stage = document.getElementById('stage')!;
+  if (setRenderAspect(stage.clientWidth, stage.clientHeight)) game.resizeRender();
+};
+window.addEventListener('resize', applyAspect);
+window.addEventListener('orientationchange', () => setTimeout(applyAspect, 150));
+applyAspect();
 
 // Pointer lock is unavailable in some contexts (headless, iframe); never let
 // it break game start

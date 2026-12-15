@@ -521,109 +521,150 @@ function genHumanoid(t: Texture, pal: MobPalette, seedBase: number,
   box(t, 9, 15, 10, 15, scaled(pants, 0.6), s + 20, 4);
 }
 
-function genMob(type: number, walk = false): Texture {
+// ---- enemy sprites: ten universally-adored critters -------------------------
+// Chunky pixel-art animals (big heads, big eyes, stubby legs) drawn on the
+// same 16x16 logical grid. Two walk frames: the front leg lifts mid-stride.
+
+interface CritterSpec {
+  fur: RGB;
+  belly?: RGB;
+  ear: 'long' | 'point' | 'floppy' | 'round' | 'huge' | 'none';
+  earColor?: RGB;      // floppy outer / round outer color (defaults: fur)
+  earInner?: RGB;
+  legs?: RGB;          // defaults: darker fur
+  black?: RGB;         // panda-style limbs/mask
+  eyePatch?: RGB;
+  beak?: RGB;
+  snout?: RGB;
+  nose?: RGB;
+  tail?: 'stub' | 'fluff';
+  tailColor?: RGB;
+  stripes?: RGB;
+  wing?: RGB;
+}
+
+const CRITTERS: CritterSpec[] = [
+  // 0 bunny
+  { fur: [244, 244, 244], belly: [252, 252, 252], ear: 'long', earInner: [246, 182, 196],
+    legs: [206, 206, 212], nose: [236, 140, 156], tail: 'fluff', tailColor: [252, 252, 252] },
+  // 1 kitty (tabby, lobs yarn balls)
+  { fur: [236, 152, 66], belly: [248, 236, 212], ear: 'point', earInner: [240, 150, 160],
+    legs: [210, 132, 52], nose: [240, 140, 150], stripes: [196, 118, 42],
+    tail: 'stub', tailColor: [210, 132, 52] },
+  // 2 puppy
+  { fur: [172, 124, 76], belly: [230, 208, 172], ear: 'floppy', earColor: [132, 92, 52],
+    legs: [140, 100, 58], nose: [64, 44, 32], tail: 'stub', tailColor: [140, 100, 58] },
+  // 3 chick
+  { fur: [250, 218, 66], belly: [252, 232, 120], ear: 'none', beak: [242, 142, 42],
+    legs: [242, 142, 42], wing: [228, 192, 50] },
+  // 4 piglet
+  { fur: [246, 170, 184], belly: [250, 196, 206], ear: 'point', earInner: [230, 142, 158],
+    legs: [226, 142, 158], snout: [234, 134, 152], tail: 'fluff', tailColor: [234, 134, 152] },
+  // 5 hamster
+  { fur: [238, 182, 98], belly: [250, 242, 226], ear: 'round', earInner: [216, 152, 92],
+    legs: [214, 158, 80], nose: [122, 82, 62] },
+  // 6 panda
+  { fur: [242, 242, 242], ear: 'round', earColor: [40, 40, 44], black: [40, 40, 44],
+    eyePatch: [40, 40, 44], legs: [40, 40, 44], tail: 'fluff', tailColor: [250, 250, 250] },
+  // 7 koala
+  { fur: [152, 160, 170], belly: [196, 202, 210], ear: 'round', earColor: [112, 118, 128],
+    legs: [120, 126, 136], nose: [56, 56, 62] },
+  // 8 penguin (ice balls)
+  { fur: [46, 50, 58], belly: [242, 246, 250], ear: 'none', beak: [246, 152, 44],
+    legs: [246, 152, 44], wing: [36, 40, 48] },
+  // 9 fennec fox
+  { fur: [240, 198, 130], belly: [250, 242, 226], ear: 'huge', earInner: [244, 180, 192],
+    legs: [216, 172, 104], nose: [120, 84, 64], tail: 'stub', tailColor: [240, 198, 130] },
+];
+
+function genCritter(type: number, walk = false): Texture {
   const t = newTex(); // fully transparent
-  const legL = walk ? -1 : 0; // left leg raised on walk frame
+  const sp = CRITTERS[type] ?? CRITTERS[0];
+  const s = 900 + type * 40;
+  const legL = walk ? -1 : 0;                  // front leg lifts on walk frame
+  const legs = sp.legs ?? scaled(sp.fur, 0.8);
+  const earC = sp.earColor ?? sp.fur;
 
-  switch (type) {
-    case 0: // Zombie — green skin, blue shirt
-      genHumanoid(t, {
-        skin: [98, 150, 78], shirt: [72, 110, 158], pants: [58, 58, 110],
-        eye: [30, 30, 34], mouth: [42, 62, 36],
-      }, 100, {}, walk);
+  // ---- ears (above the head line) ----
+  switch (sp.ear) {
+    case 'long':
+      box(t, 5, 0, 6, 3, sp.fur, s + 1, 6);
+      box(t, 9, 0, 10, 3, sp.fur, s + 2, 6);
+      box(t, 5, 1, 6, 2, sp.earInner ?? sp.fur, s + 3, 0);
+      box(t, 9, 1, 10, 2, sp.earInner ?? sp.fur, s + 4, 0);
       break;
-
-    case 1: { // Creeper — no arms, four legs, iconic face
-      const green: RGB = [88, 168, 64];
-      box(t, 4, 1, 11, 6, green, 200, 16);            // head with patches
-      box(t, 5, 7, 10, 11, scaled(green, 0.92), 201, 14); // body
-      box(t, 4, 12 + legL, 6, 15 + legL, scaled(green, 0.8), 202, 12); // front legs
-      box(t, 9, 12, 11, 15, scaled(green, 0.8), 203, 12);
-      const black: RGB = [22, 28, 22];
-      box(t, 5, 3, 6, 4, black, 204, 0);              // eyes 2x2
-      box(t, 9, 3, 10, 4, black, 205, 0);
-      // mouth: center bar + fangs
-      box(t, 7, 5, 8, 6, black, 206, 0);
-      box(t, 6, 6, 6, 6, black, 207, 0);
-      box(t, 9, 6, 9, 6, black, 208, 0);
-      box(t, 6, 7, 6, 8, black, 209, 0);
-      box(t, 9, 7, 9, 8, black, 210, 0);
+    case 'huge':
+      box(t, 2, 0, 4, 3, sp.fur, s + 5, 6);
+      box(t, 11, 0, 13, 3, sp.fur, s + 6, 6);
+      box(t, 3, 1, 3, 2, sp.earInner ?? sp.fur, s + 7, 0);
+      box(t, 12, 1, 12, 2, sp.earInner ?? sp.fur, s + 8, 0);
       break;
-    }
-
-    case 2: // Imp — brownish red, horns, glowing yellow eyes
-      genHumanoid(t, {
-        skin: [172, 92, 52], shirt: [112, 60, 34], pants: [82, 46, 28],
-        eye: [255, 214, 64], mouth: [70, 34, 18],
-      }, 300, { horns: true }, walk);
+    case 'point':
+      box(t, 3, 1, 4, 2, sp.fur, s + 9, 6);
+      box(t, 11, 1, 12, 2, sp.fur, s + 10, 6);
+      if (sp.earInner) {
+        box(t, 4, 2, 4, 2, sp.earInner, s + 11, 0);
+        box(t, 11, 2, 11, 2, sp.earInner, s + 12, 0);
+      }
       break;
-
-    case 3: // Demon — red, white eyes, teeth, horns
-      genHumanoid(t, {
-        skin: [152, 52, 52], shirt: [152, 52, 52], pants: [92, 36, 36],
-        eye: [242, 242, 242], mouth: [58, 18, 18],
-      }, 400, { horns: true, teeth: true, bareChest: true }, walk);
+    case 'floppy':
+      box(t, 2, 3, 3, 7, earC, s + 13, 6);
+      box(t, 12, 3, 13, 7, earC, s + 14, 6);
       break;
-
-    case 4: { // Baron — bigger, green with red eyes
-      const skin: RGB = [96, 142, 72];
-      const shirt: RGB = [74, 104, 58];
-      const pants: RGB = [58, 84, 46];
-      box(t, 3, 0, 12, 6, skin, 500, 10);             // big head
-      box(t, 5, 3, 6, 3, [255, 66, 44], 501, 0);      // red eyes
-      box(t, 9, 3, 10, 3, [255, 66, 44], 502, 0);
-      box(t, 5, 5, 10, 5, [40, 56, 30], 503, 0);      // mouth
-      for (const tx of [5, 7, 9]) box(t, tx, 5, tx, 5, [225, 225, 210], 504, 0); // teeth
-      box(t, 4, 7, 11, 11, shirt, 505, 9);            // body
-      box(t, 2, 7, 3, 11, scaled(shirt, 0.85), 506, 8);
-      box(t, 12, 7, 13, 11, scaled(shirt, 0.85), 507, 8);
-      box(t, 2, 10, 3, 11, skin, 508, 6);
-      box(t, 12, 10, 13, 11, skin, 509, 6);
-      box(t, 4, 12 + legL, 6, 15 + legL, pants, 510, 8);
-      box(t, 9, 12, 11, 15, pants, 511, 8);
+    case 'round':
+      box(t, 3, 1, 5, 2, earC, s + 15, 6);
+      box(t, 10, 1, 12, 2, earC, s + 16, 6);
+      if (sp.earInner) {
+        box(t, 4, 1, 4, 1, sp.earInner, s + 17, 0);
+        box(t, 11, 1, 11, 1, sp.earInner, s + 18, 0);
+      }
       break;
-    }
-
-    case 5: { // Skeleton — bones, black eye sockets, ribs
-      const bone: RGB = [206, 206, 198];
-      box(t, 4, 1, 11, 6, bone, 600, 8);
-      box(t, 5, 3, 6, 4, [40, 40, 38], 601, 0);       // eye sockets 2x2
-      box(t, 9, 3, 10, 4, [40, 40, 38], 602, 0);
-      box(t, 6, 5, 9, 5, [120, 120, 114], 603, 0);    // mouth line
-      box(t, 5, 7, 10, 11, bone, 604, 7);
-      box(t, 5, 8, 10, 8, [148, 148, 140], 605, 0);   // ribs
-      box(t, 5, 10, 10, 10, [148, 148, 140], 606, 0);
-      box(t, 3, 7, 4, 11, scaled(bone, 0.9), 607, 6);
-      box(t, 11, 7, 12, 11, scaled(bone, 0.9), 608, 6);
-      box(t, 5, 12 + legL, 6, 15 + legL, scaled(bone, 0.95), 609, 6);
-      box(t, 9, 12, 10, 15, scaled(bone, 0.95), 610, 6);
-      break;
-    }
-
-    case 6: // Berserk — small bright green, angry red eyes, bare chest
-      genHumanoid(t, {
-        skin: [136, 194, 94], shirt: [110, 160, 76], pants: [64, 94, 54],
-        eye: [222, 52, 40], mouth: [56, 78, 40],
-      }, 700, { brows: true, bareChest: true }, walk);
-      break;
-
-    case 7: { // Cyborg — bulky iron-golem-like
-      const gray: RGB = [158, 158, 164];
-      const dark: RGB = [122, 122, 130];
-      box(t, 5, 1, 10, 5, gray, 800, 8);              // head
-      box(t, 6, 3, 6, 3, [255, 74, 54], 801, 0);      // red eyes
-      box(t, 9, 3, 9, 3, [255, 74, 54], 802, 0);
-      box(t, 7, 4, 8, 5, dark, 803, 4);               // long nose
-      box(t, 4, 6, 11, 12, gray, 804, 9);             // big body
-      box(t, 2, 6, 3, 12, scaled(gray, 0.9), 805, 8); // big arms
-      box(t, 12, 6, 13, 12, scaled(gray, 0.9), 806, 8);
-      box(t, 2, 11, 3, 12, dark, 807, 4);
-      box(t, 12, 11, 13, 12, dark, 808, 4);
-      box(t, 5, 13 + legL, 7, 15 + legL, dark, 809, 6); // legs
-      box(t, 8, 13, 10, 15, dark, 810, 6);
-      break;
-    }
   }
+
+  // ---- head (big = cute) ----
+  box(t, 3, 3, 12, 8, sp.fur, s + 19, 8);
+  box(t, 3, 8, 12, 8, scaled(sp.fur, 0.86), s + 20, 5);
+  if (sp.eyePatch) {
+    box(t, 4, 4, 6, 7, sp.eyePatch, s + 21, 0);
+    box(t, 9, 4, 11, 7, sp.eyePatch, s + 22, 0);
+  }
+  // big eyes with a shine pixel
+  box(t, 5, 4, 6, 5, [26, 26, 30], s + 23, 0);
+  box(t, 9, 4, 10, 5, [26, 26, 30], s + 24, 0);
+  box(t, 5, 4, 5, 4, [250, 250, 250], s + 25, 0);
+  box(t, 9, 4, 9, 4, [250, 250, 250], s + 26, 0);
+
+  // ---- nose / beak / snout ----
+  if (sp.beak) box(t, 7, 6, 8, 7, sp.beak, s + 27, 4);
+  else if (sp.snout) {
+    box(t, 6, 6, 9, 7, sp.snout, s + 28, 4);
+    box(t, 6, 6, 6, 6, scaled(sp.snout, 0.55), s + 29, 0);
+    box(t, 9, 6, 9, 6, scaled(sp.snout, 0.55), s + 30, 0);
+  } else box(t, 7, 6, 8, 6, sp.nose ?? scaled(sp.fur, 0.5), s + 31, 0);
+
+  // ---- body + belly + markings ----
+  box(t, 4, 9, 11, 13, sp.fur, s + 32, 8);
+  if (sp.belly) box(t, 6, 10, 9, 12, sp.belly, s + 33, 5);
+  if (sp.stripes) {
+    box(t, 4, 10, 11, 10, sp.stripes, s + 34, 4);
+    box(t, 4, 12, 11, 12, sp.stripes, s + 35, 4);
+  }
+  if (sp.wing) {
+    box(t, 3, 10, 4, 12, sp.wing, s + 36, 5);
+    box(t, 11, 10, 12, 12, sp.wing, s + 37, 5);
+  }
+  if (sp.black) {  // panda arms
+    box(t, 3, 9, 4, 12, sp.black, s + 38, 4);
+    box(t, 11, 9, 12, 12, sp.black, s + 39, 4);
+  }
+
+  // ---- tail ----
+  if (sp.tail === 'stub') box(t, 12, 11, 13, 12, sp.tailColor ?? sp.fur, s + 40, 5);
+  else if (sp.tail === 'fluff') box(t, 12, 10, 13, 11, sp.tailColor ?? sp.fur, s + 41, 5);
+
+  // ---- stubby legs (walk frame lifts the left one) ----
+  box(t, 5, 13 + legL, 6, 15 + legL, legs, s + 42, 5);
+  box(t, 9, 13, 10, 15, legs, s + 43, 5);
   return t;
 }
 
@@ -838,8 +879,8 @@ export function generateAllTextures() {
 
   // Enemies: 2 walk frames each (idle uses frame 0)
   for (let i = 0; i < NUM_SPRITE_TYPES; i++) {
-    gTextures[TEX_ENEMY_BASE + i * 2] = genMob(i, false);
-    gTextures[TEX_ENEMY_BASE + i * 2 + 1] = genMob(i, true);
+    gTextures[TEX_ENEMY_BASE + i * 2] = genCritter(i, false);
+    gTextures[TEX_ENEMY_BASE + i * 2 + 1] = genCritter(i, true);
   }
 
   // Remote player avatars (multiplayer)

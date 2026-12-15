@@ -1,10 +1,29 @@
 // === Constants ===
 export const SCREEN_W = 1024;
 export const SCREEN_H = 768;
-// Internal retro resolution, upscaled 2x with nearest-neighbour (Minecraft-style chunky pixels)
-export const RENDER_W = 512;
-export const RENDER_H = 384;
+// Internal retro resolution. The short side stays 384 px (HUD scale); the
+// long side follows the stage aspect so phones get a full-screen image
+// without letterboxing. Mutated by setRenderAspect() — importers read the
+// live ESM binding.
+export let RENDER_W = 512;
+export let RENDER_H = 384;
 export const RENDER_SCALE = 2;
+
+// Recompute the internal resolution from the stage's pixel aspect.
+// Returns true when the value actually changed.
+export function setRenderAspect(stageW: number, stageH: number): boolean {
+  if (stageW <= 0 || stageH <= 0) return false;
+  const aspect = stageW / stageH;
+  let w: number, h: number;
+  if (aspect >= 1) { h = 384; w = Math.round(384 * aspect); }   // landscape
+  else { w = 384; h = Math.round(384 / aspect); }               // portrait
+  w = Math.max(320, Math.min(960, w));
+  h = Math.max(320, Math.min(960, h));
+  if (w === RENDER_W && h === RENDER_H) return false;
+  RENDER_W = w;
+  RENDER_H = h;
+  return true;
+}
 export const TEX_SIZE = 128;
 export const TEX_LOGICAL = 16; // textures are designed on a 16x16 grid (8px blocks)
 export const MAP_W = 64;
@@ -13,7 +32,7 @@ export const FOV = 66;
 export const MAX_ENEMIES = 40;   // enemy sprite/sim pool (waves reuse slots)
 export const MAX_PROJECTILES = 50;
 export const NUM_WALL_TYPES = 16;
-export const NUM_SPRITE_TYPES = 8;
+export const NUM_SPRITE_TYPES = 10;
 
 // Multiplayer limits
 export const MAX_PLAYERS = 8;        // host + 7 joiners per room
@@ -28,16 +47,16 @@ export const MODE_DM = 2;       // deathmatch: players vs players, frag limit
 export const MODE_NAMES = ['CO-OP', 'SURVIVAL', 'DEATHMATCH'];
 
 // Texture atlas indices
-export const TEX_WALL_BASE = 0;    // 14 wall textures (wall types 1..14)
-export const TEX_ENEMY_BASE = 16;  // 8 enemy types x 2 walk frames (16..31)
-export const TEX_PICKUP_BASE = 32; // health=32, armor=33, ammo=34, rocketGun=35,
-                                   // plasmaGun=36, bfg=37, rocketAmmo=38, plasmaAmmo=39, bfgAmmo=40
-export const TEX_PROJ_BASE = 41;   // rocket=41, plasma=42, fireball=43
-export const TEX_FLOOR_BASE = 44;  // grass floor=44
-export const TEX_FLOOR_MIP1 = 45;  // box-filtered grass 8x8 (kills far shimmer)
-export const TEX_FLOOR_MIP2 = 46;  // box-filtered grass 4x4 (far rows)
-export const TEX_PLAYER_BASE = 47; // remote players: 2 walk frames (47..48)
-export const TEX_ATLAS_COUNT = 49;
+export const TEX_WALL_BASE = 0;    // 15 wall textures (wall types 1..15)
+export const TEX_ENEMY_BASE = 16;  // 10 critter types x 2 walk frames (16..35)
+export const TEX_PICKUP_BASE = 36; // health=36, armor=37, ammo=38, rocketGun=39,
+                                   // plasmaGun=40, bfg=41, rocketAmmo=42, plasmaAmmo=43, bfgAmmo=44
+export const TEX_PROJ_BASE = 45;   // rocket=45, plasma=46, fireball=47
+export const TEX_FLOOR_BASE = 48;  // grass floor=48
+export const TEX_FLOOR_MIP1 = 49;  // box-filtered grass 8x8 (kills far shimmer)
+export const TEX_FLOOR_MIP2 = 50;  // box-filtered grass 4x4 (far rows)
+export const TEX_PLAYER_BASE = 51; // remote players: 2 walk frames (51..52)
+export const TEX_ATLAS_COUNT = 53;
 
 // Pickup types
 export const PICKUP_HEALTH = 1;
@@ -49,11 +68,6 @@ export const PICKUP_BFG = 6;
 export const PICKUP_ROCKET_AMMO = 7;
 export const PICKUP_PLASMA_AMMO = 8;
 export const PICKUP_BFG_AMMO = 9;
-
-// Enemy visual scale (fraction of wall height)
-export const ENEMY_SCALE: Record<number, number> = {
-  0: 0.72, 1: 0.8, 2: 0.7, 3: 0.78, 4: 0.95, 5: 0.72, 6: 0.55, 7: 0.9,
-};
 
 export const PI = Math.PI;
 export const DEG2RAD = PI / 180;
@@ -82,15 +96,36 @@ export const WALL_BLOCK = 13;
 export const WALL_BARRICADE = 14;
 export const WALL_HEDGE = 15;      // leafy forest wall (see textures.ts)
 
-// Enemy types
-export const ENEMY_PINKY = 0;
-export const ENEMY_CACO = 1;
-export const ENEMY_IMP = 2;
-export const ENEMY_DEMON = 3;
-export const ENEMY_BARON = 4;
-export const ENEMY_KNIGHT = 5;
-export const ENEMY_BERSERK = 6;
-export const ENEMY_CYBORG = 7;
+// Enemy types: the "monsters" are ten universally-adored critters
+export const ENEMY_BUNNY = 0;
+export const ENEMY_KITTY = 1;
+export const ENEMY_PUPPY = 2;
+export const ENEMY_CHICK = 3;
+export const ENEMY_PIGLET = 4;
+export const ENEMY_HAMSTER = 5;
+export const ENEMY_PANDA = 6;
+export const ENEMY_KOALA = 7;
+export const ENEMY_PENGUIN = 8;
+export const ENEMY_FENNEC = 9;
+
+// Enemy visual scale (fraction of wall height) — small and huggable
+export const ENEMY_SCALE: Record<number, number> = {
+  0: 0.62, 1: 0.62, 2: 0.68, 3: 0.52, 4: 0.72, 5: 0.52, 6: 0.9, 7: 0.72, 8: 0.68, 9: 0.62,
+};
+
+// Fur color used by the death "pop" particles (fluff cloud, per species)
+export const ENEMY_FLUFF: Record<number, [number, number, number]> = {
+  [ENEMY_BUNNY]: [250, 250, 250],
+  [ENEMY_KITTY]: [240, 170, 90],
+  [ENEMY_PUPPY]: [200, 160, 110],
+  [ENEMY_CHICK]: [250, 220, 90],
+  [ENEMY_PIGLET]: [250, 180, 190],
+  [ENEMY_HAMSTER]: [240, 200, 120],
+  [ENEMY_PANDA]: [230, 230, 235],
+  [ENEMY_KOALA]: [180, 188, 198],
+  [ENEMY_PENGUIN]: [230, 240, 248],
+  [ENEMY_FENNEC]: [240, 210, 150],
+};
 
 // Weapon types
 export const WEAPON_FIST = 0;
@@ -149,28 +184,32 @@ export const WALL_COLORS: Record<number, string> = {
   [WALL_HEDGE]: '#4f8a3d',
 };
 
-// Enemy colors
+// Enemy colors (minimap / debug tints)
 export const ENEMY_COLORS: Record<number, [number, number, number]> = {
-  [ENEMY_PINKY]: [180, 80, 120],
-  [ENEMY_CACO]: [100, 160, 80],
-  [ENEMY_IMP]: [160, 100, 60],
-  [ENEMY_DEMON]: [140, 60, 60],
-  [ENEMY_BARON]: [100, 50, 100],
-  [ENEMY_KNIGHT]: [80, 120, 140],
-  [ENEMY_BERSERK]: [180, 140, 40],
-  [ENEMY_CYBORG]: [160, 60, 60],
+  [ENEMY_BUNNY]: [242, 242, 242],
+  [ENEMY_KITTY]: [232, 150, 64],
+  [ENEMY_PUPPY]: [168, 120, 72],
+  [ENEMY_CHICK]: [248, 216, 64],
+  [ENEMY_PIGLET]: [244, 168, 182],
+  [ENEMY_HAMSTER]: [236, 180, 96],
+  [ENEMY_PANDA]: [240, 240, 240],
+  [ENEMY_KOALA]: [150, 158, 168],
+  [ENEMY_PENGUIN]: [44, 48, 56],
+  [ENEMY_FENNEC]: [238, 196, 128],
 };
 
 // Enemy stats: HP, damage, speed, sightRange, attackRange, attackCooldown, attackDamage, deathTimer, moveSpeed
 export const ENEMY_STATS: Record<number, number[]> = {
-  [ENEMY_PINKY]: [40, 8, 1.5, 15, 1.5, 1.0, 8, 1.0, 1.5],
-  [ENEMY_CACO]: [60, 12, 1.2, 20, 10, 1.5, 12, 1.5, 1.2],
-  [ENEMY_IMP]: [35, 10, 2.0, 12, 1.5, 0.8, 10, 1.0, 2.0],
-  [ENEMY_DEMON]: [80, 15, 2.5, 10, 1.5, 1.0, 15, 1.5, 2.5],
-  [ENEMY_BARON]: [150, 20, 1.0, 25, 15, 2.0, 20, 2.0, 1.0],
-  [ENEMY_KNIGHT]: [120, 18, 2.0, 12, 1.5, 1.2, 18, 2.0, 2.0],
-  [ENEMY_BERSERK]: [60, 12, 3.0, 8, 1.5, 0.6, 12, 1.0, 3.0],
-  [ENEMY_CYBORG]: [200, 25, 0.8, 30, 20, 2.5, 25, 3.0, 0.8],
+  [ENEMY_BUNNY]: [40, 8, 1.5, 15, 1.5, 1.0, 8, 1.0, 1.5],
+  [ENEMY_KITTY]: [60, 12, 1.2, 20, 10, 1.5, 12, 1.5, 1.2],   // lobs yarn balls
+  [ENEMY_PUPPY]: [35, 10, 2.0, 12, 1.5, 0.8, 10, 1.0, 2.0],
+  [ENEMY_PIGLET]: [80, 15, 2.5, 10, 1.5, 1.0, 15, 1.5, 2.5],
+  [ENEMY_PANDA]: [150, 20, 1.0, 25, 15, 2.0, 20, 2.0, 1.0],
+  [ENEMY_KOALA]: [120, 18, 2.0, 12, 1.5, 1.2, 18, 2.0, 2.0],
+  [ENEMY_CHICK]: [60, 12, 3.0, 8, 1.5, 0.6, 12, 1.0, 3.0],   // zoomies
+  [ENEMY_HAMSTER]: [200, 25, 0.8, 30, 20, 2.5, 25, 3.0, 0.8],
+  [ENEMY_PENGUIN]: [90, 12, 1.6, 18, 9, 1.4, 12, 1.4, 1.6],  // ice balls
+  [ENEMY_FENNEC]: [45, 10, 2.8, 16, 1.5, 0.7, 10, 1.0, 2.8],
 };
 
 export const WEAPON_NAMES = ['FIST', 'PISTOL', 'SHOTGUN', 'CHAINGUN', 'ROCKET', 'PLASMA', 'BFG'];

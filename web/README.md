@@ -13,8 +13,10 @@ single self-contained `dist/index.html` to GitHub Pages.
 - **Realistic world rendering** — PBR materials, PMREM sky environment map,
   soft PCF sun shadows (baked once), fog, ACES tone mapping, MSAA at 1024×768
   under a chunky 512×384 pixel HUD
-- **8 enemy types, up to 40 on the map** with sight/alarm propagation and
-  smart spawn placement (far from players, out of their line of sight)
+- **10 cute critters** (bunny, kitty, puppy, chick, piglet, hamster, panda,
+  koala, penguin, fennec) with sight/alarm propagation; **continuous spawn
+  director** — endless horde + endless pickup flow, pace ramps with game time;
+  kills pop into blood + fluff
 - **7 weapons**, projectiles with splash, pickups, procedural audio
 - **Multiplayer up to 8 players** over WebRTC (room code via public PeerJS
   broker, or manual copy-paste codes for zero-internet LAN):
