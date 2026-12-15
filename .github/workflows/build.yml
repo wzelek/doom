@@ -30,6 +30,7 @@ jobs:
         run: |
           npm ci
           npx tsc --noEmit
+          npm run test:unit
           npm run build
 
   e2e:

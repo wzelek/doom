@@ -290,4 +290,11 @@ node scripts/survival-test.mjs  # survival: wave loop, spawn distance, wave scal
 node scripts/smoke.mjs          # visual smoke test (screenshots to /tmp)
 ```
 
+Plus zero-dependency unit tests for the pure modules (map invariants, trunk
+collision, atlas layout, difficulty curves, momentum physics):
+
+```bash
+cd web && npm run test:unit     # test/unit.ts, bundled by esbuild, runs in node
+```
+
 Artifacts are available for 14 days in the [Actions → Artifacts](https://github.com/wzelek/doom/actions) section.

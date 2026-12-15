@@ -225,10 +225,15 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     (horde + pickup), `combat.ts` (hitscan/projectiles), `mp.ts`
     (snap/apply/handlers), `screens.ts` (death/victory/HUD text). Mechanical
     move, do it in its own commit with tests green after.
-16. **Unit tests** (vitest, no browser): map generator invariants (connectivity,
-    spawn reachability), `spawnInterval`/`hordeCap`/`pickupInterval` curves,
-    hitscan cone math, pickup roll distribution. The E2E suites are too slow
-    (≈2 min total) to guard these.
+16. **Unit tests** — ✅ **first layer done** (`web/test/unit.ts`,
+    `npm run test:unit` → esbuild bundle → node, zero new deps — vitest hit
+    peer conflicts, not worth it): 17 checks covering texture-atlas layout
+    contiguity, species/difficulty table coverage + ordering, RES_STEPS
+    monotonicity, spawn/respawn/start walkability (incl. trunk circles),
+    `PROP_SOLID` == trunk cells, trunk collision radius semantics
+    (free at 0.55 / blocked at 0.4 for r=0.3), momentum physics. Wired into
+    the CI `test` job. Still open: map-generator connectivity, director
+    curves, hitscan cone math, pickup rolls — those need exporting internals.
 17. ~~Native C++ build~~ — **removed** (user decision: JS + Android only).
     Keep it that way; no C++ files, no native CI jobs, no SDL references.
 

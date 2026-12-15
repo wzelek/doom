@@ -1,0 +1,118 @@
+// Zero-dependency unit tests (P3 #16): pure-module invariants that need no
+// browser. Bundled with esbuild and run under node by scripts/unit-test.mjs.
+// Failures throw / set process.exitCode; passes print a line per group.
+import {
+  MAP_W, MAP_H, NUM_SPRITE_TYPES, DIFFICULTY_MUL, RES_STEPS,
+  ENEMY_STATS, ENEMY_SCALE, ENEMY_FLUFF,
+  TEX_ENEMY_BASE, TEX_PICKUP_BASE, TEX_PROJ_BASE, TEX_FLOOR_BASE,
+  TEX_PLAYER_BASE, TEX_ATLAS_COUNT, TEX_WALL_BASE, NUM_WALL_TYPES,
+} from '../src/types.js';
+import {
+  PROPS, PROP_SOLID, PICKUP_SPAWNS, ENEMY_SPAWNS, RESPAWN_POINTS,
+  PLAYER_START, solidAt, bodyFree,
+} from '../src/map.js';
+import { Player } from '../src/player.js';
+
+let failures = 0;
+const ok = (name: string, cond: boolean, extra = '') => {
+  if (!cond) failures++;
+  console.log(`${cond ? 'PASS' : 'FAIL'}  ${name}${extra ? '  ' + extra : ''}`);
+};
+
+// ---- texture atlas layout stays contiguous (no overlaps after adds) ----
+ok('atlas: enemies fit before pickups',
+  TEX_ENEMY_BASE + NUM_SPRITE_TYPES * 2 <= TEX_PICKUP_BASE);
+ok('atlas: 11 pickup slots fit before projectiles',
+  TEX_PICKUP_BASE + 11 <= TEX_PROJ_BASE);
+ok('atlas: 3 projectiles fit before floor', TEX_PROJ_BASE + 3 <= TEX_FLOOR_BASE);
+ok('atlas: floor+mips fit before players', TEX_FLOOR_BASE + 3 <= TEX_PLAYER_BASE);
+ok('atlas: players fit inside atlas', TEX_PLAYER_BASE + 2 <= TEX_ATLAS_COUNT);
+ok('atlas: walls start the atlas', TEX_WALL_BASE === 0 && NUM_WALL_TYPES === 16);
+
+// ---- per-species tables cover every species ----
+{
+  const missing: number[] = [];
+  for (let t = 0; t < NUM_SPRITE_TYPES; t++) {
+    if (!ENEMY_STATS[t] || !ENEMY_SCALE[t] && ENEMY_SCALE[t] !== 0) missing.push(t);
+    if (!ENEMY_FLUFF[t]) missing.push(t);
+  }
+  ok('species tables cover all ' + NUM_SPRITE_TYPES + ' species', missing.length === 0,
+    missing.length ? 'missing: ' + missing.join(',') : '');
+}
+
+// ---- difficulty ordering: easy chill, nightmare harsh ----
+{
+  const e = DIFFICULTY_MUL[0], n = DIFFICULTY_MUL[1], h = DIFFICULTY_MUL[2];
+  ok('difficulty caps ascend easy<normal<nightmare', e[0] < n[0] && n[0] < h[0]);
+  ok('difficulty spawn gaps descend', e[1] > n[1] && n[1] > h[1]);
+  ok('difficulty damage ascends', e[3] < n[3] && n[3] < h[3]);
+}
+
+// ---- dynamic resolution steps sane ----
+ok('RES_STEPS descend within (0,1]',
+  RES_STEPS.every((s, i) => s > 0 && s <= 1 && (i === 0 || s < RES_STEPS[i - 1])));
+
+// ---- spawn points: in bounds, never solid, never inside a trunk circle ----
+{
+  const lists: [string, [number, number][]][] = [
+    ['enemy spawns', ENEMY_SPAWNS.map(p => [p[0], p[1]] as [number, number])],
+    ['pickup spawns', PICKUP_SPAWNS.map(p => [p[0], p[1]] as [number, number])],
+    ['respawn points', RESPAWN_POINTS.map(p => [p[0], p[1]] as [number, number])],
+  ];
+  let bad = 0;
+  for (const [, list] of lists)
+    for (const [x, y] of list) {
+      if (x < 0 || x >= MAP_W || y < 0 || y >= MAP_H) { bad++; continue; }
+      if (solidAt(x, y)) { bad++; continue; }
+      if (!bodyFree(x + 0.5, y + 0.5, 0.3)) bad++;
+    }
+  ok('all spawn/respawn cells walkable', bad === 0, bad ? bad + ' bad cells' : '');
+  ok('player start walkable',
+    !solidAt(PLAYER_START.x | 0, PLAYER_START.y | 0) &&
+    bodyFree(PLAYER_START.x, PLAYER_START.y, 0.3));
+}
+
+// ---- PROP_SOLID marks exactly the trunk props ----
+{
+  let mismatch = 0;
+  for (let y = 0; y < MAP_H; y++) {
+    for (let x = 0; x < MAP_W; x++) {
+      const solid = PROP_SOLID[y * MAP_W + x] === 1;
+      const trunk = PROPS.some(p => (p.type === 0 || p.type === 1) &&
+        (p.x | 0) === x && (p.y | 0) === y);
+      if (solid !== trunk) mismatch++;
+    }
+  }
+  ok('PROP_SOLID == trunk prop cells', mismatch === 0, mismatch ? mismatch + ' mismatch' : '');
+}
+
+// ---- trunk collision hugs the bark: free just outside, blocked inside ----
+{
+  const trunk = PROPS.find(p => (p.type === 0 || p.type === 1) &&
+    !solidAt((p.x | 0) + 1, p.y | 0));
+  if (!trunk) {
+    ok('trunk collision probe found', false, 'no trunk with a free right neighbour');
+  } else {
+    ok('trunk collision: free at 0.55, blocked at 0.4',
+      bodyFree(trunk.x + 0.55, trunk.y, 0.3) && !bodyFree(trunk.x + 0.4, trunk.y, 0.3));
+  }
+}
+
+// ---- momentum physics: forward input moves the player ----
+{
+  const p = new Player();
+  p.reset(PLAYER_START.x, PLAYER_START.y, 0);
+  const x0 = p.x, y0 = p.y;
+  for (let i = 0; i < 60; i++) p.update(1 / 60, 1, 0, 0);
+  ok('momentum: W moves forward along facing', p.x > x0 + 0.5 && Math.abs(p.y - y0) < 1.5,
+    `dx=${(p.x - x0).toFixed(2)} dy=${(p.y - y0).toFixed(2)}`);
+  for (let i = 0; i < 120; i++) p.update(1 / 60, 0, 0, 0);
+  ok('momentum: released keys glide to a stop', Math.abs(p.vx) < 0.05 && Math.abs(p.vy) < 0.05);
+}
+
+if (failures > 0) {
+  console.log(`\n${failures} UNIT CHECK(S) FAILED`);
+  process.exitCode = 1;
+} else {
+  console.log('\nALL UNIT CHECKS PASSED');
+}

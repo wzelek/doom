@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build && node scripts/inline.mjs",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:unit": "node scripts/unit-test.mjs"
   },
   "devDependencies": {
     "@capacitor/android": "^6.2.4",
