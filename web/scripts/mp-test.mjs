@@ -96,6 +96,7 @@ async function main() {
     const tick = async () => {
       if (!manual) return;
       for (const p of [host, client]) {
+        if (p.isClosed()) continue; // host page may be closed (disconnect test)
         await p.evaluate(() => { window.game.update(1 / 60); });
       }
     };
@@ -205,7 +206,26 @@ async function main() {
     }, [x0, y0, rad]);
     const spot = await findOpen(client, 10, 8, 8);
     check('found an open cell for the position test', !!spot, JSON.stringify(spot));
-    await client.evaluate((s) => { window.game.player.x = s.x; window.game.player.y = s.y; }, spot);
+    // Walk the client to a target in <=1-unit hops: the host rejects
+    // implausible position jumps (anti-cheat), so a cross-map teleport would
+    // (rightly) be dropped — real movement never jumps like that.
+    const walkClientTo = async (tx, ty) => {
+      const from = await client.evaluate(() =>
+        ({ x: window.game.player.x, y: window.game.player.y }));
+      const hops = Math.max(1, Math.ceil(Math.hypot(tx - from.x, ty - from.y)));
+      for (let i = 1; i <= hops; i++) {
+        const f = i / hops;
+        await client.evaluate(([x, y]) => {
+          const g = window.game;
+          g.player.x = x; g.player.y = y;
+          g.mpTimer = 0; g.update(1 / 60); // force the 'pos' send now
+        }, [from.x + (tx - from.x) * f, from.y + (ty - from.y) * f]);
+        await host.evaluate(() => {
+          window.game.mpTimer = 0; window.game.update(1 / 60); // drain + apply
+        });
+      }
+    };
+    await walkClientTo(spot.x, spot.y);
     const posOk = await poll(host, (s) => {
       const r = window.game.remotes.find((r) => r.name === 'JOINER');
       return r && Math.abs(r.x - s.x) < 0.4 && Math.abs(r.y - s.y) < 0.4;
@@ -221,9 +241,7 @@ async function main() {
       return i >= 0 ? { i, x: g.pickups[i].x, y: g.pickups[i].y } : null;
     });
     check('an active pickup exists', !!pk, JSON.stringify(pk));
-    await client.evaluate((p) => {
-      window.game.player.x = p.x; window.game.player.y = p.y;
-    }, pk);
+    await walkClientTo(pk.x, pk.y); // same anti-cheat: walk, don't teleport
     const pkOk = await poll(host, (i) => window.game.pickups[i] && window.game.pickups[i].active === false,
       pk.i);
     const clientAmmo = await client.evaluate(() => window.game.player.bullets);
@@ -246,14 +264,19 @@ async function main() {
       const p = g.player;
       p.x = l.x + 0.5; p.y = l.y + 0.5; p.angle = 0; p.pitch = 0;
       p.currentWeapon = 1; p.shootTimer = 0; p.bullets = 50;
-      const e = g.enemies[0]; // bunny: 40 HP, pistol does 25
+      const e = g.enemies[0]; // pin a bunny: 40 HP, pistol does 25 -> deterministic
       e.state = 0; e.inPlay = true; e.x = p.x + 2.0; e.y = p.y;
+      e.type = 0; e.elite = false; e.maxHealth = 40;
       e.health = e.maxHealth; e.killCounted = false;
+      window.__dbg = { type: e.type, max: e.maxHealth };
       g.shoot();
+      window.__dbg.after = e.health;
     }, lane);
     const dmgOk = await poll(client, () => window.game.enemies[0].health <= 15);
     const clientHp = await client.evaluate(() => window.game.enemies[0].health);
-    check('damage sync: client sees host\'s hit (40→15 HP)', dmgOk, `hp=${clientHp}`);
+    const hostDbg = await host.evaluate(() => window.__dbg);
+    check('damage sync: client sees host\'s hit (40→15 HP)', dmgOk,
+      `hp=${clientHp} host=${JSON.stringify(hostDbg)}`);
 
     // ---- death + respawn sync ----
     step('death + respawn sync test');
@@ -327,6 +350,14 @@ async function main() {
     await host.evaluate(() => window.game.render());
     await host.screenshot({ path: join(SHOTS, '13_multiplayer.png') });
     console.log(`Saved ${join(SHOTS, '13_multiplayer.png')}`);
+
+    // ---- host disconnect: the client must get a clear screen, not a freeze
+    step('host disconnect test');
+    await client.evaluate(() => { window.game.onHostLost = () => {}; }); // no auto-reload mid-test
+    await host.close();
+    const hostLostOk = await poll(client, () => window.game.hostLost === true,
+      undefined, 15000);
+    check('client detects the host dropping (host-disconnected screen)', hostLostOk);
 
     console.log(failures === 0
       ? '\nALL MULTIPLAYER CHECKS PASSED'

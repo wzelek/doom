@@ -144,6 +144,13 @@
     /* game-mode picker (host side) */
     .mode-pick { margin: 2px 0 10px; }
     .mpbtn.mode { font-size: 13px; padding: 7px 12px; letter-spacing: 1px; }
+    /* fullscreen icon: 4 corner brackets, masked SVG (no font dependency) */
+    .fs-ico {
+      display: inline-block; width: 11px; height: 11px; margin-right: 7px;
+      vertical-align: -1px; background: currentColor;
+      -webkit-mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='black' d='M1 1h5v2H3v3H1zM10 1h5v5h-2V3h-3zM15 10h-2v3h-3v2h5zM1 10h2v3h3v2H1z'/></svg>") center / contain no-repeat;
+      mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='black' d='M1 1h5v2H3v3H1zM10 1h5v5h-2V3h-3zM15 10h-2v3h-3v2h5zM1 10h2v3h3v2H1z'/></svg>") center / contain no-repeat;
+    }
     .mpbtn.mode.sel {
       color: #ffd24a; border-color: #ffd24a; background: #3a2f14;
       box-shadow: 0 0 10px rgba(255, 210, 74, 0.25);
@@ -301,6 +308,7 @@
         <div class="row"><span class="keys"><kbd>Click</kbd><kbd>Space</kbd></span><span>Shoot</span></div>
         <div class="row"><span class="keys"><kbd>1</kbd><kbd>…</kbd><kbd>7</kbd></span><span>Select weapon</span></div>
         <div class="row"><span class="keys"><kbd>P</kbd><kbd>R</kbd></span><span>Pause / restart</span></div>
+        <div class="row"><span class="keys"><kbd>F</kbd><kbd>Tab</kbd></span><span>Fullscreen / scoreboard</span></div>
       </div>
       <div class="controls touch-help">
         <div class="row"><span class="keys"><kbd>Left half</kbd></span><span>Virtual joystick — move</span></div>
@@ -318,6 +326,10 @@
           <button id="diff-easy" class="mpbtn mode">EASY</button>
           <button id="diff-normal" class="mpbtn mode sel">NORMAL</button>
           <button id="diff-nightmare" class="mpbtn mode">NIGHTMARE</button>
+        </div>
+
+        <div class="mp-buttons mode-pick">
+          <button id="btn-fs" class="mpbtn mode"><span class="fs-ico"></span>FULLSCREEN</button>
         </div>
         <p id="best-line" class="foot" style="text-align:center"></p>
       </div>

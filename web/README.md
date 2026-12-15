@@ -39,6 +39,8 @@ single self-contained `dist/index.html` to GitHub Pages.
 | Click / Space | Shoot |
 | 1–7 | Weapons |
 | Shift | Sprint |
+| F | Fullscreen on/off |
+| Tab | Hold: multiplayer scoreboard |
 | P / Esc | Pause |
 | R | Restart / respawn / new round |
 

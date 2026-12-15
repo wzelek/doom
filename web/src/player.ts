@@ -1,5 +1,5 @@
 import { PI, PLAYER_SPEED, KEY_TURN_SPEED, WEAPON_PISTOL } from './types.js';
-import { solidAt } from './map.js';
+import { bodyFree } from './map.js';
 
 export class Player {
   x = 0; y = 0; angle = 0; speed = PLAYER_SPEED;
@@ -69,15 +69,9 @@ export class Player {
   kick(ix: number, iy: number) { this.vx += ix; this.vy += iy; }
 
   canMoveTo(nx: number, ny: number): boolean {
-    const r = 0.3; // body radius — matches the player-vs-mob collision radius
-    for (const dy of [-r, r]) {
-      for (const dx of [-r, r]) {
-        // walls AND solid props (tree trunks) block movement
-        if (!solidAt(Math.floor(nx + dx), Math.floor(ny + dy))) continue;
-        return false;
-      }
-    }
-    return true;
+    // walls = square cells, tree trunks = tight circles around the bark
+    // (see map.bodyFree) — no more invisible full-cell walls around trees
+    return bodyFree(nx, ny, 0.3); // 0.3 = player-vs-mob collision radius
   }
 
   // inputForward/inputStrafe in [-1,1], inputTurn in [-1,1] (arrow keys, deg/s)

@@ -1,4 +1,4 @@
-import { RENDER_W, RENDER_H, PI, MAX_ENEMIES, MAX_PLAYERS, MOUSE_SENS,
+import { RENDER_W, RENDER_H, PI, MAP_W, MAP_H, MAX_ENEMIES, MAX_PLAYERS, MOUSE_SENS,
   ENTITY_IDLE, ENTITY_DEAD, ENTITY_DYING, ENTITY_WALKING, ENTITY_ATTACKING,
   WEAPON_FIST, WEAPON_PISTOL, WEAPON_SHOTGUN, WEAPON_CHAINGUN,
   WEAPON_ROCKET_LAUNCHER, WEAPON_PLASMA, WEAPON_BFG,
@@ -111,6 +111,15 @@ export class Game {
   // client-side enemy interpolation targets (parallel to this.enemies)
   private enTgtX: number[] = [];
   private enTgtY: number[] = [];
+  // Host-side anti-abuse: per-peer message budget, position plausibility and
+  // fire-rate caps (cheap sanity checks against cheats / malformed data)
+  private mpRateN: number[] = [];   // messages in the current 1s window, by peer id
+  private mpRateT: number[] = [];   // window start (performance.now)
+  private mpLastShot: number[] = []; // last accepted shot/proj, by peer id
+  private mpLastPosT: number[] = []; // last accepted 'pos', by peer id
+  // Client: the host dropped — freeze with an explanation, then bail out
+  hostLost = false;
+  private hostLostT = 0;
 
   // ---- mode state ----
   wave = 0;                                  // survival wave number
@@ -997,6 +1006,14 @@ export class Game {
     }
     // Net messages/snapshots flow even while paused (the world must not stall)
     this.mpProcess(dt);
+    // Host gone: freeze everything behind an explanatory screen, then leave
+    if (this.hostLost) {
+      this.updateParticles(dt);
+      this.updateTimers(dt);
+      this.hostLostT -= dt;
+      if (this.hostLostT <= 0) this.onHostLost?.();
+      return;
+    }
     if (!this.gameActive || this.paused) return;
     if (this.victoryScreen) { this.updateParticles(dt); return; }
     if (this.gameOverScreen) { this.updateParticles(dt); this.updateTimers(dt); return; }
@@ -1510,6 +1527,18 @@ export class Game {
       r.drawTextShadow((RENDER_W - r.textWidth(t4, 2)) / 2, RENDER_H / 2 + 36, t4, 0xffd0d0d0, 2);
     }
 
+    if (this.hostLost) {
+      // clear explanation instead of a silently frozen game (P1: host migration)
+      r.drawTint('rgba(10,0,24,0.82)');
+      const t1 = 'HOST DISCONNECTED';
+      r.drawTextShadow((RENDER_W - r.textWidth(t1, 5)) / 2, RENDER_H / 2 - 48, t1, 0xffff5040, 5);
+      const t2 = 'RETURNING TO MENU...';
+      r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 + 8, t2, 0xffe8e8e8, 2);
+    }
+
+    // Full-screen scoreboard while Tab is held (DM polish)
+    if (this.mpActive && keys.current['Tab']) this.drawScoreboard(r);
+
     if (this.paused) {
       r.drawTint('rgba(0,0,0,0.70)');
       const t = this.touchDevice ? 'PAUSED' : 'PAUSED - P OR CLICK';
@@ -1547,6 +1576,46 @@ export class Game {
         rm.alive ? 0xffe0c080 : 0xffb0b0b0);
   }
 
+  // Full-screen scoreboard while Tab is held: everyone in the room, sorted by
+  // frags (DM) or kills/HP (co-op). Touch devices keep the corner roster.
+  private drawScoreboard(r: Renderer) {
+    r.drawTint('rgba(4,6,12,0.78)');
+    const dm = this.mpMode === MODE_DM;
+    const title = dm ? 'SCOREBOARD' : 'ROSTER';
+    r.drawTextShadow((RENDER_W - r.textWidth(title, 4)) / 2, 64, title, 0xffffd040, 4);
+
+    interface Row { name: string; a: string; b: string; alive: boolean; me: boolean; v: number }
+    const rows: Row[] = [];
+    const self = this.player;
+    rows.push({
+      name: this.myName,
+      a: dm ? self.frags + ' FRAGS' : Math.round(self.health) + ' HP',
+      b: dm ? self.deaths + ' DEATHS' : self.kills + ' KILLS',
+      alive: !this.deathScreen, me: true, v: dm ? self.frags : self.kills,
+    });
+    for (const rm of this.remotes) rows.push({
+      name: rm.name,
+      a: dm ? rm.frags + ' FRAGS' : Math.round(rm.hp) + ' HP',
+      b: dm ? rm.deaths + ' DEATHS' : '',
+      alive: rm.alive, me: false, v: dm ? rm.frags : Math.round(rm.hp),
+    });
+    rows.sort((x, y) => y.v - x.v);
+
+    let y = 120;
+    for (const row of rows) {
+      const col = row.me ? 0xff40e0e0 : row.alive ? 0xffe8e8e8 : 0xff888888;
+      const line = (row.me ? '> ' : '  ') + row.name.padEnd(9, ' ') +
+        row.a.padEnd(10, ' ') + row.b;
+      r.drawTextShadow((RENDER_W - r.textWidth(line, 2)) / 2, y, line, col, 2);
+      y += 24;
+    }
+    if (!this.touchDevice) {
+      const hint = 'HOLD TAB TO KEEP IT OPEN';
+      r.drawTextShadow((RENDER_W - r.textWidth(hint, 2)) / 2, RENDER_H - 56, hint,
+        0xff909090, 2);
+    }
+  }
+
   // ---- multiplayer -----------------------------------------------------------
   // Host-authoritative: the host simulates monsters, projectiles, pickups and
   // the deathmatch scoreboard; clients send transforms + shot requests and
@@ -1573,7 +1642,18 @@ export class Game {
       else this.onHostStatus?.('PLAYER CONNECTED');
     };
     net.onPeerClose = (id) => {
-      if (!asHost) { this.onHostLost?.(); return; }
+      // Client lost the host: freeze with a clear "host disconnected" screen
+      // instead of a silently frozen game (update() bails out to the menu
+      // once the countdown runs out — main.ts wires onHostLost to reload).
+      if (!asHost) {
+        if (!this.hostLost) {
+          this.hostLost = true;
+          this.hostLostT = 4;
+          this.paused = false;
+          this.addMessage('HOST DISCONNECTED', 0xffff5040);
+        }
+        return;
+      }
       this.mpPeerLeft(id);
     };
   }
@@ -1591,6 +1671,7 @@ export class Game {
   // Drain queued net messages + host snapshot cadence. Runs even while paused.
   private mpProcess(dt: number) {
     if (!this.mpActive || !this.net) return;
+    if (this.hostLost) return; // host gone: nothing left to talk to
     while (this.mpQueue.length) {
       const { id, msg } = this.mpQueue.shift()!;
       this.mpHandle(id, msg);
@@ -1684,9 +1765,22 @@ export class Game {
   }
 
   private mpHandle(fromId: number, msg: any) {
-    if (!msg || !msg.t) return;
+    if (!msg || typeof msg.t !== 'string') return;
+    // Host: per-peer flood guard — a runaway/cheating client gets dropped
+    // messages instead of taking the whole simulation down with them.
+    if (this.mpHost && !this.mpAllow(fromId)) return;
     if (this.mpHost) this.mpHostHandle(fromId, msg);
     else this.mpClientHandle(msg);
+  }
+
+  // Host: cheap per-peer rate limit. A legit client sends 'pos' at 20 Hz plus
+  // a handful of events — 45 msgs/s is generous; beyond that we drop.
+  private mpAllow(id: number): boolean {
+    const now = performance.now();
+    if (now - (this.mpRateT[id] ?? 0) >= 1000) { this.mpRateT[id] = now; this.mpRateN[id] = 0; }
+    if ((this.mpRateN[id] ?? 0) >= 45) return false;
+    this.mpRateN[id] = (this.mpRateN[id] ?? 0) + 1;
+    return true;
   }
 
   // ---- host: authoritative handlers for client requests -----------------------
@@ -1720,20 +1814,50 @@ export class Game {
       }
       case 'pos': {
         const rp = this.remotes.find(r => r.id === id);
-        if (rp) {
-          rp.x = msg.x; rp.y = msg.y; rp.angle = msg.a;
-          rp.tx = msg.x; rp.ty = msg.y; // glide target for the host's rendering
-        }
+        if (!rp) break;
+        const x = msg.x, y = msg.y, a = msg.a;
+        // shape check: finite numbers inside the map, or the packet is garbage
+        if (typeof x !== 'number' || typeof y !== 'number' || typeof a !== 'number' ||
+            !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(a)) break;
+        if (x < 0 || x >= MAP_W || y < 0 || y >= MAP_H) break;
+        // plausibility: allow sprint (~4.5 u/s) plus latency margin, reject
+        // instant teleports. The stamp only advances on ACCEPTANCE, so a
+        // rejected packet widens the window for the next one — a burst of
+        // drops can never lock a legit client out (no death spiral). The
+        // window opens generously for the first packet and after a respawn
+        // re-seats rp at the new point.
+        const now = performance.now();
+        const dt = Math.min(5, (now - (this.mpLastPosT[id] ?? 0)) / 1000);
+        if (Math.hypot(x - rp.x, y - rp.y) > 6 * dt + 1.5) break;
+        this.mpLastPosT[id] = now;
+        rp.x = x; rp.y = y; rp.angle = ((a % 360) + 360) % 360;
+        rp.tx = x; rp.ty = y; // glide target for the host's rendering
         break;
       }
       case 'shot': {
         // Hitscan from a remote player: host validates + applies (+ PvP in DM)
         // + re-broadcasts FX
-        this.fireWeapon(msg.w, id, msg.x, msg.y, msg.a);
-        this.net!.send({ t: 'shotfx', by: id, w: msg.w }, -1);
+        const w = msg.w;
+        if (typeof w !== 'number' || w < 0 || w > 6 || (w | 0) !== w) break;
+        if (!Number.isFinite(msg.x) || !Number.isFinite(msg.y) || !Number.isFinite(msg.a)) break;
+        // fire-rate cap: 20% slack over the weapon's real cooldown
+        const now = performance.now();
+        const minMs = (WEAPON_FIRE_RATE[w] ?? 0.3) * 800;
+        if (now - (this.mpLastShot[id] ?? 0) < minMs) break;
+        this.mpLastShot[id] = now;
+        this.fireWeapon(w, id, msg.x, msg.y, msg.a);
+        this.net!.send({ t: 'shotfx', by: id, w }, -1);
         break;
       }
       case 'proj': {
+        if (msg.kind !== 0 && msg.kind !== 1) break;
+        if (!Number.isFinite(msg.x) || !Number.isFinite(msg.y) ||
+            !Number.isFinite(msg.dx) || !Number.isFinite(msg.dy)) break;
+        if (Math.hypot(msg.dx, msg.dy) > 12) break; // garbage / speed hack
+        const now = performance.now();
+        const minMs = (WEAPON_FIRE_RATE[msg.kind === 0 ? WEAPON_ROCKET_LAUNCHER : WEAPON_PLASMA] ?? 0.5) * 800;
+        if (now - (this.mpLastShot[id] ?? 0) < minMs) break;
+        this.mpLastShot[id] = now;
         const p = new Projectile();
         p.x = msg.x; p.y = msg.y; p.dx = msg.dx; p.dy = msg.dy;
         if (msg.kind === 0) { p.speed = 6; p.damage = 50; p.lifetime = 6; p.type = 0; }
@@ -1744,7 +1868,9 @@ export class Game {
         break;
       }
       case 'pickup': {
-        const pk = this.pickups[msg.i];
+        const i = msg.i;
+        if (typeof i !== 'number' || (i | 0) !== i || i < 0 || i >= this.pickups.length) break;
+        const pk = this.pickups[i];
         if (pk && pk.active) {
           pk.active = false;
           // the taken slot rests a while before the director refills it
@@ -1762,9 +1888,12 @@ export class Game {
         const rp = this.remotes.find(r => r.id === id);
         if (rp) {
           rp.alive = true; rp.hp = 100; rp.lastHitBy = 0;
-          if (msg.x !== undefined) {
+          // claimed respawn seat: finite and inside the map or we keep the old one
+          if (typeof msg.x === 'number' && Number.isFinite(msg.x) && Number.isFinite(msg.y) &&
+              msg.x >= 0 && msg.x < MAP_W && msg.y >= 0 && msg.y < MAP_H) {
             rp.x = rp.px = rp.tx = rp.rx = msg.x;
             rp.y = rp.py = rp.ty = rp.ry = msg.y;
+            this.mpLastPosT[id] = performance.now(); // reopen the pos window
           }
           this.addMessage(rp.name + ' RESPAWNED', 0xff60e060);
           this.net!.send({ t: 'respawn', p: id, x: rp.x, y: rp.y }, -1);
@@ -2039,7 +2168,7 @@ export const keys = {
   init() {
     window.addEventListener('keydown', (e) => {
       keys.current[e.code] = true;
-      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+      if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Tab'].includes(e.code)) {
         e.preventDefault();
       }
     });

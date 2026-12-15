@@ -24,7 +24,7 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 - **Three.js 3D rendering** — perspective wall cubes, sky dome with sun and drifting clouds, billboard sprites with true depth occlusion and ground shadows
 - **Realistic world lighting** — PBR materials (roughness/metalness per surface), image-based ambient light baked from the sky itself (PMREM environment map), warm sun with baked soft PCF shadows, distance fog, ACES filmic tone mapping, anisotropic filtering
 - **64×64 open world** — four districts around a central plaza: brick fortress, lava fields, hedge-maze forest, industrial yard; ring corridor along the border; ~3100 walkable cells
-- **Organic vegetation** — real low-poly 3D trees, pines, bushes, rocks and flowers (flat-shaded instanced geometry, solid trunks with connectivity-checked placement) — no Minecraft-style cube bushes
+- **Organic vegetation** — real low-poly 3D trees, pines, bushes, rocks and flowers (flat-shaded instanced geometry, solid trunks with connectivity-checked placement; collision hugs the visible bark instead of the whole grid cell) — no Minecraft-style cube bushes
 - **15 wall types** — stone, brick, metal, planks, sandstone, bars, door, cobble, mossy cobble, log, animated lava, hedges, plus **procedurally scattered obstacles** (crates, chiselled blocks, barricades) placed deterministically with a connectivity guarantee
 - **13 cute critters, endless horde** — bunny, kitty, puppy, chick, piglet, hamster, panda, koala, penguin, fennec fox, owl, frog, red panda; **continuous spawn director**: monsters trickle in forever (no fixed roster to clear) and the pace ramps up the longer you survive; weapons/meds/ammo flow in the same way. Spawns land far from players and out of their sight, a spotting critter wakes the neighbourhood, every kill pops into a fountain of blood + fur, and after the opening minutes a giant **elite** critter (4x HP, hits harder, 1.7x size) joins the bursts — putting it down drops loot
 - **7 weapons, 6 stashes** — fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG; **every gun draws from its own ammo** (bullets / shells / belts / rockets / cells / BFG cores — the HUD labels the active stash), no more shared pool
@@ -35,11 +35,11 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 - **Baked terrain floor** — per-cell grass tint, dirt/gravel/moss patches, wall-contact shadow ramps; distance fog towards the horizon haze
 - **Procedural audio** — gunshots, hits, deaths, pickups
 - **HUD** — HP, armor, ammo, kills/frags, wave counter, FPS, pixel-font bitmap text; minimap shows vegetation and monsters
-- **Robust controls** — auto-pause on focus loss, no stuck keys, Esc pauses via pointer-lock loss; touch controls + fullscreen aspect handling on phones (portrait and landscape, no letterboxing)
+- **Robust controls** — auto-pause on focus loss, no stuck keys, Esc pauses via pointer-lock loss; **fullscreen mode** (menu button or `F` — drops the browser bar; phones auto-enter on game start); touch controls + fullscreen aspect handling on phones (portrait and landscape, no letterboxing)
 - **Difficulty picker** — EASY / NORMAL / NIGHTMARE in the menu (persisted): scales the horde cap, spawn pace, monster speed and monster damage; NORMAL keeps the classic tuning
 - **Best records** — kills/time (co-op), wave+kills (survival) and frags (deathmatch) persist in `localStorage` and show up on the menu
 - **Hit-direction arrow** — a red arrow around the crosshair points at whatever just hurt you (works through the multiplayer damage channel too)
-- **Multiplayer for up to 8 players** — three modes over WebRTC data channels: **CO-OP** (endless shared horde), **SURVIVAL** (endless monster waves, arcade respawn, game over when the whole team is down) and **DEATHMATCH** (players vs players, first to 15 frags wins; a kill never ends the game — the dead player respawns at a random safe spot). Quick match with a short room code (public broker pairs players, gameplay stays P2P), or manual copy-paste codes for zero-internet LAN. See [Multiplayer](#multiplayer)
+- **Multiplayer for up to 8 players** — three modes over WebRTC data channels: **CO-OP** (endless shared horde), **SURVIVAL** (endless monster waves, arcade respawn, game over when the whole team is down) and **DEATHMATCH** (players vs players, first to 15 frags wins; a kill never ends the game — the dead player respawns at a random safe spot). Quick match with a short room code (public broker pairs players, gameplay stays P2P), or manual copy-paste codes for zero-internet LAN. The host sanity-checks every client message (rate limit, position plausibility, fire-rate caps, shape checks), clients get a clear **HOST DISCONNECTED** screen when the room dies, and holding **Tab** shows the scoreboard. See [Multiplayer](#multiplayer)
 - **Android app** — Capacitor shell around the web build; debug APK built by CI
 - **Single-file web build** — `dist/index.html` is fully self-contained and runs straight from disk (`file://`), no server needed
 
@@ -160,6 +160,8 @@ textures, sprites and sounds are all generated in code.
 | **Mouse** | Look around |
 | **Space / Left Click** | Shoot |
 | **1–7** | Select weapon (fist → BFG) |
+| **F** | Fullscreen on / off (also a menu button) |
+| **Tab** | Hold: multiplayer scoreboard |
 | **P / ESC** | Pause |
 | **R** | Restart |
 

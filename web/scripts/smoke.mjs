@@ -112,6 +112,31 @@ if (!scaleOk) {
 }
 console.log('PASS difficulty scaling', JSON.stringify(diffScale));
 
+// tree collision must hug the visible bark: free just outside the trunk
+// circle (the old full-cell test left an invisible ~0.3-wide ring where the
+// player stuck on "air" around thin trunks), blocked inside it
+const treeCol = await page.evaluate(() => {
+  const g = window.game;
+  const solid = window.PROP_SOLID;
+  for (const p of window.PROPS) {
+    if (p.type !== 0 && p.type !== 1) continue; // solid trunks only
+    const gx = Math.floor(p.x), gy = Math.floor(p.y);
+    const nx = gx + 1; // right neighbour must be walkable for the test
+    if (g.map.isWall(nx, gy) || solid[gy * 64 + nx]) continue;
+    return {
+      far: g.player.canMoveTo(p.x + 0.55, p.y), // outside 0.2+0.3: free
+      near: g.player.canMoveTo(p.x + 0.4, p.y), // inside the circle: blocked
+    };
+  }
+  return null;
+});
+const treeOk = !!treeCol && treeCol.far === true && treeCol.near === false;
+if (!treeOk) {
+  console.log('FAIL tree collision', JSON.stringify(treeCol));
+  process.exit(1);
+}
+console.log('PASS tree collision', JSON.stringify(treeCol));
+
 const pose = async (x, y, angle, pitch, arm) => {
   await page.evaluate((x, y, a, p, w) => {
     const g = window.game;

@@ -2,6 +2,7 @@ import { Game, keys } from './game.js';
 import { isTouchDevice, initTouchControls } from './touch.js';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { Net } from './net.js';
+import { PROPS, PROP_SOLID } from './map.js';
 import { MODE_COOP, MODE_SURVIVAL, MODE_DM, MODE_NAMES, setRenderAspect,
   DIFF_EASY, DIFF_NORMAL, DIFF_NIGHTMARE } from './types.js';
 
@@ -21,6 +22,9 @@ game.init(glCanvas, canvas);
 
 // Expose on window for Puppeteer / external access
 (window as any).game = game;
+// world props for the smoke test's tree-collision check (stride = MAP_W)
+(window as any).PROPS = PROPS;
+(window as any).PROP_SOLID = PROP_SOLID;
 
 // Smartphones: virtual joystick + drag look + buttons instead of mouse/keys
 const isTouch = isTouchDevice();
@@ -66,6 +70,11 @@ const startGame = () => {
   document.body.classList.add('playing');
   game.unlockAudio(); // mobile: AudioContext needs a user gesture
   grabPointerLock();
+  // phones: drop the browser bar for the whole run (this click is a user
+  // gesture, so the request is allowed); desktop toggles via menu button / F
+  if (isTouch && !document.fullscreenElement && document.documentElement.requestFullscreen) {
+    document.documentElement.requestFullscreen().catch(() => {});
+  }
   game.setRunning(true);
   game.startGameLoop();
 };
@@ -157,6 +166,27 @@ try {
   if (best.dm) parts.push('DEATHMATCH ' + best.dm.f + ' FRAGS');
   if (parts.length) $('best-line').textContent = 'BEST: ' + parts.join('  \u00b7  ');
 } catch { /* no records yet */ }
+
+// ---- fullscreen: drop the browser chrome (address bar / controls) ----------
+// Button in the menu + F key in game. iOS Safari has no element-fullscreen
+// API for divs, so the button hides itself there.
+const fsBtn = $('btn-fs') as HTMLButtonElement;
+const toggleFullscreen = () => {
+  if (document.fullscreenElement) {
+    document.exitFullscreen?.().catch(() => {});
+  } else if (document.documentElement.requestFullscreen) {
+    document.documentElement.requestFullscreen().catch(() => {});
+  }
+};
+if (!document.documentElement.requestFullscreen) fsBtn.style.display = 'none';
+fsBtn.addEventListener('click', toggleFullscreen);
+document.addEventListener('fullscreenchange', () => {
+  // keep the icon span, swap only the label text node
+  if (fsBtn.lastChild) fsBtn.lastChild.textContent =
+    document.fullscreenElement ? 'EXIT FULLSCREEN' : 'FULLSCREEN';
+  applyAspect(); // viewport shape changed with the browser bar gone
+  window.dispatchEvent(new Event('resize'));
+});
 
 $('btn-sp').addEventListener('click', startGame);
 $('btn-mp').addEventListener('click', () => showView('mp'));
@@ -306,6 +336,13 @@ document.addEventListener('mousedown', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
+  // F: toggle fullscreen (unless typing a name/code into an input)
+  const tag = (e.target as HTMLElement | null)?.tagName;
+  if (e.code === 'KeyF' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
+    e.preventDefault();
+    toggleFullscreen();
+    return;
+  }
   if (e.code === 'Space') {
     e.preventDefault();
     if (document.pointerLockElement === canvas) game.shoot();

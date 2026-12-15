@@ -92,6 +92,26 @@ async function main() {
       return false;
     };
 
+    // Walk the client to a target in <=1-unit hops: the host rejects
+    // implausible position jumps (anti-cheat), so a cross-map teleport would
+    // (rightly) be dropped — real movement never jumps like that.
+    const walkClientTo = async (tx, ty) => {
+      const from = await client.evaluate(() =>
+        ({ x: window.game.player.x, y: window.game.player.y }));
+      const hops = Math.max(1, Math.ceil(Math.hypot(tx - from.x, ty - from.y)));
+      for (let i = 1; i <= hops; i++) {
+        const f = i / hops;
+        await client.evaluate(([x, y]) => {
+          const g = window.game;
+          g.player.x = x; g.player.y = y;
+          g.mpTimer = 0; g.update(1 / 60); // force the 'pos' send now
+        }, [from.x + (tx - from.x) * f, from.y + (ty - from.y) * f]);
+        await host.evaluate(() => {
+          window.game.mpTimer = 0; window.game.update(1 / 60); // drain + apply
+        });
+      }
+    };
+
     step('setting names');
     await setValue(host, '#mp-name', 'HOSTY');
     await setValue(client, '#mp-name', 'JOINER');
@@ -176,11 +196,8 @@ async function main() {
       g.player.angle = 0; g.player.pitch = 0;
       g.player.currentWeapon = 1; g.player.shootTimer = 0; g.player.bullets = 90;
     }, lane);
-    await client.evaluate((l) => {
-      const g = window.game;
-      g.player.x = l.x + 4.5; g.player.y = l.y + 0.5;
-      g.player.angle = 180;
-    }, lane);
+    await client.evaluate(() => { window.game.player.angle = 180; });
+    await walkClientTo(lane.x + 4.5, lane.y + 0.5);
     // let the client's transform reach the host
     const lined = await poll(host, (l) => {
       const r = window.game.remotes.find((r) => r.name === 'JOINER');
@@ -227,11 +244,8 @@ async function main() {
     // ---- frag limit ends the match ----
     step('frag limit test');
     // the respawn dropped the client somewhere random — line it up again
-    await client.evaluate((l) => {
-      const g = window.game;
-      g.player.x = l.x + 4.5; g.player.y = l.y + 0.5;
-      g.player.angle = 180;
-    }, lane);
+    await client.evaluate(() => { window.game.player.angle = 180; });
+    await walkClientTo(lane.x + 4.5, lane.y + 0.5);
     const relined = await poll(host, (l) => {
       const r = window.game.remotes.find((r) => r.name === 'JOINER');
       return r && Math.abs(r.x - (l.x + 4.5)) < 0.3 && r.alive;

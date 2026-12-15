@@ -261,6 +261,33 @@ export function solidAt(gx: number, gy: number): boolean {
   return WALL_MAP[gy][gx] > 0 || PROP_SOLID[gy * MAP_W + gx] === 1;
 }
 
+// Trunk collision radius in world units — matches the rendered cylinder
+// (base radius 0.15 * prop scale <= 1.3 ≈ 0.2). The old full-cell test left
+// an invisible wall ~0.3 wider than the bark on every side, so players stuck
+// on "air" around thin trunks.
+export const TRUNK_R = 0.2;
+
+// Body of radius r at (x, y): walls block by cell (square), tree trunks by a
+// tight circle around the cell centre — collision now hugs the visible bark.
+// Out of bounds counts as solid, same recipe as solidAt().
+export function bodyFree(x: number, y: number, r: number): boolean {
+  const x0 = Math.floor(x - r), x1 = Math.floor(x + r);
+  const y0 = Math.floor(y - r), y1 = Math.floor(y + r);
+  const rr = (TRUNK_R + r) * (TRUNK_R + r);
+  for (let gy = y0; gy <= y1; gy++) {
+    if (gy < 0 || gy >= MAP_H) return false;
+    for (let gx = x0; gx <= x1; gx++) {
+      if (gx < 0 || gx >= MAP_W) return false;
+      if (WALL_MAP[gy][gx] > 0) return false;
+      if (PROP_SOLID[gy * MAP_W + gx] === 1) {
+        const tx = x - (gx + 0.5), ty = y - (gy + 0.5);
+        if (tx * tx + ty * ty < rr) return false;
+      }
+    }
+  }
+  return true;
+}
+
 function placeProps(g: Grid) {
   const rng = makeRng(0xB5070DE);
   const occupied = new Uint8Array(MAP_W * MAP_H);   // any prop on this cell

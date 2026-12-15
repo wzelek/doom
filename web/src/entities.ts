@@ -3,7 +3,7 @@ import {
   PI, ENEMY_STATS, ENEMY_BUNNY
 } from './types.js';
 import { Player } from './player.js';
-import { solidAt } from './map.js';
+import { solidAt, bodyFree as bodyFreeAt } from './map.js';
 
 export class Enemy {
   x = 0; y = 0;
@@ -55,17 +55,11 @@ export class Enemy {
   isRanged(): boolean { return this.attackRange > 2.0; }
 
   // Is a body of radius r centred at (x, y) free of walls AND tree trunks?
-  // Four-corner test, same recipe as the player's canMoveTo. Enemies used to
-  // collide as bare points checking a single cell, which let them squeeze
-  // diagonally through wall corners and slip around behind the player.
+  // Walls block by cell, trunks by a tight circle around the bark (map.bodyFree)
+  // — the old full-cell test let trees hold mobs an arm's length away from
+  // their visible trunks.
   bodyFree(x: number, y: number, r = 0.3): boolean {
-    for (const dy of [-r, r]) {
-      for (const dx of [-r, r]) {
-        if (!solidAt(Math.floor(x + dx), Math.floor(y + dy))) continue;
-        return false;
-      }
-    }
-    return true;
+    return bodyFreeAt(x, y, r);
   }
 
   // Axis-separated grid move with a body radius; returns true if either axis
@@ -217,8 +211,9 @@ export class Projectile {
     if (this.lifetime <= 0) { this.active = false; return; }
     const nx = this.x + this.dx * this.speed * dt;
     const ny = this.y + this.dy * this.speed * dt;
-    // walls and tree trunks both stop projectiles
-    if (solidAt(Math.floor(nx), Math.floor(ny))) {
+    // walls and tree trunks both stop projectiles (trunks by their bark
+    // circle, so shots skim past a thin trunk instead of dying on air)
+    if (!bodyFreeAt(nx, ny, 0.08)) {
       this.active = false; return;
     }
     this.x = nx; this.y = ny;

@@ -123,6 +123,16 @@ Other messages: `welcome`, `shoot`, `hit`, `pickup`, `pkup`, `dead`, `respawn`,
   (pmndrs threejs-journey look).
 - Phone fullscreen aspect fix (stage fills viewport, internal resolution
   follows device aspect — no 4:3 letterbox, no stretch).
+- **Browser fullscreen mode**: `#btn-fs` menu button + `F` key (phones
+  auto-enter on game start); `fullscreenchange` re-runs `applyAspect`.
+- Tree-trunk collision hugs the visible bark (`map.bodyFree`: walls by cell,
+  trunks by a `TRUNK_R=0.2` circle around the cell centre) — no more getting
+  stuck on invisible air around thin trunks.
+- MP robustness: per-peer message rate limit (45/s), position plausibility
+  (sprint + latency window, stamp advances only on accept — no lockout),
+  fire-rate caps, shape/bounds checks on every client message; clients get a
+  **HOST DISCONNECTED** countdown screen instead of a frozen game; `Tab`
+  holds a full-screen scoreboard.
 - Menu cleaned of Three.js/procedural-marketing text.
 
 ## 5. Backlog — what to add / improve / test
@@ -155,17 +165,21 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
 5. **Run the E2E suites in CI** — ✅ **done**: the `e2e` job in `build.yml`
    runs mp/dm/survival suites + smoke after the typecheck job on every push.
    (Still worth extending: mobile-viewport and 8-player suites below.)
-6. **Host migration / reconnect**: if the host drops, the room dies. At minimum
-   detect it and show a clear "host disconnected" screen instead of a frozen
-   game.
+6. **Host migration / reconnect** — ✅ **done** (detection level): clients get
+   a clear **HOST DISCONNECTED** countdown screen (`Game.hostLost`, frozen sim
+   + overlay, `onHostLost` → menu) instead of a frozen game. Still open: real
+   migration (elect a new host and continue the room).
 7. **Snapshot bandwidth**: `es` sends all 60 slots every tick. Delta-encode or
    send only `inPlay` slots with explicit indices (matters for 8 players on
    mobile networks).
-8. **Input validation**: the host trusts client `shoot`/`pickup` messages —
-   add cheap sanity checks (rate limit, position plausibility) to stop trivial
-   cheating; also validate message shape to avoid crashes on malformed data.
-9. **DM polish**: scoreboard overlay on `Tab`, map/mode vote between rounds,
-   spectate after death instead of static cam.
+8. **Input validation** — ✅ **done**: host-side `mpAllow()` rate limit
+   (45 msgs/s per peer), position plausibility with a self-healing window,
+   fire-rate caps on `shot`/`proj`, shape/bounds checks on `pickup`/`respawn`
+   and finite-number guards everywhere. Still open: walkability checks on the
+   claimed position (currently stops teleports, not wall-clipping).
+9. **DM polish** — scoreboard overlay on `Tab` ✅ **done** (`drawScoreboard`,
+   Tab held). Still open: map/mode vote between rounds, spectate after death
+   instead of static cam.
 
 ### P2 — graphics/perf/audio
 10. **Performance on low-end phones**: measure FPS in the smoke test (add an
