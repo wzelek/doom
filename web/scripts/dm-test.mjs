@@ -83,7 +83,9 @@ async function main() {
         await p.evaluate(() => { window.game.update(1 / 60); });
       }
     };
-    const poll = async (page, fn, arg, timeoutMs = 8000) => {
+    // 20 s default: CI runners are slow and manual ticks stretch every
+    // wall-clock window (8 s used to expire on loaded runners)
+    const poll = async (page, fn, arg, timeoutMs = 20000) => {
       const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline) {
         await tick();
@@ -351,12 +353,14 @@ async function main() {
     step('round-end vote');
     await host.evaluate(() => window.game.handleKey('2', true));
     await client.evaluate(() => window.game.handleKey('2', true));
+    // generous timeout: CI runners are slow and the auto-start needs both
+    // votes to travel (client -> host) plus a reset round-trip back
     const voteHost = await poll(host, () =>
-      window.game.mpMode === 1 && !window.game.victoryScreen, undefined, 8000);
+      window.game.mpMode === 1 && !window.game.victoryScreen, undefined, 20000);
     check('unanimous vote auto-starts the next round (SURVIVAL)', voteHost,
       await host.evaluate(() => 'mode=' + window.game.mpMode));
     const voteClient = await poll(client, () =>
-      window.game.mpMode === 1 && !window.game.victoryScreen, undefined, 8000);
+      window.game.mpMode === 1 && !window.game.victoryScreen, undefined, 20000);
     check('client follows the voted mode via reset', voteClient,
       await client.evaluate(() => 'mode=' + window.game.mpMode));
 

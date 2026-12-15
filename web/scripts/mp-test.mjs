@@ -101,7 +101,9 @@ async function main() {
         await p.evaluate(() => { window.game.update(1 / 60); });
       }
     };
-    const poll = async (page, fn, arg, timeoutMs = 8000) => {
+    // 20 s default: CI runners are slow and manual ticks stretch every
+    // wall-clock window (8 s used to expire on loaded runners)
+    const poll = async (page, fn, arg, timeoutMs = 20000) => {
       const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline) {
         await tick();
