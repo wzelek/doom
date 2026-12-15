@@ -360,14 +360,15 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
   client take, director refill) — touch `checkPickups`/`activatePickup`/
   `mpApplySnap` together or the flaky "pickup sync" check in mp-test will
   return.
-- **dm-test walk-#2 stall is a known residual flake** (~30% under load):
-  after the respawn re-seat, the long walk back to the lane sometimes has
-  every `pos` rejected for ~20 s (rp frozen at the seat, plausibility
-  window capped at 5 s). Mitigations already in: flood-guard control types,
-  20 s poll windows, 25 ms walk pacing. Root cause not fully pinned; the
-  product path itself is sound (real clients move in tiny steps and never
-  trip the window). If it bites again: instrument the pos case (reject
-  reason + stamp age) before touching game code.
+- **dm-test walk-#2 stall — resolved test-side** (`cc5a2a0`): the long
+  post-respawn walk can stall on loaded runners because the host's
+  plausibility window caps at ~31 units (5 s x sprint) while the
+  manual-tick walk covers 36 units at ~40 u/s in client terms — once rp
+  falls behind the window can never re-close. Test artifact, not a game
+  bug (real clients move in tiny steps). The test now re-seats rp beside
+  the client and pushes one hop on relined-poll failure; CI green on the
+  fix commit. Earlier mitigations kept: flood-guard control types, 20 s
+  poll windows, 25 ms walk pacing.
 - **The host flood guard never drops control messages**: `mpHandle` rate-
   limits only the chatty types (pos/shot/proj) — join/respawn/vote/newgame/
   pickup/dead always pass. Dropping a one-shot control message breaks the
