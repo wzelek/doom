@@ -7,7 +7,8 @@ import { RENDER_W, RENDER_H, PI, MAX_ENEMIES, MAX_PLAYERS, MOUSE_SENS,
   PICKUP_PLASMA_GUN, PICKUP_BFG, PICKUP_ROCKET_AMMO, PICKUP_PLASMA_AMMO,
   PICKUP_BFG_AMMO,
   MODE_COOP, MODE_SURVIVAL, MODE_DM, MODE_NAMES, FRAG_LIMIT,
-  DM_RESPAWN_DELAY, COOP_RESPAWN_DELAY, ENEMY_FLUFF } from './types.js';
+  DM_RESPAWN_DELAY, COOP_RESPAWN_DELAY, ENEMY_FLUFF,
+  DIFF_NORMAL, DIFFICULTY_MUL } from './types.js';
 import { Player } from './player.js';
 import { Enemy, Projectile, Pickup, Particle } from './entities.js';
 import { Map, WALL_MAP, PLAYER_START, ENEMY_SPAWNS,
@@ -47,7 +48,7 @@ export class RemotePlayer {
   rx = PLAYER_START.x; ry = PLAYER_START.y;   // render position (lerped px->tx)
   snapT = 1;            // interp progress 0..1
   animT = 0; frame = 0;
-  pendingHits: { amt: number; by: number }[] = []; // host: queued for broadcast
+  pendingHits: { amt: number; by: number; x?: number; y?: number }[] = []; // host: queued for broadcast
 
   constructor(id: number, name: string) { this.id = id; this.name = name; }
 
@@ -55,10 +56,11 @@ export class RemotePlayer {
   // host is authoritative, so it also applies the damage locally and queues
   // a phit event; clients only ever subtract from rm.hp via phit.
   // byId: which player dealt it (0 = environment/enemies) — drives frag
-  // attribution in deathmatch.
-  takeHit(dmg: number, _fromX?: number, _fromY?: number, byId = 0) {
+  // attribution in deathmatch. (fromX, fromY) = damage source position,
+  // forwarded so the victim's client can show the hit-direction arrow.
+  takeHit(dmg: number, fromX?: number, fromY?: number, byId = 0) {
     const d = Math.round(dmg);
-    this.pendingHits.push({ amt: d, by: byId });
+    this.pendingHits.push({ amt: d, by: byId, x: fromX, y: fromY });
     if (byId) this.lastHitBy = byId;
     this.hp = Math.max(0, this.hp - d);
   }
@@ -118,6 +120,7 @@ export class Game {
   private pickupTimer = 0;                   // continuous pickup director timer
   private pkCooldown: number[] = [];          // slot: gameTime until it may respawn
   private pkPending = new Set<number>();     // client: locally taken, awaiting sync
+  difficulty = DIFF_NORMAL;                 // menu-selected, persisted in localStorage
   private respawnTimer = 0;                  // own respawn countdown (MP)
   private winnerName = '';                   // deathmatch winner
   private killerName = '';                   // who fragged me (death screen)
@@ -240,6 +243,7 @@ export class Game {
         if (!slot) break;
         const [sx, sy] = this.nudgeSpawn(slot, x, y);
         slot.reset(sx, sy, this.hordeType());
+        this.applyDifficulty(slot);
       }
     }
     this.spawnTimer = this.spawnInterval();
@@ -247,14 +251,50 @@ export class Game {
 
   // Seconds between spawns: starts relaxed, tightens the longer you survive.
   private spawnInterval(): number {
-    return Math.max(0.8, 4.5 - this.gameTime * 0.035);
+    const base = Math.max(0.8, 4.5 - this.gameTime * 0.035);
+    return Math.max(0.4, base * this.diffMul()[1]);
   }
 
   // Concurrent monster cap grows with time (and with every extra player).
   private hordeCap(): number {
     const players = this.mpActive ? this.aliveTargets().length : 1;
-    return Math.min(MAX_ENEMIES,
-      18 + 3 * Math.max(0, players - 1) + Math.floor(this.gameTime / 30));
+    const raw = 18 + 3 * Math.max(0, players - 1) + Math.floor(this.gameTime / 30);
+    return Math.min(MAX_ENEMIES, Math.max(4, Math.round(raw * this.diffMul()[0])));
+  }
+
+  // [cap, interval, speed, damage] multipliers for the selected difficulty.
+  private diffMul(): [number, number, number, number] {
+    return DIFFICULTY_MUL[this.difficulty] ?? DIFFICULTY_MUL[DIFF_NORMAL];
+  }
+
+  // Re-tune a freshly spawned critter for the current difficulty. Called
+  // right after reset() (which restores base stats), so no compounding.
+  private applyDifficulty(e: Enemy) {
+    const m = this.diffMul();
+    e.moveSpeed *= m[2];
+    e.dmgMul = m[3];
+  }
+
+  // Persist the run's record for its mode (menu shows the bests).
+  private saveBest() {
+    try {
+      const key = 'doomcraft:best';
+      const best: Record<string, { f?: number; w?: number; k?: number; t?: number }> =
+        JSON.parse(localStorage.getItem(key) || '{}');
+      if (this.mpMode === MODE_DM) {
+        const f = this.player.frags;
+        if (!best.dm || f > (best.dm.f ?? -1)) best.dm = { f };
+      } else if (this.mpMode === MODE_SURVIVAL) {
+        const rec = { w: this.wave, k: this.player.kills };
+        const old = best.surv;
+        if (!old || rec.w > (old.w ?? -1) ||
+            (rec.w === old.w && rec.k > (old.k ?? -1))) best.surv = rec;
+      } else {
+        const rec = { k: this.player.kills, t: Math.floor(this.gameTime) };
+        if (!best.coop || rec.k > (best.coop.k ?? -1)) best.coop = rec;
+      }
+      localStorage.setItem(key, JSON.stringify(best));
+    } catch { /* storage unavailable (private mode / file://) */ }
   }
 
   // Critter mix ramps with elapsed time (same curve as the survival waves).
@@ -551,7 +591,7 @@ export class Game {
   private pvpDamage(tgt: Player | RemotePlayer, dmg: number, byId: number,
                     fx?: number, fy?: number) {
     if (tgt instanceof Player) this.damagePlayer(dmg, fx, fy, byId);
-    else tgt.takeHit(dmg, undefined, undefined, byId);
+    else tgt.takeHit(dmg, fx, fy, byId);
   }
 
   // Apply damage to enemy `idx` from shooter `byId`, with kill bookkeeping
@@ -781,6 +821,7 @@ export class Game {
       if (!slot) break;
       const [sx, sy] = this.nudgeSpawn(slot, x, y);
       slot.reset(sx, sy, this.waveType(n));
+      this.applyDifficulty(slot);
     }
   }
 
@@ -881,6 +922,7 @@ export class Game {
       for (const r of this.remotes) if (r.alive) { anyAlive = true; break; }
     if (anyAlive) return;
     this.gameOverScreen = true;
+    this.saveBest(); // whole team down: the run is over, keep the record
     this.soundManager.playEnemyDeath();
     this.net!.send({ t: 'gameover', wv: this.wave }, -1);
   }
@@ -970,6 +1012,7 @@ export class Game {
         this.player.deaths++;
         this.deathScreen = true;
         this.respawnTimer = this.mpMode === MODE_DM ? DM_RESPAWN_DELAY : COOP_RESPAWN_DELAY;
+        if (!this.mpActive) this.saveBest(); // SP: endless run ends here
         this.net!.send({ t: 'dead' });
       }
       return;
@@ -1010,7 +1053,7 @@ export class Game {
         p.x = e.x; p.y = e.y;
         p.dx = dx / d; p.dy = dy / d;
         p.speed = 4.5;
-        p.damage = Math.min(25, e.damage); // fireballs hurt a bit less
+        p.damage = Math.min(25, e.damage) * e.dmgMul; // fireballs hurt a bit less
         p.lifetime = 4;
         p.active = true; p.owner = 0; p.type = 2;
         this.projectiles.push(p);
@@ -1036,7 +1079,7 @@ export class Game {
     if (this.mpActive && this.mpHost) {
       for (const r of this.remotes) {
         for (const h of r.pendingHits)
-          this.net!.send({ t: 'phit', p: r.id, amt: h.amt, by: h.by });
+          this.net!.send({ t: 'phit', p: r.id, amt: h.amt, by: h.by, x: h.x, y: h.y });
         r.pendingHits.length = 0;
         if (r.alive && r.hp <= 0) this.hostKillRemote(r, r.lastHitBy);
       }
@@ -1078,7 +1121,7 @@ export class Game {
             this.spawnExplosion(p.x, p.y);
             if (tgt instanceof Player)
               this.damagePlayer(p.damage, p.x - p.dx, p.y - p.dy); // shove along the bolt's flight
-            else tgt.takeHit(p.damage); // queued, broadcast as phit
+            else tgt.takeHit(p.damage, p.x - p.dx, p.y - p.dy); // queued, broadcast as phit
             break;
           }
         }
@@ -1206,6 +1249,7 @@ export class Game {
     this.winnerName = name;
     this.victoryScreen = true;
     this.deathScreen = false;
+    this.saveBest();
     this.soundManager.playVictory();
     this.net!.send({ t: 'dmwin', p: id, name }, -1);
   }
@@ -1705,7 +1749,7 @@ export class Game {
       }
       case 'phit': {
         if (msg.p === this.myId) {
-          this.damagePlayer(msg.amt, undefined, undefined, msg.by ?? 0);
+          this.damagePlayer(msg.amt, msg.x, msg.y, msg.by ?? 0);
         } else {
           const rm = this.remotes.find(r => r.id === msg.p);
           if (rm) rm.hp = Math.max(0, rm.hp - msg.amt);
@@ -1758,6 +1802,7 @@ export class Game {
         if (!this.victoryScreen) {
           this.victoryScreen = true;
           this.deathScreen = false;
+          this.saveBest();
           this.soundManager.playVictory();
         }
         break;
@@ -1767,6 +1812,7 @@ export class Game {
         if (!this.gameOverScreen) {
           this.gameOverScreen = true;
           this.deathScreen = false;
+          this.saveBest(); // client side: keep our own record too
           this.soundManager.playEnemyDeath();
         }
         break;

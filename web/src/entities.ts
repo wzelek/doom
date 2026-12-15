@@ -12,6 +12,7 @@ export class Enemy {
   state = ENTITY_IDLE;
   inPlay = false;        // slot occupied by a live/wave monster (pool slots idle otherwise)
   damage = 8; moveSpeed = 1.5;
+  dmgMul = 1;            // difficulty multiplier applied to this critter's hits
   sightRange = 15; attackRange = 1.5;
   attackCooldown = 0;
   damageDealt = 0;
@@ -36,6 +37,7 @@ export class Enemy {
     this.attackCooldown = s[5]; this.deathTimer = s[7];
     this.state = ENTITY_IDLE; this.hitFlash = 0; this.killCounted = false;
     this.animPhase = 0; this.windupTimer = 0; this.fireRequest = false;
+    this.dmgMul = 1; // spawn sites re-apply the difficulty multiplier
     this.targetX = x; this.targetY = y;
     this.inPlay = true; this.alerted = false; this.alertNotified = false;
     this.wanderT = 0; this.wanderX = x; this.wanderY = y; this.stuckT = 0;
@@ -129,8 +131,8 @@ export class Enemy {
             this.fireRequest = true; // game spawns the fireball toward the player
           } else {
             // Melee release (takeHit respects i-frames; source pos = knockback)
-            player.takeHit(this.damage, this.x, this.y);
-            this.damageDealt = Math.floor(this.damage);
+            player.takeHit(this.damage * this.dmgMul, this.x, this.y);
+            this.damageDealt = Math.floor(this.damage * this.dmgMul);
           }
         }
       } else if (dist <= this.attackRange && this.attackCooldown <= 0) {

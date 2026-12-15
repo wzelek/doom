@@ -136,6 +136,19 @@ export const WEAPON_ROCKET_LAUNCHER = 4;
 export const WEAPON_PLASMA = 5;
 export const WEAPON_BFG = 6;
 
+// Difficulty (chosen in the menu, persisted in localStorage). Multipliers:
+// [horde cap, spawn interval, enemy speed, enemy damage] — everything is 1.0
+// on NORMAL, so NORMAL plays exactly like the classic tuning.
+export const DIFF_EASY = 0;
+export const DIFF_NORMAL = 1;
+export const DIFF_NIGHTMARE = 2;
+export const DIFFICULTY_NAMES = ['EASY', 'NORMAL', 'NIGHTMARE'];
+export const DIFFICULTY_MUL: Record<number, [number, number, number, number]> = {
+  [DIFF_EASY]: [0.7, 1.5, 0.85, 0.6],
+  [DIFF_NORMAL]: [1, 1, 1, 1],
+  [DIFF_NIGHTMARE]: [1.4, 0.6, 1.2, 1.5],
+};
+
 // Entity states
 export const ENTITY_IDLE = 0;
 export const ENTITY_WALKING = 1;

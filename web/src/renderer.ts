@@ -236,6 +236,29 @@ export class Renderer {
     this.drawPlate(10, RENDER_H - 28, this.textWidth(killText, 2) + 12, 19);
     this.drawTextShadow(16, RENDER_H - 22, killText, 0xffd0d0d0, 2);
     this.drawCrosshair(hitMarker);
+    this.drawHitDir(player);
+  }
+
+  // Red arrow circling the crosshair, pointing at whatever just hurt you
+  // (relative bearing in player.hitDir, 0 = straight ahead). Fades out with
+  // hitDirT — hit from off-screen no longer leaves you guessing.
+  private drawHitDir(player: Player) {
+    if (player.hitDirT <= 0) return;
+    const ctx = this.ctx;
+    const a = player.hitDir * PI / 180;
+    const R = Math.min(RENDER_W, RENDER_H) * 0.30;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, player.hitDirT / 0.35);
+    ctx.translate(RENDER_W / 2, RENDER_H / 2);
+    ctx.rotate(a);
+    ctx.fillStyle = '#ff3838';
+    ctx.beginPath();
+    ctx.moveTo(0, -R - 8);   // tip points away from the centre
+    ctx.lineTo(-7, -R + 2);
+    ctx.lineTo(7, -R + 2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
   }
 
   // Weapon sprite drawn as chunky pixel gun in bottom-center (procedural, 4x scale)

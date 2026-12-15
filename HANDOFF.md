@@ -133,13 +133,19 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
    (damage tiers), a boss/elite critter variant (bigger sprite, more HP,
    unique drop), and 2–3 new critter species (the `CRITTERS` table + atlas
    slots make this cheap).
-2. **Difficulty settings** (menu toggle: easy/normal/nightmare → multiplies
-   `hordeCap`, spawn interval, enemy speed). Currently difficulty is purely
-   time-driven.
-3. **Feedback when hit from off-screen** (damage direction indicator) — hits
-   from behind are currently hard to localize.
-4. **Persistence**: high scores / best survival time in `localStorage`
-   (nothing persists today), shown on the menu.
+2. **Difficulty settings** — ✅ **done**: EASY/NORMAL/NIGHTMARE picker in the
+   menu (persisted in `localStorage`), multipliers `[cap, interval, speed,
+   damage]` in `DIFFICULTY_MUL` (`types.ts`), applied by `diffMul()` /
+   `applyDifficulty()` in `game.ts`. Remaining idea: expose it in MP (host's
+   choice propagates via `welcome` like the mode does).
+3. **Feedback when hit from off-screen** — ✅ **done**: red arrow around the
+   crosshair (`Player.hitDir/hitDirT`, `Renderer.drawHitDir`); source
+   position is threaded through `RemotePlayer.takeHit` → `phit` so MP clients
+   see it too. Remaining idea: different color/shape for PvP vs monsters.
+4. **Persistence** — ✅ **done**: `localStorage` key `doomcraft:best`
+   (`{coop:{k,t}, surv:{w,k}, dm:{f}}`), saved on SP death / team wipe /
+   DM win (host + client), shown as `#best-line` on the menu. Remaining
+   idea: a full leaderboard screen, or per-difficulty records.
 
 ### P1 — multiplayer robustness
 5. **Run the E2E suites in CI** — ✅ **done**: the `e2e` job in `build.yml`

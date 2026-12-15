@@ -36,6 +36,9 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 - **Procedural audio** — gunshots, hits, deaths, pickups
 - **HUD** — HP, armor, ammo, kills/frags, wave counter, FPS, pixel-font bitmap text; minimap shows vegetation and monsters
 - **Robust controls** — auto-pause on focus loss, no stuck keys, Esc pauses via pointer-lock loss; touch controls + fullscreen aspect handling on phones (portrait and landscape, no letterboxing)
+- **Difficulty picker** — EASY / NORMAL / NIGHTMARE in the menu (persisted): scales the horde cap, spawn pace, monster speed and monster damage; NORMAL keeps the classic tuning
+- **Best records** — kills/time (co-op), wave+kills (survival) and frags (deathmatch) persist in `localStorage` and show up on the menu
+- **Hit-direction arrow** — a red arrow around the crosshair points at whatever just hurt you (works through the multiplayer damage channel too)
 - **Multiplayer for up to 8 players** — three modes over WebRTC data channels: **CO-OP** (endless shared horde), **SURVIVAL** (endless monster waves, arcade respawn, game over when the whole team is down) and **DEATHMATCH** (players vs players, first to 15 frags wins; a kill never ends the game — the dead player respawns at a random safe spot). Quick match with a short room code (public broker pairs players, gameplay stays P2P), or manual copy-paste codes for zero-internet LAN. See [Multiplayer](#multiplayer)
 - **Android app** — Capacitor shell around the web build; debug APK built by CI
 - **Single-file web build** — `dist/index.html` is fully self-contained and runs straight from disk (`file://`), no server needed

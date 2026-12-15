@@ -36,6 +36,37 @@ const webgl = await page.evaluate(() => {
 });
 console.log('page:', JSON.stringify(webgl));
 
+// menu checks: difficulty picker (state + persistence) and the best-records
+// line (seeded records -> reloaded page must display them)
+const menu = await page.evaluate(() => {
+  const g = window.game;
+  const out = { defaultDiff: g.difficulty };
+  document.getElementById('diff-nightmare').click();
+  out.afterClick = g.difficulty;
+  out.persisted = localStorage.getItem('doomcraft:diff');
+  out.selClass = document.getElementById('diff-nightmare').classList.contains('sel');
+  localStorage.setItem('doomcraft:best', JSON.stringify({
+    coop: { k: 42, t: 311 }, surv: { w: 6, k: 55 }, dm: { f: 13 },
+  }));
+  return out;
+});
+await page.reload({ waitUntil: 'networkidle0', timeout: 20000 });
+await new Promise(r => setTimeout(r, 500));
+const afterReload = await page.evaluate(() => ({
+  diff: window.game.difficulty,
+  bestLine: document.getElementById('best-line').textContent,
+}));
+// back to NORMAL so the screenshot phase plays classic tuning
+await page.evaluate(() => document.getElementById('diff-normal').click());
+const menuOk = menu.defaultDiff === 1 && menu.afterClick === 2 &&
+  menu.persisted === '2' && menu.selClass && afterReload.diff === 2 &&
+  afterReload.bestLine.includes('BEST: CO-OP 42 KILLS') &&
+  afterReload.bestLine.includes('SURVIVAL WAVE 6') &&
+  afterReload.bestLine.includes('DEATHMATCH 13 FRAGS');
+console.log('menu:', JSON.stringify({ ...menu, ...afterReload }));
+if (!menuOk) { console.log('FAIL menu: difficulty/best-records checks'); process.exit(1); }
+console.log('PASS menu: difficulty picker + persistence + best-records line');
+
 // start single player, then pose the camera and render manually
 await page.evaluate(() => {
   document.getElementById('overlay').style.display = 'none';
@@ -44,6 +75,42 @@ await page.evaluate(() => {
   g.startGameLoop();
 });
 await new Promise(r => setTimeout(r, 500));
+
+// hit-direction arrow: a hit from due north while facing east (angle 0)
+// must record a +90 deg relative bearing with a live timer
+const hitDir = await page.evaluate(() => {
+  const p = window.game.player;
+  p.angle = 0; p.hurtTimer = 0; p.hitDirT = 0;
+  p.takeHit(5, p.x, p.y + 5);
+  return { dir: p.hitDir, t: p.hitDirT, hurt: p.hurtTimer > 0 };
+});
+if (hitDir.dir !== 90 || hitDir.t <= 0 || !hitDir.hurt) {
+  console.log('FAIL hit-direction indicator', JSON.stringify(hitDir));
+  process.exit(1);
+}
+console.log('PASS hit-direction indicator', JSON.stringify(hitDir));
+
+// difficulty really scales the horde: cap grows and the spawn gap shrinks
+// from EASY -> NORMAL -> NIGHTMARE (private methods exist at runtime)
+const diffScale = await page.evaluate(() => {
+  const g = window.game;
+  const out = {};
+  for (const [name, d] of [['easy', 0], ['normal', 1], ['nightmare', 2]]) {
+    g.difficulty = d;
+    out[name] = { cap: g.hordeCap(), iv: +g.spawnInterval().toFixed(2) };
+  }
+  g.difficulty = 1;
+  return out;
+});
+const scaleOk = diffScale.easy.cap < diffScale.normal.cap &&
+  diffScale.normal.cap < diffScale.nightmare.cap &&
+  diffScale.easy.iv > diffScale.normal.iv &&
+  diffScale.normal.iv > diffScale.nightmare.iv;
+if (!scaleOk) {
+  console.log('FAIL difficulty scaling', JSON.stringify(diffScale));
+  process.exit(1);
+}
+console.log('PASS difficulty scaling', JSON.stringify(diffScale));
 
 const pose = async (x, y, angle, pitch, arm) => {
   await page.evaluate((x, y, a, p, w) => {

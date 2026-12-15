@@ -14,6 +14,8 @@ export class Player {
   frags = 0; deaths = 0;   // deathmatch scoreboard (persist across respawns)
   // Combat feedback / progression
   hurtTimer = 0;          // >0: i-frames after taking damage (drives red flash)
+  hitDir = 0;             // relative bearing of the last damage source (deg, 0 = ahead)
+  hitDirT = 0;            // seconds left to show the hit-direction arrow
   ownsShotgun = true; ownsRocket = false; ownsPlasma = false; ownsBfg = false;
   shotsFired = 0; shotsHit = 0;
 
@@ -29,6 +31,7 @@ export class Player {
     this.kills = 0;
     this.frags = 0; this.deaths = 0;
     this.hurtTimer = 0;
+    this.hitDirT = 0;
     this.ownsShotgun = true; this.ownsRocket = false; this.ownsPlasma = false; this.ownsBfg = false;
     this.shotsFired = 0; this.shotsHit = 0;
   }
@@ -47,6 +50,13 @@ export class Player {
       const kx = this.x - fromX, ky = this.y - fromY;
       const kd = Math.hypot(kx, ky);
       if (kd > 0.01) this.kick(kx / kd * 4, ky / kd * 4);
+      // hit-direction arrow: bearing of the source relative to where we face
+      const srcDeg = Math.atan2(fromY - this.y, fromX - this.x) * 180 / PI;
+      let rel = srcDeg - this.angle;
+      while (rel > 180) rel -= 360;
+      while (rel < -180) rel += 360;
+      this.hitDir = rel;
+      this.hitDirT = 1.0;
     }
   }
 
@@ -112,6 +122,7 @@ export class Player {
     else if (dy !== 0) this.vy = 0;
 
     if (this.hurtTimer > 0) this.hurtTimer -= dt;
+    if (this.hitDirT > 0) this.hitDirT -= dt;
     if (this.shootTimer > 0) this.shootTimer -= dt;
     if (this.weaponTimer > 0) {
       this.weaponTimer -= dt;

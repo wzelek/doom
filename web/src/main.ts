@@ -2,7 +2,8 @@ import { Game, keys } from './game.js';
 import { isTouchDevice, initTouchControls } from './touch.js';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { Net } from './net.js';
-import { MODE_COOP, MODE_SURVIVAL, MODE_DM, MODE_NAMES, setRenderAspect } from './types.js';
+import { MODE_COOP, MODE_SURVIVAL, MODE_DM, MODE_NAMES, setRenderAspect,
+  DIFF_EASY, DIFF_NORMAL, DIFF_NIGHTMARE } from './types.js';
 
 // Two layered canvases in #stage: the 3D world (WebGL/three.js) below and the
 // transparent 2D HUD canvas on top. Both are 512x384 internally and upscaled
@@ -122,6 +123,40 @@ const urlMode = new URLSearchParams(window.location.search).get('mode');
 if (urlMode === 'dm') setMode(MODE_DM);
 else if (urlMode === 'survival') setMode(MODE_SURVIVAL);
 setMode(mpModeSel);
+
+// ---- difficulty picker (persisted; scales horde cap, spawn pace, enemy
+// speed and enemy damage — NORMAL keeps the classic tuning, mul = 1) ----
+let diffSel = DIFF_NORMAL;
+try {
+  const v = parseInt(localStorage.getItem('doomcraft:diff') ?? '', 10);
+  if (v === DIFF_EASY || v === DIFF_NORMAL || v === DIFF_NIGHTMARE) diffSel = v;
+} catch { /* storage unavailable */ }
+const diffButtons: Record<number, HTMLElement> = {
+  [DIFF_EASY]: $('diff-easy'), [DIFF_NORMAL]: $('diff-normal'),
+  [DIFF_NIGHTMARE]: $('diff-nightmare'),
+};
+const setDiff = (d: number) => {
+  diffSel = d;
+  for (const k of Object.keys(diffButtons))
+    diffButtons[+k].classList.toggle('sel', +k === d);
+  game.difficulty = d;
+  try { localStorage.setItem('doomcraft:diff', String(d)); } catch { /* ignore */ }
+};
+diffButtons[DIFF_EASY].addEventListener('click', () => setDiff(DIFF_EASY));
+diffButtons[DIFF_NORMAL].addEventListener('click', () => setDiff(DIFF_NORMAL));
+diffButtons[DIFF_NIGHTMARE].addEventListener('click', () => setDiff(DIFF_NIGHTMARE));
+setDiff(diffSel);
+
+// ---- best records from previous runs (written by the game on run end) ----
+try {
+  const best = JSON.parse(localStorage.getItem('doomcraft:best') || '{}');
+  const mmss = (t: number) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
+  const parts: string[] = [];
+  if (best.coop) parts.push('CO-OP ' + best.coop.k + ' KILLS ' + mmss(best.coop.t || 0));
+  if (best.surv) parts.push('SURVIVAL WAVE ' + best.surv.w + ' (' + best.surv.k + ' KILLS)');
+  if (best.dm) parts.push('DEATHMATCH ' + best.dm.f + ' FRAGS');
+  if (parts.length) $('best-line').textContent = 'BEST: ' + parts.join('  \u00b7  ');
+} catch { /* no records yet */ }
 
 $('btn-sp').addEventListener('click', startGame);
 $('btn-mp').addEventListener('click', () => showView('mp'));
