@@ -191,6 +191,7 @@ try {
   if (best.coop) parts.push('CO-OP ' + best.coop.k + ' KILLS ' + mmss(best.coop.t || 0));
   if (best.surv) parts.push('SURVIVAL WAVE ' + best.surv.w + ' (' + best.surv.k + ' KILLS)');
   if (best.dm) parts.push('DEATHMATCH ' + best.dm.f + ' FRAGS');
+  if (best.coins) parts.push('COINS ' + best.coins.k);
   if (parts.length) $('best-line').textContent = 'BEST: ' + parts.join('  \u00b7  ');
 } catch { /* no records yet */ }
 

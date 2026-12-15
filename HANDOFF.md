@@ -148,7 +148,9 @@ Other messages: `welcome`, `shoot`, `hit`, `pickup`, `pkup`, `dead`, `respawn`,
   (enemies + DM players; host-authoritative via `nova`/`novafx` messages),
   fired with the X key or the NVA touch button in the right corner (visible
   only while a charge is held). Crystals are excluded from the DM pickup
-  pool: invulnerability would break the frag race.
+  pool: invulnerability would break the frag race. Collectibles pop a
+  sparkle burst in their color; the richest coin run ever persists in
+  `localStorage` and shows on the menu best line.
 - **Bright sky menu**: light glass card over a sky-gradient overlay (sun +
   cloud wisps), light keycaps/buttons; tagline "Chunky pixels. Big guns."
 - **Auto-fullscreen on rotation**: touch devices request fullscreen +

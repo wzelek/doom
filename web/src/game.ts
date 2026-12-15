@@ -268,8 +268,10 @@ export class Game {
   saveBest() {
     try {
       const key = 'doomcraft:best';
-      const best: Record<string, { f?: number; w?: number; k?: number; t?: number }> =
-        JSON.parse(localStorage.getItem(key) || '{}');
+      const best: Record<string, { f?: number; w?: number; k?: number; t?: number;
+        coins?: number }> = JSON.parse(localStorage.getItem(key) || '{}');
+      // coins are a cross-mode souvenir: the richest run ever shows on the menu
+      if (this.coins > (best.coins?.k ?? -1)) best.coins = { k: this.coins };
       if (this.mpMode === MODE_DM) {
         const f = this.player.frags;
         if (!best.dm || f > (best.dm.f ?? -1)) best.dm = { f };
@@ -499,6 +501,22 @@ export class Game {
       p.r = 150 + Math.floor(Math.random() * 80);
       p.g = 10 + Math.floor(Math.random() * 20);
       p.b = 10 + Math.floor(Math.random() * 15);
+      this.particles.push(p);
+    }
+  }
+
+  // Collectible pickup sparkle: a little upward burst in the item's color.
+  spawnCollectFx(x: number, y: number, r: number, g: number, b: number) {
+    for (let i = 0; i < 10; i++) {
+      const p = new Particle();
+      const a = Math.random() * 2 * PI;
+      const sp = 0.5 + Math.random() * 1.2;
+      p.x = x; p.y = y; p.z = 0.25 + Math.random() * 0.4;
+      p.dx = Math.cos(a) * sp; p.dy = Math.sin(a) * sp;
+      p.dz = 1.2 + Math.random() * 1.6;
+      p.life = p.maxLife = 0.4 + Math.random() * 0.35;
+      p.size = 0.04 + Math.random() * 0.05;
+      p.r = r; p.g = g; p.b = b;
       this.particles.push(p);
     }
   }
@@ -1363,14 +1381,17 @@ export class Game {
             break;
           case PICKUP_COIN:
             this.coins++; this.soundManager.playCoin(); took = true;
+            this.spawnCollectFx(p.x, p.y, 255, 200, 60);
             break;
           case PICKUP_CRYSTAL:
             pl.health = 100; this.invulnTimer = INVULN_TIME;
             this.soundManager.playCrystal(); took = true;
+            this.spawnCollectFx(p.x, p.y, 255, 120, 200);
             this.addMessage('CRYSTAL: FULL HP + ' + INVULN_TIME + 's INVULN', 0xffff6cd0);
             break;
           case PICKUP_DIAMOND:
             this.diamonds++; took = true;
+            this.spawnCollectFx(p.x, p.y, 120, 190, 255);
             if (this.diamonds % DIAMONDS_PER_NOVA === 0) {
               this.novaCharges++;
               this.addMessage('NOVA BLAST CHARGE READY!', 0xff58b0ff);
