@@ -1434,7 +1434,16 @@ export class Game {
     const r = this.renderer;
 
     // Screen shake: jitter the camera while shakeTimer > 0
+    // DM death spectate target: the leading living opponent — the camera
+    // follows them until respawn instead of staring at the static death spot
+    let spec: RemotePlayer | null = null;
+    if (this.deathScreen && this.mpActive && this.mpMode === MODE_DM) {
+      for (const r of this.remotes) {
+        if (r.alive && (!spec || r.frags > spec.frags)) spec = r;
+      }
+    }
     const cam: Player = Object.assign(Object.create(Object.getPrototypeOf(this.player)), this.player);
+    if (spec) { cam.x = spec.rx; cam.y = spec.ry; cam.angle = spec.angle; }
     if (this.shakeTimer > 0 && this.shakeMag > 0) {
       const m = this.shakeMag * Math.min(1, this.shakeTimer / 0.2);
       cam.x += (Math.random() * 2 - 1) * m * 0.06;
@@ -1476,6 +1485,11 @@ export class Game {
       const t1 = 'YOU DIED';
       r.drawTextShadow((RENDER_W - r.textWidth(t1, 6)) / 2, RENDER_H / 2 - 60, t1, 0xff3030e0, 6);
       if (this.mpActive) {
+        if (spec) {
+          const ts = 'SPECTATING ' + spec.name.toUpperCase();
+          r.drawTextShadow((RENDER_W - r.textWidth(ts, 2)) / 2, RENDER_H / 2 - 34, ts,
+            0xff40e0e0, 2);
+        }
         if (this.killerName) {
           const tk = 'FRAGGED BY ' + this.killerName;
           r.drawTextShadow((RENDER_W - r.textWidth(tk, 2)) / 2, RENDER_H / 2 - 18, tk, 0xffff8040, 2);

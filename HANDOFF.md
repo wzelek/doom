@@ -183,8 +183,9 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
    root cause). Still open: walkability checks on the claimed position
    (currently stops teleports, not wall-clipping).
 9. **DM polish** — scoreboard overlay on `Tab` ✅ **done** (`drawScoreboard`,
-   Tab held). Still open: map/mode vote between rounds, spectate after death
-   instead of static cam.
+   Tab held); spectate after death ✅ **done** (camera follows the leading
+   living opponent + `SPECTATING <name>` line until respawn). Still open:
+   map/mode vote between rounds.
 
 ### P2 — graphics/perf/audio
 10. **Performance on low-end phones** — ✅ **dynamic resolution done**:
@@ -208,8 +209,11 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     (`playExplosionAt`, host + client `boom`) and remote gunshots (`shotfx` →
     `playShootAt` from the shooter's position). Still open: ambient biome
     loops, music, positional enemy attack sounds.
-14. **Vegetation instancing perf audit**: instanced meshes are rebuilt on
-    world regen — verify no leaks across `mpNewGame` (add a check to smoke).
+14. **Vegetation instancing perf audit** — ✅ **audited, no leak**:
+    `buildVegetation()` runs only from the `World3D` constructor and
+    `World3D` is constructed once per page (`game.init`), so `mpNewGame` /
+    respawns / mode switches never rebuild or dispose instanced meshes.
+    Still open: measuring draw calls on a real low-end phone.
 
 ### P3 — code quality
 15. **Split `game.ts`** (1950 lines): suggested modules — `directors.ts`
