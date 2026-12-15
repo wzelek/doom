@@ -29,12 +29,13 @@ export function initTouchControls(game: Game) {
   const fireBtn = document.getElementById('btn-fire')!;
   const wpnBtn = document.getElementById('btn-weapon')!;
   const pauseBtn = document.getElementById('btn-pause')!;
+  const novaBtn = document.getElementById('btn-nova')!;
 
   let joyId = -1, joyOX = 0, joyOY = 0;   // floating joystick anchor
   let lookId = -1, lastLX = 0, lastLY = 0; // look-drag finger
 
   const onButton = (t: Touch) =>
-    !!(t.target as HTMLElement | null)?.closest('#btn-fire, #btn-weapon, #btn-pause');
+    !!(t.target as HTMLElement | null)?.closest('#btn-fire, #btn-weapon, #btn-pause, #btn-nova');
 
   window.addEventListener('touchstart', (e) => {
     for (const t of Array.from(e.changedTouches)) {
@@ -105,4 +106,5 @@ export function initTouchControls(game: Game) {
   hold(fireBtn, () => { touch.firing = true; }, () => { touch.firing = false; });
   hold(wpnBtn, () => game.cycleWeapon());
   hold(pauseBtn, () => game.togglePause());
+  hold(novaBtn, () => game.useNova());
 }

@@ -90,6 +90,13 @@ export const PICKUP_PLASMA_AMMO = 8;
 export const PICKUP_BFG_AMMO = 9;
 export const PICKUP_SHELLS = 10;    // shotgun ammo (every weapon has its own)
 export const PICKUP_BELTS = 11;     // chaingun ammo
+export const PICKUP_COIN = 12;      // score coin
+export const PICKUP_CRYSTAL = 13;   // pink crystal: full heal + 20 s invulnerability
+export const PICKUP_DIAMOND = 14;   // blue diamond: 5 of them = one nova blast charge
+// Crystal / diamond rules
+export const INVULN_TIME = 20;      // seconds of invulnerability a crystal grants
+export const DIAMONDS_PER_NOVA = 5; // diamonds per nova blast charge
+export const NOVA_RADIUS = 10;      // nova blast kills everything within this radius
 
 export const PI = Math.PI;
 export const DEG2RAD = PI / 180;

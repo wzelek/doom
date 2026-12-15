@@ -7,6 +7,8 @@ import { RENDER_W, RENDER_H, PI, MAP_W, MAP_H, MAX_ENEMIES, MAX_PLAYERS, MOUSE_S
   PICKUP_HEALTH, PICKUP_ARMOR, PICKUP_AMMO, PICKUP_ROCKET_GUN,
   PICKUP_PLASMA_GUN, PICKUP_BFG, PICKUP_ROCKET_AMMO, PICKUP_PLASMA_AMMO,
   PICKUP_BFG_AMMO, PICKUP_SHELLS, PICKUP_BELTS,
+  PICKUP_COIN, PICKUP_CRYSTAL, PICKUP_DIAMOND,
+  INVULN_TIME, DIAMONDS_PER_NOVA, NOVA_RADIUS,
   MODE_COOP, MODE_SURVIVAL, MODE_DM, MODE_NAMES, FRAG_LIMIT,
   DM_RESPAWN_DELAY, COOP_RESPAWN_DELAY, ENEMY_FLUFF, DAY_LENGTH,
   DIFF_NORMAL, DIFFICULTY_MUL } from './types.js';
@@ -72,6 +74,7 @@ export class Game {
   enemies: Enemy[] = [];
   projectiles: Projectile[] = [];
   pickups: Pickup[] = [];
+  coins = 0; diamonds = 0; novaCharges = 0; invulnTimer = 0;
   private particles: Particle[] = [];
   messages: Message[] = [];
   private world: World3D | null = null;
@@ -234,6 +237,7 @@ export class Game {
     this.voteRects.length = 0;
     this.hitMarker = 0;
     this.shakeTimer = 0;
+    this.coins = 0; this.diamonds = 0; this.novaCharges = 0; this.invulnTimer = 0;
     this.paused = false;
     this.gameActive = true;
     this.wave = 0;
@@ -568,6 +572,7 @@ export class Game {
   // multiplayer, a damage event broadcast so every peer sees the same HP.
 
   damagePlayer(dmg: number, fromX?: number, fromY?: number, byId = 0) {
+    if (this.invulnTimer > 0) return; // pink crystal shield: nothing lands
     if (byId) this.lastHitBy = byId;
     const before = this.player.health;
     this.player.takeHit(dmg, fromX, fromY); // (fromX, fromY) drives knockback
@@ -579,6 +584,45 @@ export class Game {
         this.soundManager.playEnemyAttackAt(fromX, fromY);
       this.shakeTimer = 0.2; this.shakeMag = 2.5;
     }
+  }
+
+  // Nova blast: every DIAMONDS_PER_NOVA diamonds collected earns one charge;
+  // the touch button (right corner) or the X key detonates it, killing
+  // everything within NOVA_RADIUS of the player. Host-authoritative in MP:
+  // clients ask the host, who applies the damage and rebroadcasts the FX.
+  useNova() {
+    if (this.novaCharges <= 0 || this.deathScreen || !this.gameActive) return;
+    this.novaCharges--;
+    const x = this.player.x, y = this.player.y;
+    if (this.mpActive && !this.mpHost) {
+      this.net!.send({ t: 'nova', x, y });
+    } else {
+      this.applyNova(x, y, this.myId);
+      if (this.mpActive) this.net!.send({ t: 'novafx', x, y }, -1);
+    }
+    this.novaFx(x, y);
+    this.shakeTimer = 0.35; this.shakeMag = 3.0;
+  }
+
+  // Host/SP side: kill everything (enemies + DM players) inside the radius.
+  applyNova(x: number, y: number, byId: number) {
+    for (let i = 0; i < this.enemies.length; i++) {
+      const e = this.enemies[i];
+      if (!e.inPlay || e.state === ENTITY_DEAD) continue;
+      if (Math.hypot(e.x - x, e.y - y) <= NOVA_RADIUS) applyEnemyDamage(this, i, 999, byId);
+    }
+    if (this.mpActive && this.mpMode === MODE_DM) {
+      for (const tgt of pvpTargets(this, byId)) {
+        if (Math.hypot(tgt.x - x, tgt.y - y) <= NOVA_RADIUS)
+          pvpDamage(this, tgt, 999, byId, x, y);
+      }
+    }
+  }
+
+  // Visual + audio burst, seen by everyone who witnesses a nova.
+  novaFx(x: number, y: number) {
+    this.spawnExplosion(x, y);
+    this.soundManager.playNova();
   }
 
   // Blast shove: push the local player away from an explosion (physics only,
@@ -756,9 +800,13 @@ export class Game {
   // Meds, armor, ammo and guns in roughly equal measure
   private pickupType(): number {
     // each weapon's own ammo keeps flowing: bullets, shells and belts for the
-    // starting guns, cells/rockets for the heavy stuff
-    const pool = [1, 1, 2, 2, 3, 3, 3, 10, 10, 11, 11, 4, 5, 6, 7, 8, 9];
-    return pool[(Math.random() * pool.length) | 0];
+    // starting guns, cells/rockets for the heavy stuff; coins flow often and
+    // crystals/diamonds are rare treats. Deathmatch drops the crystal: its
+    // invulnerability would break the frag race (PvP must always land).
+    const dm = this.mpActive && this.mpMode === MODE_DM;
+    const pool = [1, 1, 2, 2, 3, 3, 3, 10, 10, 11, 11, 4, 5, 6, 7, 8, 9, 12, 12, 12, 14, 14];
+    return dm ? pool[(Math.random() * pool.length) | 0]
+      : pool.concat(13)[(Math.random() * (pool.length + 1)) | 0];
   }
 
   activatePickup(i: number) {
@@ -1311,12 +1359,31 @@ export class Game {
           case PICKUP_BFG_AMMO:
             pl.bfgAmmo += 2; this.addMessage('+2 BFG CELLS', 0xff70f070); took = true;
             break;
+          case PICKUP_COIN:
+            this.coins++; this.soundManager.playCoin(); took = true;
+            break;
+          case PICKUP_CRYSTAL:
+            pl.health = 100; this.invulnTimer = INVULN_TIME;
+            this.soundManager.playCrystal(); took = true;
+            this.addMessage('CRYSTAL: FULL HP + ' + INVULN_TIME + 's INVULN', 0xffff6cd0);
+            break;
+          case PICKUP_DIAMOND:
+            this.diamonds++; took = true;
+            if (this.diamonds % DIAMONDS_PER_NOVA === 0) {
+              this.novaCharges++;
+              this.addMessage('NOVA BLAST CHARGE READY!', 0xff58b0ff);
+            } else {
+              this.addMessage('+DIAMOND (' + (this.diamonds % DIAMONDS_PER_NOVA) +
+                '/' + DIAMONDS_PER_NOVA + ')', 0xff58b0ff);
+            }
+            break;
         }
         if (took) {
           p.active = false;
           this.pkPending.add(pi); // stay hidden until the host confirms
           if (newGun) this.soundManager.playWeaponPickup();
-          else this.soundManager.playPickup();
+          else if (p.type !== PICKUP_COIN && p.type !== PICKUP_CRYSTAL)
+            this.soundManager.playPickup(); // coin/crystal chime inside their case
           if (this.mpActive && !this.mpHost) this.net!.send({ t: 'pickup', i: pi });
         }
       }
@@ -1325,6 +1392,9 @@ export class Game {
 
   private updateTimers(dt: number) {
     if (this.hitMarker > 0) this.hitMarker -= dt;
+    if (this.invulnTimer > 0) this.invulnTimer -= dt;
+    // the nova button only exists on touch devices that hold a charge
+    document.body.classList.toggle('has-nova', this.novaCharges > 0 && this.touchDevice);
     if (this.shakeTimer > 0) this.shakeTimer -= dt;
     for (const m of this.messages) m.timer -= dt;
     this.messages = this.messages.filter(m => m.timer > 0);
@@ -1381,7 +1451,9 @@ export class Game {
     }
     r.drawHUD(this.player, this.fps, this.hitMarker,
       this.mpActive ? { mode: this.mpMode, wave: this.wave } : undefined,
-      this.touchDevice);
+      this.touchDevice,
+      { coins: this.coins, diamonds: this.diamonds, nova: this.novaCharges,
+        invuln: this.invulnTimer });
     if (this.mpActive) drawPlayerList(this, r);
     drawMessages(this, r);
 

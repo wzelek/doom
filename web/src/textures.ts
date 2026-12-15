@@ -716,6 +716,54 @@ function genHeart(): Texture {
   return t;
 }
 
+// Coin: golden disc with a shine (collectible score)
+function genCoin(): Texture {
+  const t = newTex();
+  const gold: RGB = [252, 196, 40];
+  const edge: RGB = [196, 138, 18];
+  const rows: [number, number, number][] = [
+    [3, 6, 9], [4, 5, 10], [5, 4, 11], [6, 4, 11], [7, 4, 11],
+    [8, 4, 11], [9, 4, 11], [10, 5, 10], [11, 6, 9],
+  ];
+  rows.forEach(([y, x0, x1], i) => {
+    box(t, x0, y, x1, y, (i === 0 || i === rows.length - 1) ? edge : gold, 940 + i, 5);
+  });
+  box(t, 6, 4, 7, 5, [255, 240, 170], 950, 0);  // shine
+  box(t, 9, 8, 10, 9, edge, 951, 4);            // inner shadow
+  return t;
+}
+
+// Pink crystal: faceted shard (invulnerability pickup)
+function genCrystal(): Texture {
+  const t = newTex();
+  const pink: RGB = [255, 108, 196];
+  const lite: RGB = [255, 176, 228];
+  const dark: RGB = [198, 56, 140];
+  box(t, 7, 2, 8, 3, lite, 960, 4);            // tip
+  box(t, 6, 4, 9, 8, pink, 961, 5);
+  box(t, 5, 9, 10, 11, pink, 962, 5);
+  box(t, 6, 12, 9, 13, dark, 963, 4);          // base
+  box(t, 7, 4, 7, 8, lite, 964, 0);            // inner facet shine
+  box(t, 9, 9, 10, 11, dark, 965, 4);          // right shade
+  return t;
+}
+
+// Blue diamond: brilliant-cut gem (nova charge currency)
+function genDiamond(): Texture {
+  const t = newTex();
+  const blue: RGB = [88, 176, 255];
+  const lite: RGB = [178, 224, 255];
+  const dark: RGB = [42, 112, 208];
+  box(t, 4, 4, 11, 6, blue, 970, 5);           // crown
+  box(t, 4, 4, 11, 4, lite, 971, 0);           // table shine
+  box(t, 5, 7, 10, 8, blue, 972, 5);
+  box(t, 6, 9, 9, 10, blue, 973, 5);
+  box(t, 7, 11, 8, 12, dark, 974, 4);          // point
+  box(t, 5, 5, 6, 6, lite, 975, 0);
+  box(t, 9, 7, 10, 8, dark, 976, 4);
+  return t;
+}
+
 // Armor: cyan chestplate
 function genChestplate(): Texture {
   const t = newTex();
@@ -938,6 +986,9 @@ export function generateAllTextures() {
   gTextures[TEX_PICKUP_BASE + 8] = genBFGAmmo();
   gTextures[TEX_PICKUP_BASE + 9] = genShells();
   gTextures[TEX_PICKUP_BASE + 10] = genBelt();
+  gTextures[TEX_PICKUP_BASE + 11] = genCoin();
+  gTextures[TEX_PICKUP_BASE + 12] = genCrystal();
+  gTextures[TEX_PICKUP_BASE + 13] = genDiamond();
 
   // Projectiles
   gTextures[TEX_PROJ_BASE + 0] = genRocket();

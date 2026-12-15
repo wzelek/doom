@@ -246,6 +246,13 @@ export function mpHostHandle(g: Game, id: number, msg: any) {
         g.net!.send({ t: 'shotfx', by: id, w: msg.kind === 0 ? WEAPON_ROCKET_LAUNCHER : WEAPON_PLASMA }, -1);
         break;
       }
+      case 'nova': {
+        // client spent a nova charge: host is authoritative for the damage
+        if (!Number.isFinite(msg.x) || !Number.isFinite(msg.y)) break;
+        g.applyNova(msg.x, msg.y, id);
+        g.net!.send({ t: 'novafx', x: msg.x, y: msg.y }, -1);
+        break;
+      }
       case 'pickup': {
         const i = msg.i;
         if (typeof i !== 'number' || (i | 0) !== i || i < 0 || i >= g.pickups.length) break;
@@ -322,6 +329,10 @@ export function mpClientHandle(g: Game, msg: any) {
           const rm = g.remotes.find(r => r.id === msg.p);
           if (rm) rm.hp = Math.max(0, rm.hp - msg.amt);
         }
+        break;
+      }
+      case 'novafx': {
+        g.novaFx(msg.x, msg.y);
         break;
       }
       case 'boom': {

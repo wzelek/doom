@@ -188,7 +188,8 @@ export class Renderer {
   // HUD: health, armor (top-left), ammo/weapon (bottom-right), kills (bottom-left)
   // mp (optional): { mode, wave } — multiplayer mode line + scoreboard text
   drawHUD(player: Player, fps = 0, hitMarker = 0,
-          mp?: { mode: number; wave: number }, touch = false) {
+          mp?: { mode: number; wave: number }, touch = false,
+          stats?: { coins: number; diamonds: number; nova: number; invuln: number }) {
     const hp = Math.max(0, Math.ceil(player.health));
     const hpCol = hp > 60 ? 0xff50e050 : hp > 25 ? 0xff50d0e0 : 0xff4040f0;
     const hpText = 'HP ' + hp;
@@ -209,6 +210,18 @@ export class Renderer {
       this.drawPlate(10, ty - 5, this.textWidth(modeText, 2) + 12, 19);
       this.drawTextShadow(16, ty, modeText,
         mp.mode === MODE_DM ? 0xffff8040 : 0xff60e060, 2);
+      ty += 20;
+    }
+    if (stats) {
+      // collectibles: coin counter + diamond/nova progress
+      const cText = 'COINS ' + stats.coins;
+      this.drawPlate(10, ty - 5, this.textWidth(cText, 2) + 12, 19);
+      this.drawTextShadow(16, ty, cText, 0xffffc828, 2);
+      ty += 20;
+      const dText = stats.nova > 0 ? 'NOVA x' + stats.nova
+        : 'GEMS ' + (stats.diamonds % 5) + '/5';
+      this.drawPlate(10, ty - 5, this.textWidth(dText, 2) + 12, 19);
+      this.drawTextShadow(16, ty, dText, 0xff58b0ff, 2);
       ty += 20;
     }
     if (fps > 0) {
@@ -250,6 +263,20 @@ export class Renderer {
     this.drawTextShadow(16, RENDER_H - 22, killText, 0xffd0d0d0, 2);
     this.drawCrosshair(hitMarker);
     this.drawHitDir(player);
+    if (stats && stats.invuln > 0) {
+      // pink crystal shield: banner under the pause button + soft border glow
+      const txt = 'INVINCIBLE ' + Math.ceil(stats.invuln) + 's';
+      const w = this.textWidth(txt, 2);
+      this.drawPlate((RENDER_W - w - 12) / 2, 60, w + 12, 19);
+      this.drawTextShadow((RENDER_W - w) / 2, 66, txt, 0xffff6cd0, 2);
+      const ctx = this.ctx;
+      ctx.save();
+      ctx.globalAlpha = 0.22 + 0.1 * Math.sin(stats.invuln * 6);
+      ctx.strokeStyle = '#ff6cd0';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 3, RENDER_W - 6, RENDER_H - 6);
+      ctx.restore();
+    }
   }
 
   // Red arrow circling the crosshair, pointing at whatever just hurt you

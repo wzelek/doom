@@ -205,6 +205,32 @@ async function main() {
     }, gt0);
     check('game keeps ticking after rotation', stillRunning);
 
+    // Nova button lifecycle: hidden until a charge is earned, tap consumes it;
+    // crystal invulnerability blocks damage and ends with the timer
+    const nova = await page.evaluate(() => {
+      const g = window.game;
+      const btn = document.getElementById('btn-nova');
+      const hidden = getComputedStyle(btn).display === 'none';
+      g.novaCharges = 1;
+      g.update(1 / 60); // update() toggles the body.has-nova class
+      const shown = getComputedStyle(btn).display !== 'none';
+      btn.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, cancelable: true }));
+      return { hidden, shown, chargesAfter: g.novaCharges };
+    });
+    check('nova button hidden without charges', nova.hidden);
+    check('nova button appears with a charge', nova.shown, JSON.stringify(nova));
+    check('nova tap consumes the charge', nova.chargesAfter === 0, JSON.stringify(nova));
+    const inv = await page.evaluate(() => {
+      const g = window.game;
+      g.player.health = 50; g.invulnTimer = 5;
+      g.damagePlayer(30);
+      const hp = g.player.health;
+      g.invulnTimer = 0; g.damagePlayer(30);
+      return { hp, hp2: g.player.health };
+    });
+    check('crystal invulnerability blocks damage', inv.hp === 50, JSON.stringify(inv));
+    check('damage lands once invulnerability ends', inv.hp2 === 20, JSON.stringify(inv));
+
     check('no page errors', errors.length === 0, errors.join(' | '));
   } finally {
     await browser.close().catch(() => {});

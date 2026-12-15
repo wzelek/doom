@@ -345,6 +345,27 @@ export class SoundManager {
     setTimeout(() => { if (this.ctx) this.playTone(800, 0.1, 8, 'sine'); }, 80);
   }
 
+  playCoin() {
+    // two-step high blip
+    this.playTone(950, 0.07, 6, 'square');
+    setTimeout(() => { if (this.ctx) this.playTone(1400, 0.09, 6, 'square'); }, 60);
+  }
+
+  playCrystal() {
+    // rising sparkle arpeggio for the invulnerability crystal
+    this.playTone(520, 0.1, 7, 'sine');
+    setTimeout(() => { if (this.ctx) this.playTone(780, 0.1, 7, 'sine'); }, 70);
+    setTimeout(() => { if (this.ctx) this.playTone(1160, 0.14, 7, 'sine'); }, 140);
+  }
+
+  playNova() {
+    // big boom + shimmer sweep
+    this.playNoise(0.7, 4.5);
+    this.playTone(70, 0.6, 4.5, 'sine');
+    this.playTone(220, 0.35, 6, 'sawtooth');
+    setTimeout(() => { if (this.ctx) this.playTone(880, 0.25, 5, 'sine'); }, 90);
+  }
+
   playStep() {
     this.playNoise(0.05, 20);
   }

@@ -725,7 +725,7 @@ export class World3D {
                           this.mkTex(texCanvas(gTextures[TEX_ENEMY_BASE + t * 2 + 1]))];
     }
     for (let i = 0; i < 3; i++) this.projTex.push(this.mkTex(texCanvas(gTextures[TEX_PROJ_BASE + i])));
-    for (let i = 0; i < 11; i++) this.pickupTex.push(this.mkTex(texCanvas(gTextures[TEX_PICKUP_BASE + i])));
+    for (let i = 0; i < 14; i++) this.pickupTex.push(this.mkTex(texCanvas(gTextures[TEX_PICKUP_BASE + i])));
     for (let i = 0; i < 2; i++) this.playerTex.push(this.mkTex(texCanvas(gTextures[TEX_PLAYER_BASE + i])));
 
     const mk = (): THREE.Sprite => {
@@ -926,7 +926,7 @@ export class World3D {
       if (!pk.active) { s.visible = false; continue; }
       s.visible = true;
       const mat = s.material as THREE.SpriteMaterial;
-      mat.map = this.pickupTex[Math.max(0, Math.min(10, pk.type - 1))];
+      mat.map = this.pickupTex[Math.max(0, Math.min(13, pk.type - 1))];
       const bob = Math.sin(pk.bobPhase) * 0.05;
       s.position.set(pk.x, 0.16 + bob, pk.y);
       s.scale.set(0.32, 0.32, 1);

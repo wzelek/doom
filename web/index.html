@@ -27,10 +27,14 @@
       display: flex;
       justify-content: center;
       align-items: center;
-      color: #fff;
+      color: #17324a;
       background:
-        radial-gradient(ellipse at 50% 30%, rgba(130, 24, 10, 0.38), transparent 62%),
-        rgba(0, 0, 0, 0.9);
+        radial-gradient(circle at 80% 10%, rgba(255, 246, 180, 0.95) 0%,
+          rgba(255, 224, 130, 0.4) 8%, transparent 24%),
+        radial-gradient(ellipse 30% 10% at 18% 24%, rgba(255, 255, 255, 0.9), transparent 70%),
+        radial-gradient(ellipse 26% 9% at 68% 38%, rgba(255, 255, 255, 0.75), transparent 70%),
+        radial-gradient(ellipse 38% 12% at 40% 64%, rgba(255, 255, 255, 0.55), transparent 70%),
+        linear-gradient(180deg, #3f9bff 0%, #7cc4ff 42%, #cfeaff 76%, #eef9ff 100%);
       cursor: pointer;
       z-index: 10;
       text-align: center;
@@ -42,10 +46,10 @@
       max-width: 620px;
       width: 100%;
       padding: 26px 34px 20px;
-      background: rgba(14, 10, 10, 0.85);
-      border: 1px solid rgba(255, 84, 50, 0.3);
-      outline: 4px solid rgba(0, 0, 0, 0.65);
-      box-shadow: 0 0 70px rgba(210, 45, 20, 0.16), inset 0 0 46px rgba(0, 0, 0, 0.65);
+      background: rgba(255, 255, 255, 0.88);
+      border: 1px solid rgba(110, 165, 215, 0.55);
+      border-radius: 16px;
+      box-shadow: 0 14px 44px rgba(20, 60, 120, 0.28);
     }
     /* Letterbox: keep the 4:3 aspect instead of stretching.
        The 3D world (WebGL) canvas and the 2D HUD canvas are stacked inside
@@ -79,16 +83,16 @@
       -webkit-background-clip: text;
       background-clip: text;
       color: transparent;
-      filter: drop-shadow(0 0 20px rgba(255, 60, 20, 0.35)) drop-shadow(0 3px 0 rgba(0, 0, 0, 0.9));
+      filter: drop-shadow(0 2px 0 rgba(255, 255, 255, 0.85));
     }
     #overlay .tagline {
       font-size: 13px;
       letter-spacing: 3px;
       text-transform: uppercase;
-      color: #b0988c;
+      color: #4a7096;
       margin: 0 0 22px;
     }
-    #overlay p { font-size: 18px; color: #aaa; margin: 4px 0; }
+    #overlay p { font-size: 18px; color: #33506b; margin: 4px 0; }
     .controls { margin: 0 auto; max-width: 470px; }
     .controls .row {
       display: flex;
@@ -97,8 +101,8 @@
       gap: 14px;
       padding: 5px 2px;
       font-size: 14px;
-      color: #c9c2bd;
-      border-bottom: 1px dashed rgba(255, 255, 255, 0.09);
+      color: #2c4a66;
+      border-bottom: 1px dashed rgba(30, 80, 140, 0.14);
     }
     .controls .row:last-child { border-bottom: none; }
     .keys { display: flex; gap: 4px; flex-shrink: 0; }
@@ -107,21 +111,21 @@
       min-width: 20px;
       padding: 2px 7px;
       font: 12px/1.5 monospace;
-      color: #ffe9c9;
+      color: #1c3e5e;
       text-align: center;
-      background: #201a18;
-      border: 1px solid #5a4a42;
-      border-bottom: 3px solid #5a4a42;
+      background: #eef6ff;
+      border: 1px solid #a8c4dc;
+      border-bottom: 3px solid #8fb0cc;
       border-radius: 3px;
     }
     #overlay .start {
       font-size: 22px;
       letter-spacing: 4px;
-      color: #ffd94a;
+      color: #0c7a34;
       margin: 20px 0 4px;
       animation: blink 1.1s infinite;
     }
-    #overlay .foot { font-size: 11px; letter-spacing: 1px; color: #6d6560; margin: 12px 0 0; }
+    #overlay .foot { font-size: 11px; letter-spacing: 1px; color: #6c8aa8; margin: 12px 0 0; }
     @keyframes blink { 50% { opacity: 0.35; } }
 
     /* --- multiplayer menu --- */
@@ -130,16 +134,16 @@
       font-family: inherit;
       font-size: 16px;
       letter-spacing: 2px;
-      color: #ffe9c9;
-      background: #2a2320;
-      border: 1px solid #5a4a42;
-      border-bottom: 3px solid #5a4a42;
+      color: #164a7a;
+      background: #f4faff;
+      border: 1px solid #9fb8cc;
+      border-bottom: 3px solid #9fb8cc;
       border-radius: 3px;
       padding: 10px 18px;
       cursor: pointer;
     }
     .mpbtn:active { transform: translateY(1px); border-bottom-width: 1px; }
-    .mpbtn.primary { color: #ffd94a; border-color: #8a6d3a; }
+    .mpbtn.primary { color: #ffffff; background: #2e86e0; border-color: #1b6ab8; }
     .mpbtn.small { font-size: 12px; padding: 6px 10px; margin: 0 0 10px; }
     /* game-mode picker (host side) */
     .mode-pick { margin: 2px 0 10px; }
@@ -152,35 +156,35 @@
       mask: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path fill='black' d='M1 1h5v2H3v3H1zM10 1h5v5h-2V3h-3zM15 10h-2v3h-3v2h5zM1 10h2v3h3v2H1z'/></svg>") center / contain no-repeat;
     }
     .mpbtn.mode.sel {
-      color: #ffd24a; border-color: #ffd24a; background: #3a2f14;
-      box-shadow: 0 0 10px rgba(255, 210, 74, 0.25);
+      color: #7a5200; border-color: #dca327; background: #ffedaf;
+      box-shadow: 0 0 10px rgba(220, 163, 39, 0.3);
     }
-    .mplabel { font-size: 12px; letter-spacing: 1px; color: #c9b89a; margin: 12px 0 4px; text-align: left; }
+    .mplabel { font-size: 12px; letter-spacing: 1px; color: #3c6288; margin: 12px 0 4px; text-align: left; }
     #view-host textarea, #view-join textarea {
       width: 100%;
       height: 60px;
       box-sizing: border-box;
-      background: #14100e;
-      color: #9fe09f;
-      border: 1px solid #5a4a42;
+      background: #f2f8ff;
+      color: #166a2a;
+      border: 1px solid #9fb8cc;
       font-family: monospace;
       font-size: 11px;
       resize: none;
     }
-    .mpstatus { font-size: 13px; color: #ffd94a; min-height: 18px; letter-spacing: 1px; margin: 10px 0 0; }
+    .mpstatus { font-size: 13px; color: #b07800; min-height: 18px; letter-spacing: 1px; margin: 10px 0 0; }
     .roomcode {
       font-size: 34px;
       letter-spacing: 10px;
-      color: #ffd24a;
-      text-shadow: 0 0 12px rgba(255, 190, 40, 0.45);
+      color: #d08a00;
+      text-shadow: 0 0 12px rgba(255, 190, 40, 0.35);
       margin: 6px 0 10px;
       text-align: center;
       font-family: monospace;
     }
     .roominput {
-      background: #14100e;
-      color: #ffd24a;
-      border: 1px solid #5a4a42;
+      background: #f2f8ff;
+      color: #c07800;
+      border: 1px solid #9fb8cc;
       font-family: monospace;
       font-size: 22px;
       letter-spacing: 6px;
@@ -190,9 +194,9 @@
       text-transform: uppercase;
     }
     #mp-name {
-      background: #14100e;
-      color: #ffe9c9;
-      border: 1px solid #5a4a42;
+      background: #f2f8ff;
+      color: #164a7a;
+      border: 1px solid #9fb8cc;
       font-family: inherit;
       font-size: 14px;
       padding: 4px 8px;
@@ -275,6 +279,15 @@
       background: rgba(255,255,255,0.12);
       font-size: 14px;
     }
+    #btn-nova {
+      right: 10px; top: 96px;
+      width: 52px; height: 52px;
+      border: 2px solid rgba(90, 180, 255, 0.75);
+      background: rgba(30, 110, 220, 0.4);
+      font-size: 12px;
+      display: none;
+    }
+    body.touch.playing.has-nova #btn-nova { display: flex; }
     /* "rotate your phone" banner in portrait on touch devices */
     #rotate-hint {
       display: none;
@@ -309,12 +322,14 @@
         <div class="row"><span class="keys"><kbd>1</kbd><kbd>…</kbd><kbd>7</kbd></span><span>Select weapon</span></div>
         <div class="row"><span class="keys"><kbd>P</kbd><kbd>R</kbd></span><span>Pause / restart</span></div>
         <div class="row"><span class="keys"><kbd>F</kbd><kbd>Tab</kbd></span><span>Fullscreen / scoreboard</span></div>
+        <div class="row"><span class="keys"><kbd>X</kbd></span><span>Nova blast (5 diamonds)</span></div>
       </div>
       <div class="controls touch-help">
         <div class="row"><span class="keys"><kbd>Left half</kbd></span><span>Virtual joystick — move</span></div>
         <div class="row"><span class="keys"><kbd>Right half</kbd></span><span>Drag — look around</span></div>
         <div class="row"><span class="keys"><kbd>FIRE</kbd></span><span>Shoot (hold = auto)</span></div>
         <div class="row"><span class="keys"><kbd>WPN</kbd><kbd>❚❚</kbd></span><span>Weapon / pause</span></div>
+        <div class="row"><span class="keys"><kbd>NVA</kbd></span><span>Nova blast (5 diamonds)</span></div>
       </div>
       <div id="view-main">
         <div class="mp-buttons">
@@ -401,6 +416,7 @@
     <div id="btn-pause" class="tbtn">❚❚</div>
     <div id="btn-weapon" class="tbtn">WPN</div>
     <div id="btn-fire" class="tbtn">FIRE</div>
+    <div id="btn-nova" class="tbtn">NVA</div>
   </div>
   <div id="rotate-hint">⟳ Rotate your phone to landscape</div>
   <script type="module" src="/src/main.ts"></script>

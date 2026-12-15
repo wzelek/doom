@@ -63,6 +63,21 @@ window.addEventListener('resize', applyAspect);
 window.addEventListener('orientationchange', () => setTimeout(applyAspect, 150));
 applyAspect();
 
+// Phones: rotating to landscape also drops the browser chrome automatically.
+// The rotation usually follows the start tap (which already asked for
+// fullscreen once); a rejected request never breaks the flow.
+const autoFullscreen = () => {
+  if (!isTouch || !document.body.classList.contains('playing')) return;
+  if (window.innerWidth <= window.innerHeight) return; // portrait: leave it be
+  if (!document.fullscreenElement && document.documentElement.requestFullscreen)
+    document.documentElement.requestFullscreen().catch(() => {});
+  const so = (screen.orientation as unknown) as
+    { lock?: (o: string) => Promise<void> };
+  so?.lock?.('landscape')?.catch?.(() => {});
+};
+window.addEventListener('orientationchange', () => setTimeout(autoFullscreen, 250));
+window.addEventListener('resize', () => setTimeout(autoFullscreen, 300));
+
 // Pointer lock is unavailable in some contexts (headless, iframe); never let
 // it break game start
 const grabPointerLock = () => {
@@ -353,6 +368,10 @@ window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyF' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
     e.preventDefault();
     toggleFullscreen();
+    return;
+  }
+  if (e.code === 'KeyX' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
+    game.useNova();
     return;
   }
   if (e.code === 'Space') {

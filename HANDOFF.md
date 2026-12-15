@@ -141,6 +141,18 @@ Other messages: `welcome`, `shoot`, `hit`, `pickup`, `pkup`, `dead`, `respawn`,
   **HOST DISCONNECTED** countdown screen instead of a frozen game; `Tab`
   holds a full-screen scoreboard.
 - Menu cleaned of Three.js/procedural-marketing text.
+- **Collectibles & special weapon**: coins flow as pickups (HUD counter);
+  pink **crystals** grant full heal + 20 s invulnerability (`damagePlayer`
+  no-ops while the timer runs; banner + pink border glow); every 5 blue
+  **diamonds** earns a **nova blast** charge — kills everything within 10 m
+  (enemies + DM players; host-authoritative via `nova`/`novafx` messages),
+  fired with the X key or the NVA touch button in the right corner (visible
+  only while a charge is held). Crystals are excluded from the DM pickup
+  pool: invulnerability would break the frag race.
+- **Bright sky menu**: light glass card over a sky-gradient overlay (sun +
+  cloud wisps), light keycaps/buttons; tagline "Chunky pixels. Big guns."
+- **Auto-fullscreen on rotation**: touch devices request fullscreen +
+  `screen.orientation.lock('landscape')` when rotated to landscape.
 
 ## 5. Backlog — what to add / improve / test
 
