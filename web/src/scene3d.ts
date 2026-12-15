@@ -11,6 +11,10 @@
 // Renders at 2x the HUD resolution (1024x768) with MSAA.
 
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   RENDER_W, RENDER_H, TEX_SIZE, PI, FOV,
   WALL_LAVA, WALL_METAL, WALL_GRATE, WALL_CRATE,
@@ -185,6 +189,7 @@ export class World3D {
   // day/night grading handles (setDayNight tints these per frame)
   private skyMat: THREE.MeshBasicMaterial;
   private cloudMats: THREE.MeshBasicMaterial[] = [];
+  private composer!: EffectComposer;
   private sun: THREE.DirectionalLight;
   private hemi: THREE.HemisphereLight;
   private muzzle: THREE.PointLight;
@@ -306,6 +311,18 @@ export class World3D {
     this.muzzle = new THREE.PointLight(0xffd890, 0, 9, 1.6);
     this.scene.add(this.muzzle);
 
+    // Post-processing (P2 #11): subtle bloom on the brightest pixels — sun
+    // disc, lava, plasma, muzzle flash — for the pmndrs-journey glow. Half
+    // the internal resolution keeps the multi-pass cost sane; MSAA survives
+    // through a multisampled composer target. OutputPass applies the filmic
+    // tone mapping + sRGB conversion the direct path used to do.
+    const rt = new THREE.WebGLRenderTarget(RENDER_W * 2, RENDER_H * 2, { samples: 4 });
+    this.composer = new EffectComposer(this.renderer, rt);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.composer.addPass(new UnrealBloomPass(
+      new THREE.Vector2(RENDER_W, RENDER_H), 0.35, 0.5, 0.95));
+    this.composer.addPass(new OutputPass());
+
     this.buildPools(enemyCount, pickupCount, remoteCount);
   }
 
@@ -335,7 +352,7 @@ export class World3D {
     for (const [type, count] of counts) {
       // wall types 1..15 map to atlas slots 0..14 (14 = hedge)
       const tex = this.mkTex(texCanvas(gTextures[TEX_WALL_BASE + Math.max(0, Math.min(14, type - 1))]),
-        false, false, 4);
+        false, type === WALL_LAVA, 4);
       const isLava = type === WALL_LAVA;
       // PBR: every solid surface is a standard material; metal/grate get a
       // metallic sheen, stone/brick/wood stay rough. Lava glows unlit.
@@ -745,6 +762,7 @@ export class World3D {
     this.camera.aspect = RENDER_W / RENDER_H;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(RENDER_W * 2, RENDER_H * 2, false);
+    this.composer.setSize(RENDER_W * 2, RENDER_H * 2);
   }
 
   // Day/night grading (P2 #12): cheap per-frame tint of sky dome, clouds, fog,
@@ -923,6 +941,13 @@ export class World3D {
     this.muzzle.intensity = wt > 0.08 ? Math.min(1, (wt - 0.08) / 0.07) * 14 : 0;
     this.muzzle.position.copy(this.camera.position);
 
-    this.renderer.render(this.scene, this.camera);
+    // lava flow: scroll the baked crust texture + a slow heat pulse
+    if (this.lavaTex && this.lavaMat) {
+      this.lavaTex.offset.x = (time * 0.02) % 1;
+      const pulse = 0.92 + 0.08 * Math.sin(time * 1.7);
+      this.lavaMat.color.setRGB(pulse, pulse * 0.96, pulse * 0.92);
+    }
+
+    this.composer.render();
   }
 }

@@ -194,15 +194,20 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     4 s window). Smoke covers the scale/restore round-trip. Skipped: a hard
     FPS assertion (headless swiftshader fps is meaningless in CI). Still
     open: measuring on a real low-end phone.
-11. **Post-processing**: bloom for lava/plasma/BFG, SSAO or GTAO pass — the
-    pmndrs journey look has these; currently only tone mapping + fog.
+11. **Post-processing** — ✅ **bloom done**: `EffectComposer` + `RenderPass`
+    + `UnrealBloomPass` (strength 0.35, radius 0.5, threshold 0.95 — sun
+    disc, lava, plasma, muzzle flash glow; sky stays under threshold) +
+    `OutputPass` for the filmic tone mapping/sRGB the direct path used to do;
+    multisampled composer target keeps MSAA, half-res bloom keeps the
+    multi-pass cost sane. Still open: SSAO/GTAO pass.
 12. **Day/night cycle** — ✅ **done** (tint grading): `World3D.setDayNight(phase)`
     lerps sky-dome/cloud tint, fog color, sun intensity+color, hemisphere and
     `environmentIntensity` over a 240 s cycle (`DAY_LENGTH`, hooked in
     `World3D.render` from `gameTime`). No sky re-bake / no shadow re-render —
     the light direction stays fixed so the baked shadows stay coherent; the
     painted sun disc dims into a moon at night. Screenshot `14_night`.
-    Still open: animated lava shader (static texture), weather.
+    Lava is animated too (crust texture UV scroll + slow heat pulse).
+    Still open: weather effects.
 13. **Audio** — ✅ **positional done**: `SoundManager` keeps a listener
     transform (`setListener` each frame) and one-shots pan/attenuate via
     `StereoPannerNode` — critter deaths (`playEnemyDeathAt`), explosions
