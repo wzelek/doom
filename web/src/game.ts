@@ -21,13 +21,15 @@ import { Net } from './net.js';
 
 interface Message { text: string; timer: number; color: number; }
 
-// Hitscan weapon ballistics: [half-angle deg, range, damage]
+// Hitscan weapon ballistics: [half-angle deg, range, damage].
+// Ranges are tuned for the 64x64 open world — anything a player can SEE
+// through the fog (~50 cells) is within reach.
 const HITSCAN_PARAMS: Record<number, [number, number, number]> = {
-  [WEAPON_FIST]: [6, 2.2, WEAPON_DAMAGE[WEAPON_FIST]],
-  [WEAPON_PISTOL]: [3, 20, WEAPON_DAMAGE[WEAPON_PISTOL]],
-  [WEAPON_SHOTGUN]: [12, 8, WEAPON_DAMAGE[WEAPON_SHOTGUN]],
-  [WEAPON_CHAINGUN]: [4, 18, WEAPON_DAMAGE[WEAPON_CHAINGUN]],
-  [WEAPON_BFG]: [20, 30, WEAPON_DAMAGE[WEAPON_BFG]],
+  [WEAPON_FIST]: [6, 2.6, WEAPON_DAMAGE[WEAPON_FIST]],
+  [WEAPON_PISTOL]: [4, 36, WEAPON_DAMAGE[WEAPON_PISTOL]],
+  [WEAPON_SHOTGUN]: [12, 14, WEAPON_DAMAGE[WEAPON_SHOTGUN]],
+  [WEAPON_CHAINGUN]: [4, 32, WEAPON_DAMAGE[WEAPON_CHAINGUN]],
+  [WEAPON_BFG]: [20, 48, WEAPON_DAMAGE[WEAPON_BFG]],
 };
 
 // Another human in a multiplayer session. On the host it is a simulation
@@ -214,7 +216,7 @@ export class Game {
   private applyModeToWorld() {
     for (const e of this.enemies) e.release();
     this.player.totalEnemies = 0;
-    this.spawnTimer = 2.5; // opening grace before the horde arrives
+    this.spawnTimer = 2.0; // opening grace before the horde arrives
     if (this.mpMode === MODE_SURVIVAL) {
       this.waveState = 'intermission';
       this.waveTimer = 4;
@@ -230,7 +232,7 @@ export class Game {
     if (this.spawnTimer > 0) return;
     const live = this.enemies.filter(e => e.inPlay && e.state < ENTITY_DYING).length;
     const cap = this.hordeCap();
-    const burst = Math.min(cap - live, 1 + Math.floor(this.gameTime / 60));
+    const burst = Math.min(cap - live, 2 + Math.floor(this.gameTime / 75));
     if (burst > 0) {
       const pts = this.pickSpawnPoints(burst, 12);
       for (const [x, y] of pts) {
@@ -245,14 +247,14 @@ export class Game {
 
   // Seconds between spawns: starts relaxed, tightens the longer you survive.
   private spawnInterval(): number {
-    return Math.max(0.9, 5.5 - this.gameTime * 0.035);
+    return Math.max(0.8, 4.5 - this.gameTime * 0.035);
   }
 
   // Concurrent monster cap grows with time (and with every extra player).
   private hordeCap(): number {
     const players = this.mpActive ? this.aliveTargets().length : 1;
     return Math.min(MAX_ENEMIES,
-      12 + 3 * Math.max(0, players - 1) + Math.floor(this.gameTime / 40));
+      18 + 3 * Math.max(0, players - 1) + Math.floor(this.gameTime / 30));
   }
 
   // Critter mix ramps with elapsed time (same curve as the survival waves).
@@ -680,8 +682,8 @@ export class Game {
     const p = new Projectile();
     p.x = ox; p.y = oy;
     p.dx = Math.cos(rad); p.dy = Math.sin(rad);
-    if (wp === WEAPON_ROCKET_LAUNCHER) { p.speed = 6; p.damage = 50; p.lifetime = 5; p.type = 0; }
-    else { p.speed = 10; p.damage = 15; p.lifetime = 3; p.type = 1; }
+    if (wp === WEAPON_ROCKET_LAUNCHER) { p.speed = 6; p.damage = 50; p.lifetime = 6; p.type = 0; }
+    else { p.speed = 10; p.damage = 15; p.lifetime = 4.5; p.type = 1; }
     p.active = true; p.owner = shooterId;
     this.projectiles.push(p);
   }
@@ -771,7 +773,7 @@ export class Game {
   // spawn points FAR from living players (and preferably out of their sight).
   private spawnWave(n: number) {
     const players = Math.max(1, this.aliveTargets().length);
-    const count = Math.min(MAX_ENEMIES, 6 + 2 * n + 2 * (players - 1));
+    const count = Math.min(MAX_ENEMIES, 8 + 2 * n + 3 * (players - 1));
     const pts = this.pickSpawnPoints(count, 12);
     for (const [x, y] of pts) {
       // free slot = never used OR a settled corpse from an earlier wave
@@ -1639,8 +1641,8 @@ export class Game {
       case 'proj': {
         const p = new Projectile();
         p.x = msg.x; p.y = msg.y; p.dx = msg.dx; p.dy = msg.dy;
-        if (msg.kind === 0) { p.speed = 6; p.damage = 50; p.lifetime = 5; p.type = 0; }
-        else { p.speed = 10; p.damage = 15; p.lifetime = 3; p.type = 1; }
+        if (msg.kind === 0) { p.speed = 6; p.damage = 50; p.lifetime = 6; p.type = 0; }
+        else { p.speed = 10; p.damage = 15; p.lifetime = 4.5; p.type = 1; }
         p.active = true; p.owner = id;
         this.projectiles.push(p);
         this.net!.send({ t: 'shotfx', by: id, w: msg.kind === 0 ? WEAPON_ROCKET_LAUNCHER : WEAPON_PLASMA }, -1);

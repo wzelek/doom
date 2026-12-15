@@ -23,6 +23,9 @@ export class Enemy {
   targetX = 0; targetY = 0;
   alerted = false;        // has spotted a player at least once this life
   alertNotified = false;  // game.ts already propagated the alarm for this wake
+  wanderT = 0;             // idle drift: seconds until the next wander pick
+  wanderX = 0; wanderY = 0; // idle drift target (near the player, never in a wall)
+  stuckT = 0;              // how long we've been trying to move without moving
 
   reset(x: number, y: number, type: number) {
     this.x = x; this.y = y; this.type = type;
@@ -35,6 +38,7 @@ export class Enemy {
     this.animPhase = 0; this.windupTimer = 0; this.fireRequest = false;
     this.targetX = x; this.targetY = y;
     this.inPlay = true; this.alerted = false; this.alertNotified = false;
+    this.wanderT = 0; this.wanderX = x; this.wanderY = y; this.stuckT = 0;
   }
 
   // Return the slot to the pool (wave system recycles it)
@@ -152,19 +156,43 @@ export class Enemy {
         if (moved) this.animPhase += dt * this.moveSpeed * 3.0;
       }
     } else {
-      const wdx = this.targetX - this.x, wdy = this.targetY - this.y;
-      const wdist = Math.sqrt(wdx * wdx + wdy * wdy);
-      if (wdist < 0.5) {
-        this.targetX = this.x + (Math.random() * 20 - 10);
-        this.targetY = this.y + (Math.random() * 20 - 10);
+      // Never spotted (or lost sight): the horde keeps converging — drift
+      // toward the player's neighbourhood instead of standing around. The
+      // wander target is always a free cell near the player, and a stuck
+      // critter hops free instead of grinding against a wall forever.
+      this.wanderT -= dt;
+      if (this.wanderT <= 0) {
+        this.wanderT = 2 + Math.random() * 3;
+        const ang = Math.random() * 2 * PI;
+        const r = Math.random() * 3;
+        let wx = player.x + Math.cos(ang) * r;
+        let wy = player.y + Math.sin(ang) * r;
+        if (!this.bodyFree(wx, wy)) { wx = this.x; wy = this.y; }
+        this.wanderX = wx; this.wanderY = wy;
       }
-      if (wdist > 0.01) {
+      const wdx = this.wanderX - this.x, wdy = this.wanderY - this.y;
+      const wdist = Math.sqrt(wdx * wdx + wdy * wdy);
+      if (wdist > 0.3) {
         const nx = wdx / wdist, ny = wdy / wdist;
-        const speed = this.moveSpeed * 0.5 * dt;
-        let moved = false;
-        if (this.bodyFree(this.x + nx * speed, this.y)) { this.x += nx * speed; moved = true; }
-        if (this.bodyFree(this.x, this.y + ny * speed)) { this.y += ny * speed; moved = true; }
-        if (moved) this.animPhase += dt * this.moveSpeed * 1.5;
+        const speed = this.moveSpeed * 0.55 * dt;
+        const moved = this.tryMove(nx, ny, speed) ||
+          this.tryMove(-ny, nx, speed) || this.tryMove(ny, -nx, speed);
+        if (moved) {
+          this.animPhase += dt * this.moveSpeed * 2;
+          this.stuckT = 0;
+        } else {
+          this.stuckT += dt;
+        }
+        // unstick: no progress for a while -> hop to a free neighbouring cell
+        if (this.stuckT > 1.2) {
+          this.stuckT = 0;
+          const ha = Math.random() * 2 * PI;
+          const hx = this.x + Math.cos(ha) * 0.7, hy = this.y + Math.sin(ha) * 0.7;
+          if (this.bodyFree(hx, hy)) { this.x = hx; this.y = hy; }
+        }
+        this.state = ENTITY_WALKING; // drifting counts as walking for the anim
+      } else {
+        this.stuckT = 0;
       }
       if (this.state === ENTITY_ATTACKING) this.state = ENTITY_WALKING; // lost sight: cancel
     }
