@@ -13,6 +13,9 @@ import {
   ZONE_FORTRESS, ZONE_LAVA, ZONE_FOREST, ZONE_INDUSTRIAL, ZONE_PLAZA,
 } from '../src/map.js';
 import { Player } from '../src/player.js';
+import { spawnInterval, hordeCap, applyElite } from '../src/directors.js';
+import type { Enemy } from '../src/entities.js';
+import { Enemy as EnemyCls } from '../src/entities.js';
 
 let failures = 0;
 const ok = (name: string, cond: boolean, extra = '') => {
@@ -119,6 +122,26 @@ ok('RES_STEPS descend within (0,1]',
     `dx=${(p.x - x0).toFixed(2)} dy=${(p.y - y0).toFixed(2)}`);
   for (let i = 0; i < 120; i++) p.update(1 / 60, 0, 0, 0);
   ok('momentum: released keys glide to a stop', Math.abs(p.vx) < 0.05 && Math.abs(p.vy) < 0.05);
+}
+
+// ---- director math (directors.ts): pace ramps, cap grows, elite buff ----
+{
+  const gAt = (t: number, mpActive = false, targets = 1) => ({
+    gameTime: t, difficulty: 1, mpActive, remotes: [],
+    aliveTargets: () => new Array(targets).fill(null),
+  }) as any;
+  ok('spawnInterval tightens over time',
+    spawnInterval(gAt(0)) > spawnInterval(gAt(300)) && spawnInterval(gAt(600)) >= 0.4);
+  ok('hordeCap grows with time', hordeCap(gAt(0)) < hordeCap(gAt(300)));
+  ok('hordeCap grows with players',
+    hordeCap(gAt(0, true, 4)) > hordeCap(gAt(0, true, 1)));
+  ok('hordeCap never exceeds the pool', hordeCap(gAt(100000, true, 8)) <= 60);
+  const e = new EnemyCls();
+  e.reset(0, 0, 0);
+  const baseHp = e.maxHealth;
+  applyElite(e as Enemy);
+  ok('applyElite quadruples HP and flags elite',
+    e.elite && e.maxHealth === baseHp * 4 && e.health === e.maxHealth);
 }
 
 if (failures > 0) {

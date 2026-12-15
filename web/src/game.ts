@@ -18,6 +18,7 @@ import { World3D, RemoteSprite } from './scene3d.js';
 import { Renderer } from './renderer.js';
 import { SoundManager } from './sound.js';
 import { drawEndScreens, drawMessages, drawPlayerList, drawScoreboard } from './screens.js';
+import { updateSpawnDirector, dropLoot, applyDifficulty, applyElite } from './directors.js';
 import { generateAllTextures } from './textures.js';
 import { touch } from './touch.js';
 import { Net } from './net.js';
@@ -71,9 +72,9 @@ export class RemotePlayer {
 export class Game {
   player = new Player();
   private map = new Map();
-  private enemies: Enemy[] = [];
+  enemies: Enemy[] = [];
   private projectiles: Projectile[] = [];
-  private pickups: Pickup[] = [];
+  pickups: Pickup[] = [];
   private particles: Particle[] = [];
   messages: Message[] = [];
   private world: World3D | null = null;
@@ -134,9 +135,9 @@ export class Game {
   wave = 0;                                  // survival wave number
   private waveState: 'intermission' | 'active' = 'intermission';
   private waveTimer = 0;
-  private spawnTimer = 0;                    // continuous-horde director timer
+  spawnTimer = 0;                    // continuous-horde director timer
   private pickupTimer = 0;                   // continuous pickup director timer
-  private pkCooldown: number[] = [];          // slot: gameTime until it may respawn
+  pkCooldown: number[] = [];          // slot: gameTime until it may respawn
   private pkPending = new Set<number>();     // client: locally taken, awaiting sync
   difficulty = DIFF_NORMAL;                 // menu-selected, persisted in localStorage
   respawnTimer = 0;                  // own respawn countdown (MP)
@@ -261,87 +262,6 @@ export class Game {
     }
   }
 
-  // ---- continuous horde director (single player + co-op) -------------------
-  // There is no fixed monster count: monsters trickle in forever and the pace
-  // ramps up the longer the game runs — early on one critter every few
-  // seconds, later on bursts arrive roughly every second.
-  private updateSpawnDirector(dt: number) {
-    this.spawnTimer -= dt;
-    if (this.spawnTimer > 0) return;
-    const live = this.enemies.filter(e => e.inPlay && e.state < ENTITY_DYING).length;
-    const cap = this.hordeCap();
-    const burst = Math.min(cap - live, 2 + Math.floor(this.gameTime / 75));
-    if (burst > 0) {
-      const pts = this.pickSpawnPoints(burst, 12);
-      const spawned: Enemy[] = [];
-      for (const [x, y] of pts) {
-        const slot = this.enemies.find(e => !e.inPlay || e.state === ENTITY_DEAD);
-        if (!slot) break;
-        const [sx, sy] = this.nudgeSpawn(slot, x, y);
-        slot.reset(sx, sy, this.hordeType());
-        this.applyDifficulty(slot);
-        spawned.push(slot);
-      }
-      // after the opening minutes a bigger, tougher "elite" variant joins a
-      // burst now and then (it drops loot when finally put down)
-      if (spawned.length > 0 && this.gameTime > 75 &&
-          Math.random() < Math.min(0.4, this.gameTime / 480)) {
-        this.applyElite(spawned[(Math.random() * spawned.length) | 0]);
-      }
-    }
-    this.spawnTimer = this.spawnInterval();
-  }
-
-  // Elite critter: 4x HP, hits 60% harder, slightly slower, 1.7x sprite
-  // (scale applied at render time). Reset restores base stats, so this is
-  // always applied right after reset() — never compounded.
-  private applyElite(e: Enemy) {
-    e.elite = true;
-    e.maxHealth = Math.round(e.maxHealth * 4);
-    e.health = e.maxHealth;
-    e.damage = Math.round(e.damage * 1.6);
-    e.moveSpeed *= 0.9;
-  }
-
-  // Elite loot: wake the nearest resting pickup slot where it fell.
-  private dropLoot(e: Enemy) {
-    let best = -1, bd = Infinity;
-    this.pickups.forEach((p, i) => {
-      if (p.active || this.pkCooldown[i] > this.gameTime) return;
-      const d = (p.x - e.x) ** 2 + (p.y - e.y) ** 2;
-      if (d < bd) { bd = d; best = i; }
-    });
-    if (best >= 0) {
-      this.activatePickup(best);
-      this.addMessage('ELITE DROPPED LOOT!', 0xffffc040);
-    }
-  }
-
-  // Seconds between spawns: starts relaxed, tightens the longer you survive.
-  private spawnInterval(): number {
-    const base = Math.max(0.8, 4.5 - this.gameTime * 0.035);
-    return Math.max(0.4, base * this.diffMul()[1]);
-  }
-
-  // Concurrent monster cap grows with time (and with every extra player).
-  private hordeCap(): number {
-    const players = this.mpActive ? this.aliveTargets().length : 1;
-    const raw = 18 + 3 * Math.max(0, players - 1) + Math.floor(this.gameTime / 30);
-    return Math.min(MAX_ENEMIES, Math.max(4, Math.round(raw * this.diffMul()[0])));
-  }
-
-  // [cap, interval, speed, damage] multipliers for the selected difficulty.
-  private diffMul(): [number, number, number, number] {
-    return DIFFICULTY_MUL[this.difficulty] ?? DIFFICULTY_MUL[DIFF_NORMAL];
-  }
-
-  // Re-tune a freshly spawned critter for the current difficulty. Called
-  // right after reset() (which restores base stats), so no compounding.
-  private applyDifficulty(e: Enemy) {
-    const m = this.diffMul();
-    e.moveSpeed *= m[2];
-    e.dmgMul = m[3];
-  }
 
   // Persist the run's record for its mode (menu shows the bests).
   private saveBest() {
@@ -366,7 +286,7 @@ export class Game {
   }
 
   // Critter mix ramps with elapsed time (same curve as the survival waves).
-  private hordeType(): number {
+  hordeType(): number {
     const d = Math.floor(this.gameTime / 45);
     const pool =
       d <= 1 ? [0, 0, 2, 2, 6] :
@@ -378,7 +298,7 @@ export class Game {
 
   // Defensive: never let a spawn overlap geometry — slide it to the nearest
   // body-free cell so a mob can never be trapped in a wall or a tree trunk.
-  private nudgeSpawn(e: Enemy, sx: number, sy: number): [number, number] {
+  nudgeSpawn(e: Enemy, sx: number, sy: number): [number, number] {
     if (e.bodyFree(sx, sy, 0.3)) return [sx, sy];
     for (let r = 1; r <= 3; r++) {
       for (let dy = -r; dy <= r; dy++) {
@@ -545,7 +465,7 @@ export class Game {
     if (owned) p.currentWeapon = w;
   }
 
-  private addMessage(text: string, color: number) {
+  addMessage(text: string, color: number) {
     this.messages.push({ text, timer: 3.0, color });
     if (this.messages.length > 5) this.messages.shift();
   }
@@ -659,7 +579,7 @@ export class Game {
   }
 
   // All living targets monsters can chase/attack (host: local + remote players)
-  private aliveTargets(): (Player | RemotePlayer)[] {
+  aliveTargets(): (Player | RemotePlayer)[] {
     const list: (Player | RemotePlayer)[] = [];
     if (this.player.health > 0 && !this.deathScreen) list.push(this.player);
     for (const r of this.remotes) if (r.alive) list.push(r);
@@ -693,7 +613,7 @@ export class Game {
       e.killCounted = true;
       this.soundManager.playEnemyDeathAt(e.x, e.y);
       this.spawnCritterPop(e);
-      if (e.elite) this.dropLoot(e); // elites leave loot behind (host/SP)
+      if (e.elite) dropLoot(this, e); // elites leave loot behind (host/SP)
       if (byId === this.myId) this.player.kills++;
     }
     if (this.mpActive) this.sendEnemyDmg(idx, byId);
@@ -918,12 +838,12 @@ export class Game {
       if (!slot) break;
       const [sx, sy] = this.nudgeSpawn(slot, x, y);
       slot.reset(sx, sy, this.waveType(n));
-      this.applyDifficulty(slot);
+      applyDifficulty(this, slot);
       spawned.push(slot);
     }
     // from wave 3 on, a fat elite joins most waves (more often as they climb)
     if (n >= 3 && spawned.length > 0 && Math.random() < Math.min(0.7, 0.2 + n * 0.06)) {
-      this.applyElite(spawned[(Math.random() * spawned.length) | 0]);
+      applyElite(spawned[(Math.random() * spawned.length) | 0]);
     }
   }
 
@@ -941,7 +861,7 @@ export class Game {
   // Smarter spawn placement: prefer points far from every living player and
   // without line of sight (monsters should march in, not pop into view).
   // Relaxes the distance requirement until enough points are found.
-  private pickSpawnPoints(n: number, minDist: number): [number, number][] {
+  pickSpawnPoints(n: number, minDist: number): [number, number][] {
     const targets = this.aliveTargets();
     const out: [number, number][] = [];
     for (const minD of [minDist, 8, 4, 0]) {
@@ -1003,7 +923,7 @@ export class Game {
     return pool[(Math.random() * pool.length) | 0];
   }
 
-  private activatePickup(i: number) {
+  activatePickup(i: number) {
     const p = this.pickups[i];
     p.reset(PICKUP_SPAWNS[i][0] + 0.5, PICKUP_SPAWNS[i][1] + 0.5, this.pickupType());
     p.bobPhase = 0;
@@ -1227,7 +1147,7 @@ export class Game {
     // Continuous horde director (single player + co-op): monsters trickle in
     // forever, faster the longer the game runs. No fixed roster to clear.
     if ((!this.mpActive || this.mpMode === MODE_COOP) && !this.gameOverScreen) {
-      this.updateSpawnDirector(dt);
+      updateSpawnDirector(this, dt);
     }
     // Pickup director: weapons/meds/ammo keep flowing in, pace ramps with time
     if (!this.gameOverScreen) this.updatePickupDirector(dt);

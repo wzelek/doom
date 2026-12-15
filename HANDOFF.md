@@ -245,18 +245,17 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     Still open: measuring draw calls on a real low-end phone.
 
 ### P3 — code quality
-15. **Split `game.ts`** (~2280 lines after the first cut): **module 1 done** —
-    `screens.ts` (182 lines: end screens, message feed, roster, scoreboard)
-    extracted 1:1 with type-only imports (no runtime cycle), game.ts
-    2454→2279. **Modules 2-4 deferred with a design note**: a pure line-move
-    does not work — `updateSpawnDirector` drags `pickSpawnPoints`/
-    `nudgeSpawn`/`hordeType`/`aliveTargets`/`addMessage` along, combat and mp
-    share half the state, and every extraction churns a dozen `private`s.
-    The right shape is a `GameState` interface (world arrays + timers +
-    messages/sound handles) that modules take as a parameter, introduced
-    module-by-module; until then game.ts stays the god object by necessity,
-    not by neglect. Full suite (unit + smoke + mp + dm + survival + stress +
-    mobile + longrun) is the safety net for each step.
+15. **Split `game.ts`**: **modules 1-2 done** — `screens.ts` (182 lines: end
+    screens, message feed, roster, scoreboard) and `directors.ts` (90 lines:
+    horde director, spawn math, elite/loot rules) extracted with type-only
+    imports (no runtime cycles); game.ts 2454→2199. Unit tests now guard the
+    director math (interval ramp, cap growth with time/players/pool bound,
+    elite buff). **Modules 3-4 (combat, mp) deferred with a design note**:
+    they share half the state and every extraction churns a dozen
+    `private`s; the right shape is a `GameState` interface (world arrays +
+    timers + messages/sound handles) that modules take as a parameter,
+    introduced module-by-module. Full suite (unit + smoke + mp + dm +
+    survival + stress + mobile + longrun) is the safety net for each step.
 16. **Unit tests** — ✅ **first layer done** (`web/test/unit.ts`,
     `npm run test:unit` → esbuild bundle → node, zero new deps — vitest hit
     peer conflicts, not worth it): 17 checks covering texture-atlas layout

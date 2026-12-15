@@ -92,13 +92,13 @@ if (hitDir.dir !== 90 || hitDir.t <= 0 || !hitDir.hurt) {
 console.log('PASS hit-direction indicator', JSON.stringify(hitDir));
 
 // difficulty really scales the horde: cap grows and the spawn gap shrinks
-// from EASY -> NORMAL -> NIGHTMARE (private methods exist at runtime)
+// from EASY -> NORMAL -> NIGHTMARE (director math exposed on window)
 const diffScale = await page.evaluate(() => {
   const g = window.game;
   const out = {};
   for (const [name, d] of [['easy', 0], ['normal', 1], ['nightmare', 2]]) {
     g.difficulty = d;
-    out[name] = { cap: g.hordeCap(), iv: +g.spawnInterval().toFixed(2) };
+    out[name] = { cap: window.hordeCap(), iv: +window.spawnInterval().toFixed(2) };
   }
   g.difficulty = 1;
   return out;
