@@ -1,5 +1,5 @@
 import { Game, keys } from './game.js';
-import { isTouchDevice, initTouchControls } from './touch.js';
+import { isTouchDevice, initTouchControls, touch } from './touch.js';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { Net } from './net.js';
 import { PROPS, PROP_SOLID } from './map.js';
@@ -29,6 +29,8 @@ game.init(glCanvas, canvas);
 // resolution helpers for the smoke test's dynamic-resolution check
 (window as any).setRenderScale = setRenderScale;
 (window as any).getRenderSize = getRenderSize;
+// touch state for the mobile-test's joystick/look assertions
+(window as any).touch = touch;
 
 // Smartphones: virtual joystick + drag look + buttons instead of mouse/keys
 const isTouch = isTouchDevice();

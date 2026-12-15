@@ -212,8 +212,12 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     transform (`setListener` each frame) and one-shots pan/attenuate via
     `StereoPannerNode` — critter deaths (`playEnemyDeathAt`), explosions
     (`playExplosionAt`, host + client `boom`) and remote gunshots (`shotfx` →
-    `playShootAt` from the shooter's position). Still open: ambient biome
-    loops, music, positional enemy attack sounds.
+    `playShootAt` from the shooter's position). ✅ **ambient + positional
+    attack done**: four persistent mix buses (wind / lava rumble / machine
+    hum / night drone) crossfaded by district (`zoneAt` quadrant test, 2 Hz
+    tick) and night amount (same day curve as scene3d); enemy melee growls
+    pan from the attacker (`playEnemyAttackAt` in `damagePlayer`). Still
+    open: music.
 14. **Vegetation instancing perf audit** — ✅ **audited, no leak**:
     `buildVegetation()` runs only from the `World3D` constructor and
     `World3D` is constructed once per page (`game.init`), so `mpNewGame` /
@@ -238,12 +242,23 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     Keep it that way; no C++ files, no native CI jobs, no SDL references.
 
 ### Testing gaps (do these even without new features)
-18. **8-player stress test**: script 1 host + 7 joiners, assert snapshot
-    throughput, no dropped messages, framerate — current suites only cover
-    2 players.
+18. **8-player stress test** — ✅ **done** (`web/scripts/stress-test.mjs`,
+    manual run, not in CI — 8 swiftshader contexts are heavy): 1 host +
+    7 joiners over real WebRTC manual codes; asserts full rosters, unique
+    ids 1..8, 20 Hz snapshot throughput + <20% fast-channel loss, no NaN
+    positions, host update <15 ms with a full roster, bounded heap growth.
+    Found + fixed a real bug on the way: the snapshot/pos cadence reset the
+    timer to a flat 0.05 instead of keeping the overshoot, so exact 1/60
+    ticks drifted the rate to ~15 Hz (now `mpTimer += 0.05` → true 20 Hz).
 19. **Mobile viewport e2e**: puppeteer with a phone viewport + touch events —
-   verify the aspect fix (`setRenderAspect`) in portrait AND landscape, and
-    that touch controls don't cover the HUD.
+   verify the aspect fix (`setRenderAspect`) in portrait AND landscape.
+   ✅ **done** (`web/scripts/mobile-test.mjs`): phone emulation
+   (390x844 portrait ↔ 844x390 landscape, coarse-pointer matchMedia patch
+   before app scripts) — real taps start the game, FIRE shoots, floating
+   joystick moves, drag-look turns; render output matches the stage shape in
+   both orientations (±3%), rotate hint follows orientation, zero page
+   errors across the rotation. Still open: pixel-level "controls don't
+   cover the HUD" diff.
 20. **Long-run stability**: 10-minute headless co-op session asserting no
     memory growth (enemy/pickup/particle pool reuse), no NaN positions, spawn
     director still pacing correctly at `gameTime > 600`.

@@ -288,6 +288,22 @@ export function bodyFree(x: number, y: number, r: number): boolean {
   return true;
 }
 
+// ---- districts (ambient audio + minimap hints) --------------------------------
+// The 64x64 world is four districts around a central plaza: NW brick fortress,
+// NE lava fields, SW forest glades, SE industrial yard. Coarse quadrant test —
+// ambient crossfades are gradual, so exact borders do not matter.
+export const ZONE_FORTRESS = 0;
+export const ZONE_LAVA = 1;
+export const ZONE_FOREST = 2;
+export const ZONE_INDUSTRIAL = 3;
+export const ZONE_PLAZA = 4;
+
+export function zoneAt(x: number, y: number): number {
+  if (Math.abs(x - MAP_W / 2) < 10 && Math.abs(y - MAP_H / 2) < 10) return ZONE_PLAZA;
+  if (y < MAP_H / 2) return x < MAP_W / 2 ? ZONE_FORTRESS : ZONE_LAVA;
+  return x < MAP_W / 2 ? ZONE_FOREST : ZONE_INDUSTRIAL;
+}
+
 function placeProps(g: Grid) {
   const rng = makeRng(0xB5070DE);
   const occupied = new Uint8Array(MAP_W * MAP_H);   // any prop on this cell

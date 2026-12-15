@@ -1,0 +1,195 @@
+// Mobile viewport e2e (HANDOFF #19): phone emulation, portrait AND landscape.
+// Verifies the aspect fix (setRenderAspect follows the stage shape — no
+// letterbox, no stretch), the touch layer (floating joystick moves the
+// player, drag-look turns, FIRE button shoots), the rotate hint, and that
+// nothing crashes across the rotation. Usage:
+//   cd web && npm run build && node scripts/mobile-test.mjs
+import puppeteer from 'puppeteer';
+import { createServer } from 'http';
+import { readFileSync } from 'fs';
+import { join, dirname } from 'path';
+import { fileURLToPath } from 'url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const DIST = join(ROOT, 'dist');
+const PORT = 8935;
+const PORTRAIT = { width: 390, height: 844 };
+const LANDSCAPE = { width: 844, height: 390 };
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let failures = 0;
+const check = (name, ok, extra = '') => {
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? '  (' + extra + ')' : ''}`);
+  if (!ok) failures++;
+};
+const t0 = Date.now();
+const step = (m) => console.log(`+${((Date.now() - t0) / 1000).toFixed(1)}s  ${m}`);
+
+async function main() {
+  let html;
+  try {
+    html = readFileSync(join(DIST, 'index.html'));
+  } catch {
+    console.error('dist/index.html missing — run `npm run build` first');
+    process.exit(1);
+  }
+  const server = createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(html);
+  });
+  await new Promise((r) => server.listen(PORT, r));
+  console.log(`Serving single-file build on http://localhost:${PORT}/`);
+
+  const browser = await puppeteer.launch({
+    headless: 'new',
+    protocolTimeout: 60000,
+    args: [
+      '--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage',
+      '--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+      '--disable-backgrounding-occluded-windows',
+      '--autoplay-policy=no-user-gesture-required',
+      '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+    ],
+  });
+
+  try {
+    const page = await browser.newPage();
+    page.setDefaultNavigationTimeout(60000);
+    const errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+
+    // Phones report a coarse pointer; emulate it BEFORE the app scripts run
+    // (isTouchDevice() gates the whole touch layer + the rotate-hint media
+    // query needs pointer:coarse too).
+    await page.evaluateOnNewDocument(() => {
+      const orig = window.matchMedia.bind(window);
+      window.matchMedia = (q) => (/pointer:\s*coarse/.test(q)
+        ? { matches: true, media: q, onchange: null,
+            addListener() {}, removeListener() {},
+            addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }
+        : orig(q));
+    });
+    await page.setViewport({ ...PORTRAIT, isMobile: true, hasTouch: true });
+    await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle0', timeout: 60000 });
+    await sleep(600);
+
+    // ---- touch layer is active ----
+    const touchOn = await page.evaluate(() => ({
+      bodyClass: document.body.classList.contains('touch'),
+      touchDevice: window.game.touchDevice === true,
+    }));
+    check('body.touch + game.touchDevice', touchOn.bodyClass && touchOn.touchDevice);
+
+    // ---- real tap on SINGLE PLAYER starts the run ----
+    step('tapping START');
+    const box = await page.$eval('#btn-sp', (el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+    await page.touchscreen.tap(box.x, box.y);
+    await page.waitForFunction(() => window.game.started, { timeout: 15000, polling: 200 });
+    check('START tap starts the game', true);
+    await sleep(800);
+
+    const uiVisible = await page.evaluate(() => {
+      const ui = document.getElementById('touch-ui');
+      const hint = document.getElementById('rotate-hint');
+      return {
+        ui: getComputedStyle(ui).display !== 'none',
+        hint: getComputedStyle(hint).display !== 'none',
+      };
+    });
+    check('touch-ui visible while playing', uiVisible.ui);
+    check('rotate hint shown in portrait', uiVisible.hint);
+
+    // ---- aspect fix: internal resolution follows the stage shape ----
+    const aspectOk = async (vw, vh, label) => {
+      const s = await page.evaluate(() => window.getRenderSize());
+      const want = vw / vh, got = s.w / s.h;
+      check(`render aspect matches ${label}`,
+        Math.abs(got - want) / want < 0.03,
+        `${s.w}x${s.h} (got ${got.toFixed(3)} vs ${want.toFixed(3)})`);
+    };
+    await aspectOk(PORTRAIT.width, PORTRAIT.height, 'portrait');
+
+    // Headless RAF is throttled for non-focused pages (same quirk mp-test
+    // documents): freeze the loop and drive update() manually so touch input
+    // is consumed deterministically.
+    await page.evaluate(() => {
+      const g = window.game;
+      g.started = false;
+      g.paused = false;
+      window.addEventListener('blur', () => { g.paused = false; });
+      document.addEventListener('visibilitychange', () => { if (document.hidden) g.paused = false; });
+    });
+    const tick = async (n) => {
+      for (let i = 0; i < n; i++) await page.evaluate(() => window.game.update(1 / 60));
+    };
+
+    // ---- FIRE button shoots ----
+    const fired0 = await page.evaluate(() => window.game.player.shotsFired);
+    const fb = await page.$eval('#btn-fire', (el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+    await page.touchscreen.touchStart(fb.x, fb.y);
+    await tick(12);
+    await page.touchscreen.touchEnd();
+    const fired1 = await page.evaluate(() => window.game.player.shotsFired);
+    check('FIRE button shoots', fired1 > fired0, `${fired0} -> ${fired1}`);
+
+    // ---- floating joystick moves the player ----
+    const p0 = await page.evaluate(() => ({ x: window.game.player.x, y: window.game.player.y }));
+    await page.touchscreen.touchStart(70, 650);       // left 45% zone anchors the joy
+    await page.touchscreen.touchMove(70, 590);        // push up = forward
+    await tick(36);                                   // 0.6 s of game time
+    await page.touchscreen.touchEnd();
+    const p1 = await page.evaluate(() => ({ x: window.game.player.x, y: window.game.player.y }));
+    const moved = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+    check('joystick drag moves the player', moved > 0.3, `moved ${moved.toFixed(2)}`);
+
+    // ---- right-side drag turns the view ----
+    const a0 = await page.evaluate(() => window.game.player.angle);
+    await page.touchscreen.touchStart(300, 400);
+    await page.touchscreen.touchMove(220, 400);
+    await tick(6);
+    await page.touchscreen.touchEnd();
+    const a1 = await page.evaluate(() => window.game.player.angle);
+    check('look drag turns the view', Math.abs(a1 - a0) > 0.5,
+      `${a0.toFixed(1)} -> ${a1.toFixed(1)}`);
+
+    // ---- rotate to landscape ----
+    step('rotating to landscape');
+    await page.setViewport({ ...LANDSCAPE, isMobile: true, hasTouch: true });
+    // Headless viewport emulation reflows the layout but does not always
+    // deliver the resize event; a real rotation always fires one (plus
+    // orientationchange), so dispatching it here mirrors reality.
+    await page.evaluate(() => window.dispatchEvent(new Event('resize')));
+    await sleep(300);
+    await aspectOk(LANDSCAPE.width, LANDSCAPE.height, 'landscape');
+    const hintGone = await page.evaluate(() =>
+      getComputedStyle(document.getElementById('rotate-hint')).display === 'none');
+    check('rotate hint hidden in landscape', hintGone);
+    // the sim we drive manually must still tick cleanly after the rotation
+    const gt0 = await page.evaluate(() => window.game.gameTime);
+    await tick(10);
+    const stillRunning = await page.evaluate((t0) => {
+      const p = window.game.player;
+      return !window.game.paused && window.game.gameTime > t0
+        && Number.isFinite(p.x) && Number.isFinite(p.y);
+    }, gt0);
+    check('game keeps ticking after rotation', stillRunning);
+
+    check('no page errors', errors.length === 0, errors.join(' | '));
+  } finally {
+    await browser.close().catch(() => {});
+    server.close();
+  }
+
+  console.log(failures === 0
+    ? '\nALL MOBILE CHECKS PASSED'
+    : `\n${failures} MOBILE CHECK(S) FAILED`);
+  process.exit(failures === 0 ? 0 : 1);
+}
+
+main().catch((e) => { console.error(e); process.exit(1); });

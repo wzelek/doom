@@ -33,7 +33,7 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 - **Projectiles** — rockets and plasma bolts with collision; rockets splash players in deathmatch
 - **Pickups** — health, armor, per-weapon ammo (bullets, shells, belts, rockets, cells, BFG cores — each with its own crate sprite), guns (bobbing sprites); a director keeps the stash flowing: taken items are replaced over time, faster as the game runs
 - **Baked terrain floor** — per-cell grass tint, dirt/gravel/moss patches, wall-contact shadow ramps; distance fog towards the horizon haze
-- **Procedural audio** — gunshots, hits, deaths, pickups; **positional mixing**: critter deaths, explosions and remote gunshots pan between your ears and fade with distance (stereo panner + listener transform)
+- **Procedural audio** — gunshots, hits, deaths, pickups; **positional mixing**: critter deaths, explosions, remote gunshots and enemy melee growls pan between your ears and fade with distance (stereo panner + listener transform); **ambient layers**: district crossfades (wind / lava rumble / machine hum) + a night drone
 - **HUD** — HP, armor, ammo, kills/frags, wave counter, FPS, pixel-font bitmap text; minimap shows vegetation and monsters
 - **Robust controls** — auto-pause on focus loss, no stuck keys, Esc pauses via pointer-lock loss; **fullscreen mode** (menu button or `F` — drops the browser bar; phones auto-enter on game start); touch controls + fullscreen aspect handling on phones (portrait and landscape, no letterboxing); **dynamic resolution** — struggling phones trade internal pixels for a smooth frame rate automatically
 - **Difficulty picker** — EASY / NORMAL / NIGHTMARE in the menu (persisted): scales the horde cap, spawn pace, monster speed and monster damage; NORMAL keeps the classic tuning
@@ -288,6 +288,8 @@ node scripts/mp-test.mjs        # co-op sync: rosters, pickups, director, rounds
 node scripts/dm-test.mjs        # deathmatch: PvP damage, frags, auto-respawn, winner
 node scripts/survival-test.mjs  # survival: wave loop, spawn distance, wave scaling
 node scripts/smoke.mjs          # visual smoke test (screenshots to /tmp)
+node scripts/stress-test.mjs    # 8-player soak: rosters, 20 Hz throughput, NaN/perf/heap
+node scripts/mobile-test.mjs    # phone emulation: aspect fix + touch controls, both orientations
 ```
 
 Plus zero-dependency unit tests for the pure modules (map invariants, trunk

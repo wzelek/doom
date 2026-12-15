@@ -8,12 +8,12 @@ import { RENDER_W, RENDER_H, PI, MAP_W, MAP_H, MAX_ENEMIES, MAX_PLAYERS, MOUSE_S
   PICKUP_PLASMA_GUN, PICKUP_BFG, PICKUP_ROCKET_AMMO, PICKUP_PLASMA_AMMO,
   PICKUP_BFG_AMMO, PICKUP_SHELLS, PICKUP_BELTS,
   MODE_COOP, MODE_SURVIVAL, MODE_DM, MODE_NAMES, FRAG_LIMIT,
-  DM_RESPAWN_DELAY, COOP_RESPAWN_DELAY, ENEMY_FLUFF,
+  DM_RESPAWN_DELAY, COOP_RESPAWN_DELAY, ENEMY_FLUFF, DAY_LENGTH,
   DIFF_NORMAL, DIFFICULTY_MUL } from './types.js';
 import { Player } from './player.js';
 import { Enemy, Projectile, Pickup, Particle } from './entities.js';
 import { Map, WALL_MAP, PLAYER_START, ENEMY_SPAWNS,
-  PICKUP_SPAWNS, RESPAWN_POINTS, solidAt } from './map.js';
+  PICKUP_SPAWNS, RESPAWN_POINTS, solidAt, zoneAt } from './map.js';
 import { World3D, RemoteSprite } from './scene3d.js';
 import { Renderer } from './renderer.js';
 import { SoundManager } from './sound.js';
@@ -81,6 +81,7 @@ export class Game {
   private gameTime = 0;
   hitMarker = 0;     // crosshair flashes when an enemy is hit
   shakeTimer = 0;    // screen shake
+  ambientTimer = 0;  // ambient audio mix tick (2 Hz)
   shakeMag = 0;
   private lastStepBucket = 0; // footstep trigger (bobPhase / PI)
 
@@ -178,6 +179,7 @@ export class Game {
     this.resetGame(); // fills enemies/pickups -> sprite pool sizes for the 3D world
     this.renderer = new Renderer(hudCanvas);
     this.soundManager.init();
+    this.soundManager.startAmbient(); // buses built now; audible after first gesture
     this.world = new World3D(glCanvas, this.enemies.length, this.pickups.length,
       MAX_PLAYERS);
   }
@@ -663,6 +665,10 @@ export class Game {
     this.player.takeHit(dmg, fromX, fromY); // (fromX, fromY) drives knockback
     if (this.player.health < before) {
       this.soundManager.playHurt();
+      // enemy melee: also a growl from the attacker's position (PvP hits stay
+      // silent here — the victim's own groan is enough)
+      if (!byId && fromX !== undefined && fromY !== undefined)
+        this.soundManager.playEnemyAttackAt(fromX, fromY);
       this.shakeTimer = 0.2; this.shakeMag = 2.5;
     }
   }
@@ -1053,6 +1059,16 @@ export class Game {
     // positional audio listener: world sounds pan/attenuate from here
     this.soundManager.setListener(this.player.x, this.player.y, this.player.angle);
 
+    // ambient mix (P2 #13): district crossfade + night drone, 2 Hz is plenty
+    this.ambientTimer -= dt;
+    if (this.ambientTimer <= 0) {
+      this.ambientTimer = 0.5;
+      this.soundManager.setAmbientZone(zoneAt(this.player.x, this.player.y));
+      const phase = (this.gameTime / DAY_LENGTH) % 1;
+      const day = 0.5 + 0.5 * Math.cos(phase * PI * 2); // same curve as scene3d
+      this.soundManager.setNightAmount(1 - day);
+    }
+
     // Footsteps: one step per half cycle of the head-bob
     if (this.player.moving && !this.deathScreen) {
       const bucket = Math.floor(this.player.bobPhase / PI);
@@ -1098,7 +1114,19 @@ export class Game {
           if (d < bd) { bd = d; best = r; }
         }
       }
+      const hp0 = this.player.health;
       e.update(dt, best as unknown as Player);
+      // Melee swing release (entities.ts stamps damageDealt): consume it here —
+      // growl from the attacker's position, plus the pain response when it
+      // actually hurt us (i-frames can absorb the hit; the swing stays audible)
+      if (e.damageDealt > 0) {
+        e.damageDealt = 0;
+        this.soundManager.playEnemyAttackAt(e.x, e.y);
+        if (best === this.player && this.player.health < hp0) {
+          this.soundManager.playHurt();
+          this.shakeTimer = 0.15; this.shakeMag = 1.8;
+        }
+      }
       if (e.state === ENTITY_WALKING || e.state === ENTITY_ATTACKING) {
         // Remember the last known target position (fireball aim, pursuit)
         e.targetX = best.x; e.targetY = best.y;
@@ -1701,14 +1729,16 @@ export class Game {
     if (this.mpHost) {
       this.mpTimer -= dt;
       if (this.mpTimer <= 0 && this.net.peers.length > 0) {
-        this.mpTimer = 0.05;
+        // += keeps the overshoot: resetting to a flat 0.05 let float drift
+        // stretch the cadence to ~15 Hz when dt lands on exact 1/60 ticks
+        this.mpTimer += 0.05;
         this.mpSendSnap();
       }
     } else {
       // Client: push our transform at 20 Hz (host uses it for enemy targeting)
       this.mpTimer -= dt;
       if (this.mpTimer <= 0 && this.net.peers.length > 0) {
-        this.mpTimer = 0.05;
+        this.mpTimer += 0.05;
         const p = this.player;
         this.net!.send({
           t: 'pos', x: +p.x.toFixed(2), y: +p.y.toFixed(2), a: Math.round(p.angle),

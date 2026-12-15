@@ -9,7 +9,8 @@ import {
 } from '../src/types.js';
 import {
   PROPS, PROP_SOLID, PICKUP_SPAWNS, ENEMY_SPAWNS, RESPAWN_POINTS,
-  PLAYER_START, solidAt, bodyFree,
+  PLAYER_START, solidAt, bodyFree, zoneAt,
+  ZONE_FORTRESS, ZONE_LAVA, ZONE_FOREST, ZONE_INDUSTRIAL, ZONE_PLAZA,
 } from '../src/map.js';
 import { Player } from '../src/player.js';
 
@@ -96,6 +97,16 @@ ok('RES_STEPS descend within (0,1]',
     ok('trunk collision: free at 0.55, blocked at 0.4',
       bodyFree(trunk.x + 0.55, trunk.y, 0.3) && !bodyFree(trunk.x + 0.4, trunk.y, 0.3));
   }
+}
+
+// ---- district zones: quadrants + central plaza ----
+{
+  ok('zoneAt: NW fortress', zoneAt(10, 10) === ZONE_FORTRESS);
+  ok('zoneAt: NE lava', zoneAt(50, 10) === ZONE_LAVA);
+  ok('zoneAt: SW forest', zoneAt(10, 50) === ZONE_FOREST);
+  ok('zoneAt: SE industrial', zoneAt(50, 50) === ZONE_INDUSTRIAL);
+  ok('zoneAt: central plaza', zoneAt(32, 32) === ZONE_PLAZA);
+  ok('zoneAt: player start in forest', zoneAt(PLAYER_START.x, PLAYER_START.y) === ZONE_FOREST);
 }
 
 // ---- momentum physics: forward input moves the player ----

@@ -7,6 +7,12 @@ export class SoundManager {
   private lx = 0;
   private ly = 0;
   private la = 0;
+  // ambient layer (built once by startAmbient, mixed by district + night)
+  private ambWind: GainNode | null = null;
+  private ambLava: GainNode | null = null;
+  private ambHum: GainNode | null = null;
+  private ambDrone: GainNode | null = null;
+  private ambientOn = false;
 
   setListener(x: number, y: number, angleDeg: number) {
     this.lx = x; this.ly = y; this.la = angleDeg;
@@ -154,6 +160,94 @@ export class SoundManager {
     this.playNoise(0.5, 5, sp);
     this.playTone(55, 0.5, 5, 'sine', sp);
     this.playTone(110, 0.3, 7, 'sine', sp);
+  }
+
+  // Critter melee lunge: a growl + snap from the attacker's position, so the
+  // player hears WHERE the bite came from (the pain groan stays centred).
+  playEnemyAttackAt(x: number, y: number) {
+    const sp = this.spatial(x, y);
+    if (!sp) return;
+    this.playTone(90, 0.18, 9, 'sawtooth', sp);
+    this.playNoise(0.1, 12, sp);
+  }
+
+  // ---- ambient layer (P2 #13) ------------------------------------------------
+  // Four persistent mix buses built once; the game nudges their gains per
+  // district (setAmbientZone) and time of day (setNightAmount). All ramps are
+  // setTargetAtTime so crossfades never click. Silent until resumed by a user
+  // gesture (standard autoplay policy) — nodes may be created while suspended.
+  startAmbient() {
+    if (!this.ctx || this.ambientOn) return;
+    this.ambientOn = true;
+    const ctx = this.ctx;
+
+    // shared 2 s white-noise loop
+    const buf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    const noiseBus = (type: BiquadFilterType, freq: number, q: number) => {
+      const src = ctx.createBufferSource();
+      src.buffer = buf; src.loop = true;
+      const f = ctx.createBiquadFilter();
+      f.type = type; f.frequency.value = freq; f.Q.value = q;
+      const g = ctx.createGain(); g.gain.value = 0;
+      src.connect(f); f.connect(g); g.connect(ctx.destination);
+      src.start();
+      return g;
+    };
+    this.ambWind = noiseBus('lowpass', 480, 0.7);   // open-air wind
+    this.ambLava = noiseBus('lowpass', 110, 1.3);   // molten rumble
+
+    // industrial hum: two detuned saws through a lowpass (beating = machines)
+    const humG = ctx.createGain(); humG.gain.value = 0;
+    const hf = ctx.createBiquadFilter();
+    hf.type = 'lowpass'; hf.frequency.value = 240;
+    for (const f of [54, 54.7]) {
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth'; o.frequency.value = f;
+      o.connect(hf); o.start();
+    }
+    hf.connect(humG); humG.connect(ctx.destination);
+    this.ambHum = humG;
+
+    // night drone: a fifth apart, slow tremolo, gated by night amount
+    const droneG = ctx.createGain(); droneG.gain.value = 0;
+    const trem = ctx.createGain(); trem.gain.value = 0.7;
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 0.11;
+    const lfoG = ctx.createGain(); lfoG.gain.value = 0.3;
+    lfo.connect(lfoG); lfoG.connect(trem.gain); lfo.start();
+    for (const f of [55, 82.41]) {
+      const o = ctx.createOscillator();
+      o.type = 'sine'; o.frequency.value = f;
+      o.connect(trem); o.start();
+    }
+    trem.connect(droneG); droneG.connect(ctx.destination);
+    this.ambDrone = droneG;
+  }
+
+  // District mix (map.ts zoneAt): wind everywhere, lava rumble + machine hum
+  // where they belong. Index order matches ZONE_* constants.
+  setAmbientZone(zone: number) {
+    if (!this.ctx || !this.ambWind || !this.ambLava || !this.ambHum) return;
+    const now = this.ctx.currentTime, tc = 0.8;
+    const mixes = [
+      [0.045, 0, 0],      // fortress: open wind over brick
+      [0.018, 0.10, 0],   // lava fields: the rumble dominates
+      [0.05, 0, 0.008],   // forest: wind through the canopy
+      [0.024, 0, 0.06],   // industrial: machinery hum
+      [0.04, 0, 0.02],    // plaza: neutral
+    ];
+    const m = mixes[Math.max(0, Math.min(4, zone))];
+    this.ambWind.gain.setTargetAtTime(m[0], now, tc);
+    this.ambLava.gain.setTargetAtTime(m[1], now, tc);
+    this.ambHum.gain.setTargetAtTime(m[2], now, tc);
+  }
+
+  // 0 = full day (drone silent), 1 = deep night (drone audible)
+  setNightAmount(n: number) {
+    if (!this.ctx || !this.ambDrone) return;
+    this.ambDrone.gain.setTargetAtTime(
+      0.05 * Math.max(0, Math.min(1, n)), this.ctx.currentTime, 2.5);
   }
 
   playHit() {
