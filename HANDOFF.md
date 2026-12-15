@@ -203,7 +203,10 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     disc, lava, plasma, muzzle flash glow; sky stays under threshold) +
     `OutputPass` for the filmic tone mapping/sRGB the direct path used to do;
     multisampled composer target keeps MSAA, half-res bloom keeps the
-    multi-pass cost sane. Still open: SSAO/GTAO pass.
+    multi-pass cost sane. SSAO/GTAO **declined**: the journey look is already
+    carried by bloom + baked shadows + IBL, and a depth-prepass SSAO costs
+    multiple ms on integrated/swiftshader GPUs — exactly the phones dynRes
+    exists to protect. Revisit only with a real-device perf measurement.
 12. **Day/night cycle** — ✅ **done** (tint grading): `World3D.setDayNight(phase)`
     lerps sky-dome/cloud tint, fog color, sun intensity+color, hemisphere and
     `environmentIntensity` over a 240 s cycle (`DAY_LENGTH`, hooked in
@@ -235,10 +238,16 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     Still open: measuring draw calls on a real low-end phone.
 
 ### P3 — code quality
-15. **Split `game.ts`** (1950 lines): suggested modules — `directors.ts`
+15. **Split `game.ts`** (~2450 lines): suggested modules — `directors.ts`
     (horde + pickup), `combat.ts` (hitscan/projectiles), `mp.ts`
     (snap/apply/handlers), `screens.ts` (death/victory/HUD text). Mechanical
-    move, do it in its own commit with tests green after.
+    move, do it in its own commit with tests green after. **Deferred on
+    purpose**: every extraction touches ~20 private members (public-field
+    churn) and the god-object wiring is load-bearing; doing it at the tail
+    of a long feature session is when silent mistakes slip in. Schedule it
+    as a dedicated session with the full suite (unit + smoke + mp + dm +
+    survival + stress + mobile + longrun) as the safety net, one module per
+    commit.
 16. **Unit tests** — ✅ **first layer done** (`web/test/unit.ts`,
     `npm run test:unit` → esbuild bundle → node, zero new deps — vitest hit
     peer conflicts, not worth it): 17 checks covering texture-atlas layout
@@ -276,9 +285,12 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     never exceeded (slot reuse: 2→40 alive tracking `hordeCap` exactly),
     particles bounded, pickup stash flowing at t=600 (33/48 active),
     snapshots still flowing, host heap growth < 60 MB (measured +9.8).
-21. **Visual regression**: the README screenshots are regenerated manually —
-    consider diffing them against committed baselines in CI to catch broken
-    art early.
+21. **Visual regression**: **declined for CI** — the game's RNG is unseeded
+    (particles, rain drops, elite rolls), so swiftshader frames differ per
+    run and pixel-diffs would flake constantly. The manual per-batch regen
+    + eyeball is the working alternative: it is exactly what caught the
+    batch-4 day-frame `14_night` artifact. If CI diffs are ever wanted,
+    seed the RNG per pose first (or snapshot deterministic poses only).
 
 ## 6. Conventions & gotchas
 
