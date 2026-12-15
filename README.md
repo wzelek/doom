@@ -292,6 +292,7 @@ node scripts/survival-test.mjs  # survival: wave loop, spawn distance, wave scal
 node scripts/smoke.mjs          # visual smoke test (screenshots to /tmp)
 node scripts/stress-test.mjs    # 8-player soak: rosters, 20 Hz throughput, NaN/perf/heap
 node scripts/mobile-test.mjs    # phone emulation: aspect fix + touch controls, both orientations
+node scripts/longrun-test.mjs   # 10-min co-op soak: pools, NaN, director pacing, heap
 ```
 
 Plus zero-dependency unit tests for the pure modules (map invariants, trunk

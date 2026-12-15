@@ -266,9 +266,13 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
    both orientations (±3%), rotate hint follows orientation, zero page
    errors across the rotation. Still open: pixel-level "controls don't
    cover the HUD" diff.
-20. **Long-run stability**: 10-minute headless co-op session asserting no
-    memory growth (enemy/pickup/particle pool reuse), no NaN positions, spawn
-    director still pacing correctly at `gameTime > 600`.
+20. **Long-run stability** — ✅ **done** (`web/scripts/longrun-test.mjs`):
+    10-minute co-op soak driven by chunked manual ticks (300 ticks/evaluate,
+    ~45 s wall). Harness keeps both players immortal so a simultaneous wipe
+    can't freeze the run. Asserts: no NaN positions, horde cap reached but
+    never exceeded (slot reuse: 2→40 alive tracking `hordeCap` exactly),
+    particles bounded, pickup stash flowing at t=600 (33/48 active),
+    snapshots still flowing, host heap growth < 60 MB (measured +9.8).
 21. **Visual regression**: the README screenshots are regenerated manually —
     consider diffing them against committed baselines in CI to catch broken
     art early.
