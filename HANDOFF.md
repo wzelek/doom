@@ -202,8 +202,12 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     the light direction stays fixed so the baked shadows stay coherent; the
     painted sun disc dims into a moon at night. Screenshot `14_night`.
     Still open: animated lava shader (static texture), weather.
-13. **Audio**: positional (panned) monster sounds, ambient biome loops,
-    music; sound is currently 2D beeps + one-shots in `sound.ts`.
+13. **Audio** — ✅ **positional done**: `SoundManager` keeps a listener
+    transform (`setListener` each frame) and one-shots pan/attenuate via
+    `StereoPannerNode` — critter deaths (`playEnemyDeathAt`), explosions
+    (`playExplosionAt`, host + client `boom`) and remote gunshots (`shotfx` →
+    `playShootAt` from the shooter's position). Still open: ambient biome
+    loops, music, positional enemy attack sounds.
 14. **Vegetation instancing perf audit**: instanced meshes are rebuilt on
     world regen — verify no leaks across `mpNewGame` (add a check to smoke).
 

@@ -1,6 +1,28 @@
 // Simple procedural audio using Web Audio API
+interface Spatial { pan: number; vol: number }
+
 export class SoundManager {
   private ctx: AudioContext | null = null;
+  // listener transform (position + facing deg), updated by the game each frame
+  private lx = 0;
+  private ly = 0;
+  private la = 0;
+
+  setListener(x: number, y: number, angleDeg: number) {
+    this.lx = x; this.ly = y; this.la = angleDeg;
+  }
+
+  // Stereo pan from the bearing to the source (projected onto the listener's
+  // right vector) + distance falloff; null = out of earshot.
+  private spatial(x: number, y: number, range = 26): Spatial | null {
+    const dx = x - this.lx, dy = y - this.ly;
+    const d = Math.hypot(dx, dy);
+    if (d > range) return null;
+    const la = this.la * Math.PI / 180;
+    const pan = (-Math.sin(la) * dx + Math.cos(la) * dy) / (d || 1);
+    const fall = 1 - d / range;
+    return { pan: Math.max(-1, Math.min(1, pan)) * 0.85, vol: 0.2 + 0.8 * fall };
+  }
 
   init() {
     try {
@@ -15,7 +37,8 @@ export class SoundManager {
     if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume();
   }
 
-  private playTone(freq: number, duration: number, decay: number, type: OscillatorType = 'sawtooth') {
+  private playTone(freq: number, duration: number, decay: number,
+                   type: OscillatorType = 'sawtooth', sp?: Spatial | null) {
     if (!this.ctx) return;
     if (this.ctx.state === 'suspended') this.ctx.resume();
 
@@ -27,17 +50,31 @@ export class SoundManager {
     osc.frequency.setValueAtTime(freq, now);
     osc.frequency.exponentialRampToValueAtTime(freq * 0.5, now + duration);
 
-    gain.gain.setValueAtTime(0.15, now);
+    const v = sp ? sp.vol : 1;
+    gain.gain.setValueAtTime(0.15 * v, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
     osc.connect(gain);
-    gain.connect(this.ctx.destination);
+    this.output(gain, sp);
 
     osc.start(now);
     osc.stop(now + duration);
   }
 
-  private playNoise(duration: number, decay: number) {
+  // gain -> (panner ->) destination
+  private output(gain: GainNode, sp?: Spatial | null) {
+    if (!this.ctx) return;
+    if (sp) {
+      const p = this.ctx.createStereoPanner();
+      p.pan.value = sp.pan;
+      gain.connect(p);
+      p.connect(this.ctx.destination);
+    } else {
+      gain.connect(this.ctx.destination);
+    }
+  }
+
+  private playNoise(duration: number, decay: number, sp?: Spatial | null) {
     if (!this.ctx) return;
     if (this.ctx.state === 'suspended') this.ctx.resume();
 
@@ -53,46 +90,70 @@ export class SoundManager {
     source.buffer = buffer;
 
     const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(0.1, now);
+    const v = sp ? sp.vol : 1;
+    gain.gain.setValueAtTime(0.1 * v, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
     source.connect(gain);
-    gain.connect(this.ctx.destination);
+    this.output(gain, sp);
     source.start(now);
   }
 
-  playShoot(weaponType: number) {
+  playShoot(weaponType: number, sp?: Spatial | null) {
     switch (weaponType) {
       case 0: // fist
-        this.playTone(150, 0.08, 15, 'sine');
+        this.playTone(150, 0.08, 15, 'sine', sp);
         break;
       case 1: // pistol
-        this.playNoise(0.15, 8);
-        this.playTone(200, 0.1, 10, 'sawtooth');
+        this.playNoise(0.15, 8, sp);
+        this.playTone(200, 0.1, 10, 'sawtooth', sp);
         break;
       case 2: // shotgun
-        this.playNoise(0.25, 5);
-        this.playTone(100, 0.2, 6, 'sawtooth');
+        this.playNoise(0.25, 5, sp);
+        this.playTone(100, 0.2, 6, 'sawtooth', sp);
         break;
       case 3: // chaingun
-        this.playNoise(0.1, 12);
-        this.playTone(250, 0.08, 10, 'square');
+        this.playNoise(0.1, 12, sp);
+        this.playTone(250, 0.08, 10, 'square', sp);
         break;
       case 4: // rocket
-        this.playNoise(0.35, 4);
-        this.playTone(80, 0.3, 4, 'sawtooth');
+        this.playNoise(0.35, 4, sp);
+        this.playTone(80, 0.3, 4, 'sawtooth', sp);
         break;
       case 5: // plasma
-        this.playTone(800, 0.1, 12, 'sine');
-        this.playTone(600, 0.12, 10, 'sine');
+        this.playTone(800, 0.1, 12, 'sine', sp);
+        this.playTone(600, 0.12, 10, 'sine', sp);
         break;
       case 6: // BFG
-        this.playNoise(0.5, 3);
-        this.playTone(60, 0.4, 3, 'sawtooth');
+        this.playNoise(0.5, 3, sp);
+        this.playTone(60, 0.4, 3, 'sawtooth', sp);
         break;
       default:
-        this.playTone(300, 0.12, 8, 'sawtooth');
+        this.playTone(300, 0.12, 8, 'sawtooth', sp);
     }
+  }
+
+  // Gunshots from somewhere else in the world (MP shotfx, AI): wider radius
+  // than critter sounds so distant fire stays audible but quiet.
+  playShootAt(weaponType: number, x: number, y: number) {
+    const sp = this.spatial(x, y, 42);
+    if (sp) this.playShoot(weaponType, sp);
+  }
+
+  // Critter death pop, panned + attenuated by distance; silent out of earshot
+  playEnemyDeathAt(x: number, y: number) {
+    const sp = this.spatial(x, y);
+    if (!sp) return;
+    this.playTone(150, 0.3, 5, 'sawtooth', sp);
+    this.playNoise(0.2, 6, sp);
+  }
+
+  // Explosions: loud and far — wider radius, but still directional
+  playExplosionAt(x: number, y: number) {
+    const sp = this.spatial(x, y, 40);
+    this.playNoise(0.5, 5, sp);
+    this.playTone(55, 0.5, 5, 'sine', sp);
+    this.playTone(110, 0.3, 7, 'sine', sp);
   }
 
   playHit() {

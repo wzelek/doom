@@ -592,7 +592,7 @@ export class Game {
     }
   }
   private explodeRocket(x: number, y: number, byId: number) {
-    this.soundManager.playExplosion();
+    this.soundManager.playExplosionAt(x, y);
     this.spawnExplosion(x, y);
     this.shakeTimer = 0.3; this.shakeMag = 3.0;
     if (this.mpActive) this.net!.send({ t: 'boom', x, y });
@@ -649,7 +649,7 @@ export class Game {
     e.takeDamage(dmg);
     if (e.state >= ENTITY_DYING && !e.killCounted) {
       e.killCounted = true;
-      this.soundManager.playEnemyDeath();
+      this.soundManager.playEnemyDeathAt(e.x, e.y);
       this.spawnCritterPop(e);
       if (e.elite) this.dropLoot(e); // elites leave loot behind (host/SP)
       if (byId === this.myId) this.player.kills++;
@@ -1050,6 +1050,8 @@ export class Game {
     }
 
     this.player.update(dt, fwd, strafe, turn, sprint);
+    // positional audio listener: world sounds pan/attenuate from here
+    this.soundManager.setListener(this.player.x, this.player.y, this.player.angle);
 
     // Footsteps: one step per half cycle of the head-bob
     if (this.player.moving && !this.deathScreen) {
@@ -1939,7 +1941,7 @@ export class Game {
         if (msg.dead && e.state < ENTITY_DYING) {
           e.state = ENTITY_DYING;
           e.deathTimer = 0; // mirrors host: corpse settles next tick
-          this.soundManager.playEnemyDeath();
+          this.soundManager.playEnemyDeathAt(e.x, e.y);
           this.spawnCritterPop(e);
           if (msg.by === this.myId && !e.killCounted) {
             e.killCounted = true;
@@ -1958,14 +1960,19 @@ export class Game {
         break;
       }
       case 'boom': {
-        this.soundManager.playExplosion();
+        this.soundManager.playExplosionAt(msg.x, msg.y);
         this.spawnExplosion(msg.x, msg.y);
         this.shakeTimer = 0.3; this.shakeMag = 3.0;
         this.blastShove(msg.x, msg.y);
         break;
       }
       case 'shotfx': {
-        if (msg.by !== this.myId) this.soundManager.playShoot(msg.w);
+        if (msg.by !== this.myId) {
+          // distant gunfire: pan/attenuate from the shooter's position
+          const sh = this.remotes.find(r => r.id === msg.by);
+          if (sh) this.soundManager.playShootAt(msg.w, sh.x, sh.y);
+          else this.soundManager.playShoot(msg.w);
+        }
         break;
       }
       case 'pkup': {

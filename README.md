@@ -33,7 +33,7 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 - **Projectiles** — rockets and plasma bolts with collision; rockets splash players in deathmatch
 - **Pickups** — health, armor, per-weapon ammo (bullets, shells, belts, rockets, cells, BFG cores — each with its own crate sprite), guns (bobbing sprites); a director keeps the stash flowing: taken items are replaced over time, faster as the game runs
 - **Baked terrain floor** — per-cell grass tint, dirt/gravel/moss patches, wall-contact shadow ramps; distance fog towards the horizon haze
-- **Procedural audio** — gunshots, hits, deaths, pickups
+- **Procedural audio** — gunshots, hits, deaths, pickups; **positional mixing**: critter deaths, explosions and remote gunshots pan between your ears and fade with distance (stereo panner + listener transform)
 - **HUD** — HP, armor, ammo, kills/frags, wave counter, FPS, pixel-font bitmap text; minimap shows vegetation and monsters
 - **Robust controls** — auto-pause on focus loss, no stuck keys, Esc pauses via pointer-lock loss; **fullscreen mode** (menu button or `F` — drops the browser bar; phones auto-enter on game start); touch controls + fullscreen aspect handling on phones (portrait and landscape, no letterboxing); **dynamic resolution** — struggling phones trade internal pixels for a smooth frame rate automatically
 - **Difficulty picker** — EASY / NORMAL / NIGHTMARE in the menu (persisted): scales the horde cap, spawn pace, monster speed and monster damage; NORMAL keeps the classic tuning
