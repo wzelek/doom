@@ -42,7 +42,8 @@ async function arm(page: puppeteer.Page, weapon: number) {
     const g = (window as any).game;
     const p = g.player;
     p.ownsShotgun = true; p.ownsRocket = true; p.ownsPlasma = true; p.ownsBfg = true;
-    p.rocketAmmo = 20; p.plasmaAmmo = 40; p.bfgAmmo = 10; p.ammo = 99;
+    p.rocketAmmo = 20; p.plasmaAmmo = 40; p.bfgAmmo = 10;
+    p.bullets = 99; p.shells = 50; p.belts = 99;   // per-weapon stashes
     p.currentWeapon = w; p.weaponTimer = 0; p.shootTimer = 0;
   }, weapon);
 }

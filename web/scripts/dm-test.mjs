@@ -174,7 +174,7 @@ async function main() {
       const g = window.game;
       g.player.x = l.x + 0.5; g.player.y = l.y + 0.5;
       g.player.angle = 0; g.player.pitch = 0;
-      g.player.currentWeapon = 1; g.player.shootTimer = 0; g.player.ammo = 90;
+      g.player.currentWeapon = 1; g.player.shootTimer = 0; g.player.bullets = 90;
     }, lane);
     await client.evaluate((l) => {
       const g = window.game;

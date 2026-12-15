@@ -119,7 +119,9 @@ const pose = async (x, y, angle, pitch, arm) => {
     g.player.health = 100; g.deathScreen = false; g.paused = false;
     if (w !== undefined) {
       g.player.currentWeapon = w;
-      g.player.ammo = 50; g.player.ownsShotgun = true; g.player.ownsRocket = true;
+      g.player.bullets = 50; g.player.shells = 50; g.player.belts = 50;
+      g.player.rocketAmmo = 20; g.player.plasmaAmmo = 40; g.player.bfgAmmo = 5;
+      g.player.ownsShotgun = true; g.player.ownsRocket = true;
       g.player.ownsPlasma = true; g.player.ownsBfg = true;
     }
     g.update(1 / 60);

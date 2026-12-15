@@ -32,7 +32,7 @@ export const FOV = 66;
 export const MAX_ENEMIES = 60;   // enemy sprite/sim pool (waves reuse slots)
 export const MAX_PROJECTILES = 50;
 export const NUM_WALL_TYPES = 16;
-export const NUM_SPRITE_TYPES = 10;
+export const NUM_SPRITE_TYPES = 13;
 
 // Multiplayer limits
 export const MAX_PLAYERS = 8;        // host + 7 joiners per room
@@ -48,15 +48,16 @@ export const MODE_NAMES = ['CO-OP', 'SURVIVAL', 'DEATHMATCH'];
 
 // Texture atlas indices
 export const TEX_WALL_BASE = 0;    // 15 wall textures (wall types 1..15)
-export const TEX_ENEMY_BASE = 16;  // 10 critter types x 2 walk frames (16..35)
-export const TEX_PICKUP_BASE = 36; // health=36, armor=37, ammo=38, rocketGun=39,
-                                   // plasmaGun=40, bfg=41, rocketAmmo=42, plasmaAmmo=43, bfgAmmo=44
-export const TEX_PROJ_BASE = 45;   // rocket=45, plasma=46, fireball=47
-export const TEX_FLOOR_BASE = 48;  // grass floor=48
-export const TEX_FLOOR_MIP1 = 49;  // box-filtered grass 8x8 (kills far shimmer)
-export const TEX_FLOOR_MIP2 = 50;  // box-filtered grass 4x4 (far rows)
-export const TEX_PLAYER_BASE = 51; // remote players: 2 walk frames (51..52)
-export const TEX_ATLAS_COUNT = 53;
+export const TEX_ENEMY_BASE = 16;  // 13 critter types x 2 walk frames (16..41)
+export const TEX_PICKUP_BASE = 42; // health=42, armor=43, ammo=44, rocketGun=45,
+                                   // plasmaGun=46, bfg=47, rocketAmmo=48, plasmaAmmo=49,
+                                   // bfgAmmo=50, shells=51, belts=52
+export const TEX_PROJ_BASE = 53;   // rocket=53, plasma=54, fireball=55
+export const TEX_FLOOR_BASE = 56;  // grass floor=56
+export const TEX_FLOOR_MIP1 = 57;  // box-filtered grass 8x8 (kills far shimmer)
+export const TEX_FLOOR_MIP2 = 58;  // box-filtered grass 4x4 (far rows)
+export const TEX_PLAYER_BASE = 59; // remote players: 2 walk frames (59..60)
+export const TEX_ATLAS_COUNT = 61;
 
 // Pickup types
 export const PICKUP_HEALTH = 1;
@@ -68,6 +69,8 @@ export const PICKUP_BFG = 6;
 export const PICKUP_ROCKET_AMMO = 7;
 export const PICKUP_PLASMA_AMMO = 8;
 export const PICKUP_BFG_AMMO = 9;
+export const PICKUP_SHELLS = 10;    // shotgun ammo (every weapon has its own)
+export const PICKUP_BELTS = 11;     // chaingun ammo
 
 export const PI = Math.PI;
 export const DEG2RAD = PI / 180;
@@ -96,7 +99,7 @@ export const WALL_BLOCK = 13;
 export const WALL_BARRICADE = 14;
 export const WALL_HEDGE = 15;      // leafy forest wall (see textures.ts)
 
-// Enemy types: the "monsters" are ten universally-adored critters
+// Enemy types: the "monsters" are universally-adored critters
 export const ENEMY_BUNNY = 0;
 export const ENEMY_KITTY = 1;
 export const ENEMY_PUPPY = 2;
@@ -107,10 +110,14 @@ export const ENEMY_PANDA = 6;
 export const ENEMY_KOALA = 7;
 export const ENEMY_PENGUIN = 8;
 export const ENEMY_FENNEC = 9;
+export const ENEMY_OWL = 10;
+export const ENEMY_FROG = 11;
+export const ENEMY_REDPANDA = 12;
 
 // Enemy visual scale (fraction of wall height) — small and huggable
 export const ENEMY_SCALE: Record<number, number> = {
   0: 0.62, 1: 0.62, 2: 0.68, 3: 0.52, 4: 0.72, 5: 0.52, 6: 0.9, 7: 0.72, 8: 0.68, 9: 0.62,
+  10: 0.58, 11: 0.46, 12: 0.7,
 };
 
 // Fur color used by the death "pop" particles (fluff cloud, per species)
@@ -125,6 +132,9 @@ export const ENEMY_FLUFF: Record<number, [number, number, number]> = {
   [ENEMY_KOALA]: [180, 188, 198],
   [ENEMY_PENGUIN]: [230, 240, 248],
   [ENEMY_FENNEC]: [240, 210, 150],
+  [ENEMY_OWL]: [186, 150, 104],
+  [ENEMY_FROG]: [138, 214, 116],
+  [ENEMY_REDPANDA]: [214, 116, 70],
 };
 
 // Weapon types
@@ -223,6 +233,9 @@ export const ENEMY_STATS: Record<number, number[]> = {
   [ENEMY_HAMSTER]: [200, 25, 0.8, 30, 20, 2.5, 25, 3.0, 0.8],
   [ENEMY_PENGUIN]: [90, 12, 1.6, 18, 9, 1.4, 12, 1.4, 1.6],  // ice balls
   [ENEMY_FENNEC]: [45, 10, 2.8, 16, 1.5, 0.7, 10, 1.0, 2.8],
+  [ENEMY_OWL]: [70, 12, 1.4, 24, 11, 1.6, 12, 1.4, 1.4],     // lobbed seed balls
+  [ENEMY_FROG]: [45, 9, 2.6, 14, 1.5, 0.8, 9, 1.0, 2.6],      // springy hops
+  [ENEMY_REDPANDA]: [110, 16, 1.8, 18, 1.5, 1.1, 16, 1.5, 1.8],
 };
 
 export const WEAPON_NAMES = ['FIST', 'PISTOL', 'SHOTGUN', 'CHAINGUN', 'ROCKET', 'PLASMA', 'BFG'];

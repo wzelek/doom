@@ -5,7 +5,7 @@ import { RENDER_W, RENDER_H, PI, MAX_ENEMIES, MAX_PLAYERS, MOUSE_SENS,
   WEAPON_DAMAGE, WEAPON_FIRE_RATE, ENEMY_STATS,
   PICKUP_HEALTH, PICKUP_ARMOR, PICKUP_AMMO, PICKUP_ROCKET_GUN,
   PICKUP_PLASMA_GUN, PICKUP_BFG, PICKUP_ROCKET_AMMO, PICKUP_PLASMA_AMMO,
-  PICKUP_BFG_AMMO,
+  PICKUP_BFG_AMMO, PICKUP_SHELLS, PICKUP_BELTS,
   MODE_COOP, MODE_SURVIVAL, MODE_DM, MODE_NAMES, FRAG_LIMIT,
   DM_RESPAWN_DELAY, COOP_RESPAWN_DELAY, ENEMY_FLUFF,
   DIFF_NORMAL, DIFFICULTY_MUL } from './types.js';
@@ -238,15 +238,48 @@ export class Game {
     const burst = Math.min(cap - live, 2 + Math.floor(this.gameTime / 75));
     if (burst > 0) {
       const pts = this.pickSpawnPoints(burst, 12);
+      const spawned: Enemy[] = [];
       for (const [x, y] of pts) {
         const slot = this.enemies.find(e => !e.inPlay || e.state === ENTITY_DEAD);
         if (!slot) break;
         const [sx, sy] = this.nudgeSpawn(slot, x, y);
         slot.reset(sx, sy, this.hordeType());
         this.applyDifficulty(slot);
+        spawned.push(slot);
+      }
+      // after the opening minutes a bigger, tougher "elite" variant joins a
+      // burst now and then (it drops loot when finally put down)
+      if (spawned.length > 0 && this.gameTime > 75 &&
+          Math.random() < Math.min(0.4, this.gameTime / 480)) {
+        this.applyElite(spawned[(Math.random() * spawned.length) | 0]);
       }
     }
     this.spawnTimer = this.spawnInterval();
+  }
+
+  // Elite critter: 4x HP, hits 60% harder, slightly slower, 1.7x sprite
+  // (scale applied at render time). Reset restores base stats, so this is
+  // always applied right after reset() — never compounded.
+  private applyElite(e: Enemy) {
+    e.elite = true;
+    e.maxHealth = Math.round(e.maxHealth * 4);
+    e.health = e.maxHealth;
+    e.damage = Math.round(e.damage * 1.6);
+    e.moveSpeed *= 0.9;
+  }
+
+  // Elite loot: wake the nearest resting pickup slot where it fell.
+  private dropLoot(e: Enemy) {
+    let best = -1, bd = Infinity;
+    this.pickups.forEach((p, i) => {
+      if (p.active || this.pkCooldown[i] > this.gameTime) return;
+      const d = (p.x - e.x) ** 2 + (p.y - e.y) ** 2;
+      if (d < bd) { bd = d; best = i; }
+    });
+    if (best >= 0) {
+      this.activatePickup(best);
+      this.addMessage('ELITE DROPPED LOOT!', 0xffffc040);
+    }
   }
 
   // Seconds between spawns: starts relaxed, tightens the longer you survive.
@@ -303,8 +336,8 @@ export class Game {
     const pool =
       d <= 1 ? [0, 0, 2, 2, 6] :
       d <= 3 ? [0, 1, 2, 2, 3, 5, 6, 6] :
-      d <= 5 ? [0, 1, 2, 3, 3, 5, 6, 8, 8] :
-               [1, 2, 3, 4, 5, 6, 8, 9, 9, 7];
+      d <= 5 ? [0, 1, 2, 3, 3, 5, 6, 8, 8, 11] :
+               [1, 2, 3, 4, 5, 6, 8, 9, 9, 7, 10, 11, 12, 12];
     return pool[(Math.random() * pool.length) | 0];
   }
 
@@ -604,6 +637,7 @@ export class Game {
       e.killCounted = true;
       this.soundManager.playEnemyDeath();
       this.spawnCritterPop(e);
+      if (e.elite) this.dropLoot(e); // elites leave loot behind (host/SP)
       if (byId === this.myId) this.player.kills++;
     }
     if (this.mpActive) this.sendEnemyDmg(idx, byId);
@@ -652,16 +686,18 @@ export class Game {
     }
   }
 
-  // Weapon ownership + ammo check; decrements ammo. False = cannot fire.
+  // Weapon ownership + ammo check; decrements the weapon's OWN stash.
+  // False = cannot fire (empty magazine for that specific weapon).
   private consumeAmmo(wp: number): boolean {
     const p = this.player;
     switch (wp) {
       case WEAPON_FIST: return true;
       case WEAPON_PISTOL:
+        if (p.bullets <= 0) return false; p.bullets--; return true;
       case WEAPON_CHAINGUN:
-        if (p.ammo <= 0) return false; p.ammo--; return true;
+        if (p.belts <= 0) return false; p.belts--; return true;
       case WEAPON_SHOTGUN:
-        if (!p.ownsShotgun || p.ammo < 2) return false; p.ammo -= 2; return true;
+        if (!p.ownsShotgun || p.shells < 2) return false; p.shells -= 2; return true;
       case WEAPON_ROCKET_LAUNCHER:
         if (!p.ownsRocket || p.rocketAmmo <= 0) return false; p.rocketAmmo--; return true;
       case WEAPON_PLASMA:
@@ -815,6 +851,7 @@ export class Game {
     const players = Math.max(1, this.aliveTargets().length);
     const count = Math.min(MAX_ENEMIES, 8 + 2 * n + 3 * (players - 1));
     const pts = this.pickSpawnPoints(count, 12);
+    const spawned: Enemy[] = [];
     for (const [x, y] of pts) {
       // free slot = never used OR a settled corpse from an earlier wave
       const slot = this.enemies.find(e => !e.inPlay || e.state === ENTITY_DEAD);
@@ -822,6 +859,11 @@ export class Game {
       const [sx, sy] = this.nudgeSpawn(slot, x, y);
       slot.reset(sx, sy, this.waveType(n));
       this.applyDifficulty(slot);
+      spawned.push(slot);
+    }
+    // from wave 3 on, a fat elite joins most waves (more often as they climb)
+    if (n >= 3 && spawned.length > 0 && Math.random() < Math.min(0.7, 0.2 + n * 0.06)) {
+      this.applyElite(spawned[(Math.random() * spawned.length) | 0]);
     }
   }
 
@@ -830,9 +872,9 @@ export class Game {
   private waveType(n: number): number {
     const pool =
       n <= 2 ? [0, 0, 2, 2, 6] :
-      n <= 4 ? [0, 1, 2, 2, 3, 5, 6, 6] :
-      n <= 6 ? [0, 1, 2, 3, 3, 5, 6, 8, 8] :
-               [1, 2, 3, 4, 5, 6, 8, 9, 9, 7];
+      n <= 4 ? [0, 1, 2, 2, 3, 5, 6, 6, 11] :
+      n <= 6 ? [0, 1, 2, 3, 3, 5, 6, 8, 8, 10, 12] :
+               [1, 2, 3, 4, 5, 6, 8, 9, 9, 7, 10, 11, 12, 12];
     return pool[(Math.random() * pool.length) | 0];
   }
 
@@ -895,7 +937,9 @@ export class Game {
 
   // Meds, armor, ammo and guns in roughly equal measure
   private pickupType(): number {
-    const pool = [1, 1, 2, 2, 3, 3, 3, 4, 5, 6, 7, 8, 9];
+    // each weapon's own ammo keeps flowing: bullets, shells and belts for the
+    // starting guns, cells/rockets for the heavy stuff
+    const pool = [1, 1, 2, 2, 3, 3, 3, 10, 10, 11, 11, 4, 5, 6, 7, 8, 9];
     return pool[(Math.random() * pool.length) | 0];
   }
 
@@ -1294,7 +1338,13 @@ export class Game {
             if (pl.armor < 100) { pl.armor = Math.min(100, pl.armor + 50); this.addMessage('+50 ARMOR', 0xff40c0e0); took = true; }
             break;
           case PICKUP_AMMO:
-            pl.ammo += 10; this.addMessage('+10 AMMO', 0xffe8d060); took = true;
+            pl.bullets += 10; this.addMessage('+10 BULLETS', 0xffe8d060); took = true;
+            break;
+          case PICKUP_SHELLS:
+            pl.shells += 6; this.addMessage('+6 SHELLS', 0xffe8a060); took = true;
+            break;
+          case PICKUP_BELTS:
+            pl.belts += 30; this.addMessage('+30 BELTS', 0xffa0e060); took = true;
             break;
           case PICKUP_ROCKET_GUN:
             if (!pl.ownsRocket) {
@@ -1623,8 +1673,9 @@ export class Game {
     }
     const es: number[][] = this.enemies.map(e =>
       e.inPlay
-        ? [+e.x.toFixed(2), +e.y.toFixed(2), e.state, Math.round(e.health), 0]
-        : [0, 0, ENTITY_DEAD, 0, 1]);
+        ? [+e.x.toFixed(2), +e.y.toFixed(2), e.state, Math.round(e.health), 0,
+           e.type, e.elite ? 1 : 0]
+        : [0, 0, ENTITY_DEAD, 0, 1, 0, 0]);
     const pr: number[][] = this.projectiles.filter(p => p.active).map(p =>
       [+p.x.toFixed(2), +p.y.toFixed(2), +p.dx.toFixed(2), +p.dy.toFixed(2), p.type, p.owner]);
     const pk: number[][] = [];
@@ -1897,10 +1948,12 @@ export class Game {
       }
     }
     for (let i = 0; i < msg.es.length && i < this.enemies.length; i++) {
-      const [x, y, st, hp, hidden] = msg.es[i];
+      const [x, y, st, hp, hidden, tp, el] = msg.es[i];
       const e = this.enemies[i];
       e.inPlay = !hidden;
       if (hidden) { e.state = ENTITY_DEAD; continue; }
+      if (tp !== undefined) e.type = tp;       // species + elite size sync
+      e.elite = !!el;
       if (first) { e.x = x; e.y = y; }
       this.enTgtX[i] = x; this.enTgtY[i] = y;
       if (e.state < ENTITY_DYING) e.state = st;

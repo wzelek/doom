@@ -521,7 +521,7 @@ function genHumanoid(t: Texture, pal: MobPalette, seedBase: number,
   box(t, 9, 15, 10, 15, scaled(pants, 0.6), s + 20, 4);
 }
 
-// ---- enemy sprites: ten universally-adored critters -------------------------
+// ---- enemy sprites: thirteen universally-adored critters -------------------
 // Chunky pixel-art animals (big heads, big eyes, stubby legs) drawn on the
 // same 16x16 logical grid. Two walk frames: the front leg lifts mid-stride.
 
@@ -575,6 +575,17 @@ const CRITTERS: CritterSpec[] = [
   // 9 fennec fox
   { fur: [240, 198, 130], belly: [250, 242, 226], ear: 'huge', earInner: [244, 180, 192],
     legs: [216, 172, 104], nose: [120, 84, 64], tail: 'stub', tailColor: [240, 198, 130] },
+  // 10 owl (lobs seed balls)
+  { fur: [166, 134, 92], belly: [232, 218, 192], ear: 'point', earInner: [196, 166, 120],
+    legs: [230, 168, 74], beak: [238, 168, 62], wing: [142, 110, 72],
+    nose: [238, 168, 62] },
+  // 11 frog (springy hops)
+  { fur: [122, 200, 100], belly: [226, 246, 204], ear: 'round', earColor: [104, 178, 86],
+    legs: [96, 166, 80], nose: [76, 140, 66] },
+  // 12 red panda
+  { fur: [210, 112, 64], belly: [250, 240, 226], ear: 'point', earInner: [250, 244, 232],
+    legs: [58, 48, 46], nose: [44, 38, 36], stripes: [250, 240, 226],
+    tail: 'fluff', tailColor: [176, 86, 52] },
 ];
 
 function genCritter(type: number, walk = false): Texture {
@@ -805,12 +816,40 @@ function genPlasmaAmmo(): Texture {
 
 function genBFGAmmo(): Texture {
   const t = newTex();
-  const cell: RGB = [56, 120, 60], glow: RGB = [96, 232, 104];
+  const cell: RGB = [56, 120, 60], glow: [number, number, number] = [96, 232, 104];
   box(t, 4, 4, 11, 12, cell, 1010, 6);
   box(t, 5, 5, 10, 11, glow, 1011, 0);
   box(t, 6, 6, 9, 10, [190, 255, 196], 1012, 0);
   box(t, 6, 2, 9, 3, [140, 150, 140], 1013, 0);         // terminal
   box(t, 4, 12, 11, 12, [38, 84, 42], 1014, 0);
+  return t;
+}
+
+// Shotgun shells: red carton with a row of brass shells on the lid
+function genShells(): Texture {
+  const t = newTex();
+  const red: RGB = [156, 54, 46], dark: RGB = [116, 38, 32];
+  box(t, 3, 5, 12, 12, red, 1020, 8);
+  box(t, 3, 5, 12, 6, dark, 1021, 6);                     // lid
+  box(t, 4, 3, 5, 5, [226, 188, 92], 1022, 5);            // brass shells
+  box(t, 6, 3, 7, 5, [226, 188, 92], 1023, 5);
+  box(t, 8, 3, 9, 5, [226, 188, 92], 1024, 5);
+  box(t, 10, 3, 11, 5, [226, 188, 92], 1025, 5);
+  box(t, 3, 12, 12, 12, [86, 28, 24], 1026, 3);           // outline
+  return t;
+}
+
+// Chaingun belts: ammo crate with a linked brass belt across it
+function genBelt(): Texture {
+  const t = newTex();
+  const crate: RGB = [78, 96, 70], dark: RGB = [58, 74, 52];
+  box(t, 3, 5, 12, 12, crate, 1030, 8);
+  box(t, 3, 5, 12, 6, dark, 1031, 6);                     // lid
+  box(t, 4, 8, 11, 9, [214, 178, 84], 1032, 5);           // brass belt
+  box(t, 4, 10, 11, 11, [196, 160, 70], 1033, 4);         // second link row
+  box(t, 5, 7, 6, 8, [236, 204, 120], 1034, 0);           // bullet tips
+  box(t, 8, 7, 9, 8, [236, 204, 120], 1035, 0);
+  box(t, 3, 12, 12, 12, [44, 56, 40], 1036, 3);           // outline
   return t;
 }
 
@@ -897,6 +936,8 @@ export function generateAllTextures() {
   gTextures[TEX_PICKUP_BASE + 6] = genRocketAmmo();
   gTextures[TEX_PICKUP_BASE + 7] = genPlasmaAmmo();
   gTextures[TEX_PICKUP_BASE + 8] = genBFGAmmo();
+  gTextures[TEX_PICKUP_BASE + 9] = genShells();
+  gTextures[TEX_PICKUP_BASE + 10] = genBelt();
 
   // Projectiles
   gTextures[TEX_PROJ_BASE + 0] = genRocket();

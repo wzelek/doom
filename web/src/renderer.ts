@@ -6,7 +6,8 @@
 import {
   RENDER_W, RENDER_H,
   PI, MAP_W, MAP_H, WALL_COLORS, WEAPON_NAMES,
-  WEAPON_FIST, WEAPON_ROCKET_LAUNCHER, WEAPON_PLASMA, WEAPON_BFG,
+  WEAPON_FIST, WEAPON_SHOTGUN, WEAPON_CHAINGUN,
+  WEAPON_ROCKET_LAUNCHER, WEAPON_PLASMA, WEAPON_BFG,
   MODE_NAMES, MODE_SURVIVAL, MODE_DM, FRAG_LIMIT,
 } from './types.js';
 import { Player } from './player.js';
@@ -215,11 +216,14 @@ export class Renderer {
       this.drawTextShadow(16, ty, fpsText, 0xff909090, 2);
     }
     const wn = WEAPON_NAMES[player.currentWeapon] ?? '?';
-    let ammo = player.ammo;
-    if (player.currentWeapon === WEAPON_ROCKET_LAUNCHER) ammo = player.rocketAmmo;
-    else if (player.currentWeapon === WEAPON_PLASMA) ammo = player.plasmaAmmo;
-    else if (player.currentWeapon === WEAPON_BFG) ammo = player.bfgAmmo;
-    const ammoText = player.currentWeapon !== WEAPON_FIST ? 'AMMO ' + ammo : '';
+    // every weapon has its own stash — show the right one with its own label
+    let ammo = player.bullets, ammoLabel = 'BULLETS';
+    if (player.currentWeapon === WEAPON_SHOTGUN) { ammo = player.shells; ammoLabel = 'SHELLS'; }
+    else if (player.currentWeapon === WEAPON_CHAINGUN) { ammo = player.belts; ammoLabel = 'BELTS'; }
+    else if (player.currentWeapon === WEAPON_ROCKET_LAUNCHER) { ammo = player.rocketAmmo; ammoLabel = 'ROCKETS'; }
+    else if (player.currentWeapon === WEAPON_PLASMA) { ammo = player.plasmaAmmo; ammoLabel = 'CELLS'; }
+    else if (player.currentWeapon === WEAPON_BFG) { ammo = player.bfgAmmo; ammoLabel = 'BFG'; }
+    const ammoText = player.currentWeapon !== WEAPON_FIST ? ammoLabel + ' ' + ammo : '';
     const wW = Math.max(this.textWidth(wn, 2), this.textWidth(ammoText, 2)) + 12;
     const wH = ammoText ? 42 : 22;
     this.drawPlate(RENDER_W - 16 - wW, RENDER_H - 46, wW, wH);

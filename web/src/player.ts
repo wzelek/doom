@@ -5,7 +5,11 @@ export class Player {
   x = 0; y = 0; angle = 0; speed = PLAYER_SPEED;
   vx = 0; vy = 0;           // world velocity (map units/s) — momentum physics
   health = 100; maxHealth = 100; armor = 0;
-  ammo = 40; rocketAmmo = 0; plasmaAmmo = 0; bfgAmmo = 0;
+  // Every weapon draws from its own stash — no shared pool.
+  bullets = 60;      // pistol (key 2)
+  shells = 16;       // shotgun (key 3, 2 per shot)
+  belts = 60;        // chaingun (key 4)
+  rocketAmmo = 0; plasmaAmmo = 0; bfgAmmo = 0;
   currentWeapon = WEAPON_PISTOL;
   weaponFrame = 0; weaponTimer = 0; shootTimer = 0;
   bobPhase = 0; bobAmount = 0; moving = false;
@@ -23,7 +27,8 @@ export class Player {
     this.x = startX; this.y = startY; this.angle = startAngle;
     this.vx = 0; this.vy = 0;
     this.health = this.maxHealth; this.armor = 0;
-    this.ammo = 40; this.rocketAmmo = 0; this.plasmaAmmo = 0; this.bfgAmmo = 0;
+    this.bullets = 60; this.shells = 16; this.belts = 60;
+    this.rocketAmmo = 0; this.plasmaAmmo = 0; this.bfgAmmo = 0;
     this.currentWeapon = WEAPON_PISTOL; this.weaponFrame = 0;
     this.weaponTimer = 0; this.shootTimer = 0;
     this.bobPhase = 0; this.bobAmount = 0; this.moving = false;

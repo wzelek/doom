@@ -65,7 +65,7 @@ release), `pages.yml` (deploy on push to `main`), `android.yml` (manual APK).
 |---|---|---|
 | `src/game.ts` | 1950 | **The god object.** Game loop, SP logic, MP host/client sync (`mpSendSnap`/`mpApplySnap`/`mpClientHandle`), spawn + pickup directors, hitscan/projectile combat, pickups, waves, death/victory screens. Split this first if you touch it heavily. |
 | `src/scene3d.ts` | 894 | Three.js layer: PBR walls/floor/props, PMREM env from sky canvas, baked 4096px PCF shadows, instanced vegetation, sprite enemy pool, `relayout()` for aspect changes. |
-| `src/textures.ts` | 913 | All procedural pixel art: `genCritter()` + `CRITTERS[10]` (10 cute species, 2 walk frames), walls/floor/sky/weapons. |
+| `src/textures.ts` | 930 | All procedural pixel art: `genCritter()` + `CRITTERS[13]` (13 cute species, 2 walk frames), walls/floor/sky/weapons. |
 | `src/map.ts` | 546 | 64×64 open-world generator (fortress/lava/forest/industrial/plaza + ring corridor), `PROP_SOLID`/`solidAt()`, spawn tables, flood-fill `validateWorld()`. |
 | `src/renderer.ts` | 387 | 2D HUD canvas (minimap, bars, kill text) + `relayout()`. |
 | `src/entities.ts` | 255 | `Enemy` (critter AI: sight/alarm, drift-toward-player idle, unstick hop), `Projectile`, `Pickup`. |
@@ -111,7 +111,9 @@ Other messages: `welcome`, `shoot`, `hit`, `pickup`, `pkup`, `dead`, `respawn`,
 
 - 64×64 multi-biome map with solid props, connectivity validation.
 - 3 MP modes, up to 8 players, quick-match room codes (PeerJS broker).
-- 10 cute critter species that pop into blood + species-colored fluff on death.
+- 13 cute critter species (incl. owl/frog/red panda) that pop into blood +
+  species-colored fluff on death; time-gated **elite** variant (4x HP, 1.7x
+  size, drops loot) — type + elite flag ride in snapshot `es` rows.
 - Continuous escalating spawn directors for monsters AND pickups.
 - Idle monsters always converge on the player (drift + unstick hop — no more
   "standing doing nothing").
@@ -128,11 +130,13 @@ Other messages: `welcome`, `shoot`, `hit`, `pickup`, `pkup`, `dead`, `respawn`,
 Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
 
 ### P0 — gameplay depth (most likely next user request)
-1. **More weapons & enemies variety**: weapon pickups exist for all 7 weapons
-   but ammo economy is thin — tune `pickupType()` weights; add weapon upgrades
-   (damage tiers), a boss/elite critter variant (bigger sprite, more HP,
-   unique drop), and 2–3 new critter species (the `CRITTERS` table + atlas
-   slots make this cheap).
+1. **More weapons & enemies variety** — ✅ **partially done**: 3 new critter
+   species (owl, frog, red panda → 13 total), the time-gated **elite** elite
+   variant (4x HP, 1.6x damage, 1.7x sprite, drops loot via `dropLoot()`),
+   and **per-weapon ammo** (bullets/shells/belts/rockets/cells/BFG — no more
+   shared pool; new `PICKUP_SHELLS`/`PICKUP_BELTS` crates + HUD labels).
+   Still open: weapon damage/upgrade tiers, tuning `pickupType()` weights
+   further, more boss variants.
 2. **Difficulty settings** — ✅ **done**: EASY/NORMAL/NIGHTMARE picker in the
    menu (persisted in `localStorage`), multipliers `[cap, interval, speed,
    damage]` in `DIFFICULTY_MUL` (`types.ts`), applied by `diffMul()` /

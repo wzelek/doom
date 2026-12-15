@@ -13,6 +13,7 @@ export class Enemy {
   inPlay = false;        // slot occupied by a live/wave monster (pool slots idle otherwise)
   damage = 8; moveSpeed = 1.5;
   dmgMul = 1;            // difficulty multiplier applied to this critter's hits
+  elite = false;         // horde director's big variant: 4x HP, hits harder, drops loot
   sightRange = 15; attackRange = 1.5;
   attackCooldown = 0;
   damageDealt = 0;
@@ -38,6 +39,7 @@ export class Enemy {
     this.state = ENTITY_IDLE; this.hitFlash = 0; this.killCounted = false;
     this.animPhase = 0; this.windupTimer = 0; this.fireRequest = false;
     this.dmgMul = 1; // spawn sites re-apply the difficulty multiplier
+    this.elite = false;   // spawn sites may promote the slot via applyElite()
     this.targetX = x; this.targetY = y;
     this.inPlay = true; this.alerted = false; this.alertNotified = false;
     this.wanderT = 0; this.wanderX = x; this.wanderY = y; this.stuckT = 0;

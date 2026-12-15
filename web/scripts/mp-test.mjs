@@ -226,7 +226,7 @@ async function main() {
     }, pk);
     const pkOk = await poll(host, (i) => window.game.pickups[i] && window.game.pickups[i].active === false,
       pk.i);
-    const clientAmmo = await client.evaluate(() => window.game.player.ammo);
+    const clientAmmo = await client.evaluate(() => window.game.player.bullets);
     check('pickup sync: host deactivated the taken pickup', pkOk, `client ammo=${clientAmmo}`);
 
     // ---- damage sync: host shoots enemy 0, client sees the HP drop ----
@@ -245,7 +245,7 @@ async function main() {
       const g = window.game;
       const p = g.player;
       p.x = l.x + 0.5; p.y = l.y + 0.5; p.angle = 0; p.pitch = 0;
-      p.currentWeapon = 1; p.shootTimer = 0; p.ammo = 50;
+      p.currentWeapon = 1; p.shootTimer = 0; p.bullets = 50;
       const e = g.enemies[0]; // bunny: 40 HP, pistol does 25
       e.state = 0; e.inPlay = true; e.x = p.x + 2.0; e.y = p.y;
       e.health = e.maxHealth; e.killCounted = false;

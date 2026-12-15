@@ -14,10 +14,12 @@ single self-contained `dist/index.html` to GitHub Pages.
   soft PCF sun shadows (baked once), fog, ACES tone mapping, MSAA at 1024×768
   under a chunky 512×384 pixel HUD
 - **10 cute critters** (bunny, kitty, puppy, chick, piglet, hamster, panda,
-  koala, penguin, fennec) with sight/alarm propagation; **continuous spawn
-  director** — endless horde + endless pickup flow, pace ramps with game time;
-  kills pop into blood + fluff
-- **7 weapons**, projectiles with splash, pickups, procedural audio
+  koala, penguin, fennec, owl, frog, red panda) with sight/alarm propagation;
+  **continuous spawn director** — endless horde + endless pickup flow, pace
+  ramps with game time; kills pop into blood + fluff; occasional giant
+  **elite** critters (4x HP, drop loot)
+- **7 weapons** with **per-weapon ammo** (bullets/shells/belts/rockets/cells/
+  BFG cores), projectiles with splash, pickups, procedural audio
 - **Multiplayer up to 8 players** over WebRTC (room code via public PeerJS
   broker, or manual copy-paste codes for zero-internet LAN):
   - **CO-OP** — clear the level together
