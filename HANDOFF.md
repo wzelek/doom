@@ -245,12 +245,12 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     Still open: measuring draw calls on a real low-end phone.
 
 ### P3 — code quality
-15. **Split `game.ts`**: **modules 1-2 done** — `screens.ts` (182 lines: end
-    screens, message feed, roster, scoreboard) and `directors.ts` (90 lines:
-    horde director, spawn math, elite/loot rules) extracted with type-only
-    imports (no runtime cycles); game.ts 2454→2199. Unit tests now guard the
-    director math (interval ramp, cap growth with time/players/pool bound,
-    elite buff). **Modules 3-4 (combat, mp) deferred with a design note**:
+15. **Split `game.ts`**: **modules 1-3 done** — `screens.ts` (182 lines),
+    `directors.ts` (90 lines) and `combat.ts` (198 lines: shoot/hitscan/
+    projectiles/explosions/PvP/enemy damage) extracted with type-only
+    imports (no runtime cycles); game.ts 2454→2036, HITSCAN_PARAMS moved to
+    types.ts. Unit tests guard the director math. **Module 4 (mp) deferred
+    with the design note below**:
     they share half the state and every extraction churns a dozen
     `private`s; the right shape is a `GameState` interface that modules take
     as a parameter, introduced module-by-module. Concrete design when

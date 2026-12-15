@@ -19,6 +19,7 @@ import { Renderer } from './renderer.js';
 import { SoundManager } from './sound.js';
 import { drawEndScreens, drawMessages, drawPlayerList, drawScoreboard } from './screens.js';
 import { updateSpawnDirector, dropLoot, applyDifficulty, applyElite } from './directors.js';
+import { shoot, fireWeapon, explodeRocket, applyEnemyDamage, pvpDamage, pvpTargets, blastShove } from './combat.js';
 import { generateAllTextures } from './textures.js';
 import { touch } from './touch.js';
 import { Net } from './net.js';
@@ -28,14 +29,6 @@ interface Message { text: string; timer: number; color: number; }
 // Hitscan weapon ballistics: [half-angle deg, range, damage].
 // Ranges are tuned for the 64x64 open world — anything a player can SEE
 // through the fog (~50 cells) is within reach.
-const HITSCAN_PARAMS: Record<number, [number, number, number]> = {
-  [WEAPON_FIST]: [6, 2.6, WEAPON_DAMAGE[WEAPON_FIST]],
-  [WEAPON_PISTOL]: [4, 36, WEAPON_DAMAGE[WEAPON_PISTOL]],
-  [WEAPON_SHOTGUN]: [12, 14, WEAPON_DAMAGE[WEAPON_SHOTGUN]],
-  [WEAPON_CHAINGUN]: [4, 32, WEAPON_DAMAGE[WEAPON_CHAINGUN]],
-  [WEAPON_BFG]: [20, 48, WEAPON_DAMAGE[WEAPON_BFG]],
-};
-
 // Another human in a multiplayer session. On the host it is a simulation
 // target (enemies chase/attack it, other players frag it); on clients it is
 // an interpolated sprite.
@@ -73,13 +66,13 @@ export class Game {
   player = new Player();
   private map = new Map();
   enemies: Enemy[] = [];
-  private projectiles: Projectile[] = [];
+  projectiles: Projectile[] = [];
   pickups: Pickup[] = [];
   private particles: Particle[] = [];
   messages: Message[] = [];
   private world: World3D | null = null;
   private renderer!: Renderer;
-  private soundManager = new SoundManager();
+  soundManager = new SoundManager();
   gameTime = 0;
   hitMarker = 0;     // crosshair flashes when an enemy is hit
   shakeTimer = 0;    // screen shake
@@ -96,7 +89,7 @@ export class Game {
   // dynamic resolution (phones): step down when fps sags, back up with headroom
   private dynResTimer = 0;
   private resScaleIdx = 0;
-  private paused = false;
+  paused = false;
   public gameActive = true;
   public deathScreen = false;
   public victoryScreen = false;
@@ -470,7 +463,7 @@ export class Game {
     if (this.messages.length > 5) this.messages.shift();
   }
 
-  private lineOfSight(x0: number, y0: number, x1: number, y1: number): boolean {
+  lineOfSight(x0: number, y0: number, x1: number, y1: number): boolean {
     const dx = x1 - x0, dy = y1 - y0;
     const dist = Math.hypot(dx, dy);
     if (dist < 0.01) return true;
@@ -485,7 +478,7 @@ export class Game {
     return true;
   }
 
-  private spawnBlood(x: number, y: number, count: number) {
+  spawnBlood(x: number, y: number, count: number) {
     for (let i = 0; i < count; i++) {
       const p = new Particle();
       const a = Math.random() * 2 * PI;
@@ -504,7 +497,7 @@ export class Game {
 
   // Cute critters do not just fall over: they POP — a fountain of blood plus
   // a cloud of fur/feathers in the species color and a couple of grey puffs.
-  private spawnCritterPop(e: Enemy) {
+  spawnCritterPop(e: Enemy) {
     this.spawnBlood(e.x, e.y, 34);
     const fluff = ENEMY_FLUFF[e.type] ?? [240, 240, 240];
     for (let i = 0; i < 16; i++) {
@@ -536,7 +529,7 @@ export class Game {
     this.shakeTimer = 0.12; this.shakeMag = 1.6;
   }
 
-  private spawnExplosion(x: number, y: number) {
+  spawnExplosion(x: number, y: number) {
     for (let i = 0; i < 18; i++) {
       const p = new Particle();
       const a = Math.random() * 2 * PI;
@@ -553,30 +546,6 @@ export class Game {
       this.particles.push(p);
     }
   }
-  private explodeRocket(x: number, y: number, byId: number) {
-    this.soundManager.playExplosionAt(x, y);
-    this.spawnExplosion(x, y);
-    this.shakeTimer = 0.3; this.shakeMag = 3.0;
-    if (this.mpActive) this.net!.send({ t: 'boom', x, y });
-    for (let i = 0; i < this.enemies.length; i++) {
-      const e = this.enemies[i];
-      if (!e.inPlay || e.state === ENTITY_DEAD) continue;
-      const d = Math.hypot(e.x - x, e.y - y);
-      if (d < 1.6) {
-        this.applyEnemyDamage(i, 50 * (1 - d / 1.6 * 0.6), byId);
-        if (byId === this.myId) { this.hitMarker = 0.18; this.player.shotsHit++; }
-      }
-    }
-    // deathmatch: splash also hurts every other player
-    if (this.mpActive && this.mpMode === MODE_DM) {
-      const R = 1.8;
-      for (const tgt of this.pvpTargets(byId)) {
-        const d = Math.hypot(tgt.x - x, tgt.y - y);
-        if (d < R) this.pvpDamage(tgt, 40 * (1 - d / R * 0.6), byId, x, y);
-      }
-    }
-    this.blastShove(x, y);
-  }
 
   // All living targets monsters can chase/attack (host: local + remote players)
   aliveTargets(): (Player | RemotePlayer)[] {
@@ -588,38 +557,13 @@ export class Game {
 
   // Every living player EXCEPT the shooter (deathmatch PvP targets).
   // The host simulates itself + remotes; clients never run this.
-  private pvpTargets(shooterId: number): (Player | RemotePlayer)[] {
-    const out: (Player | RemotePlayer)[] = [];
-    if (shooterId !== this.myId && this.player.health > 0 && !this.deathScreen)
-      out.push(this.player);
-    for (const r of this.remotes)
-      if (r.id !== shooterId && r.alive) out.push(r);
-    return out;
-  }
 
-  private pvpDamage(tgt: Player | RemotePlayer, dmg: number, byId: number,
-                    fx?: number, fy?: number) {
-    if (tgt instanceof Player) this.damagePlayer(dmg, fx, fy, byId);
-    else tgt.takeHit(dmg, fx, fy, byId);
-  }
 
   // Apply damage to enemy `idx` from shooter `byId`, with kill bookkeeping
   // (attribution: only the actual killer's client counts the kill) and, in
   // multiplayer, a damage event broadcast so every peer sees the same HP.
-  private applyEnemyDamage(idx: number, dmg: number, byId: number) {
-    const e = this.enemies[idx];
-    e.takeDamage(dmg);
-    if (e.state >= ENTITY_DYING && !e.killCounted) {
-      e.killCounted = true;
-      this.soundManager.playEnemyDeathAt(e.x, e.y);
-      this.spawnCritterPop(e);
-      if (e.elite) dropLoot(this, e); // elites leave loot behind (host/SP)
-      if (byId === this.myId) this.player.kills++;
-    }
-    if (this.mpActive) this.sendEnemyDmg(idx, byId);
-  }
 
-  private damagePlayer(dmg: number, fromX?: number, fromY?: number, byId = 0) {
+  damagePlayer(dmg: number, fromX?: number, fromY?: number, byId = 0) {
     if (byId) this.lastHitBy = byId;
     const before = this.player.health;
     this.player.takeHit(dmg, fromX, fromY); // (fromX, fromY) drives knockback
@@ -635,14 +579,6 @@ export class Game {
 
   // Blast shove: push the local player away from an explosion (physics only,
   // rockets stay friendly-fire-free). Shared by local blasts and MP 'boom'.
-  private blastShove(x: number, y: number) {
-    const dx = this.player.x - x, dy = this.player.y - y;
-    const d = Math.hypot(dx, dy);
-    if (d < 1.6 && d > 0.01) {
-      const f = (1 - d / 1.6) * 6;
-      this.player.kick(dx / d * f, dy / d * f);
-    }
-  }
 
   // Player <-> enemy body collision: both are solid, so overlapping bodies
   // push each other apart (the player's half is wall-checked, so a shove can
@@ -668,7 +604,7 @@ export class Game {
 
   // Weapon ownership + ammo check; decrements the weapon's OWN stash.
   // False = cannot fire (empty magazine for that specific weapon).
-  private consumeAmmo(wp: number): boolean {
+  consumeAmmo(wp: number): boolean {
     const p = this.player;
     switch (wp) {
       case WEAPON_FIST: return true;
@@ -688,119 +624,17 @@ export class Game {
     return false;
   }
 
-  shoot() {
-    if (this.paused || !this.gameActive || this.deathScreen || this.victoryScreen
-      || this.gameOverScreen) return;
-    if (this.player.shootTimer > 0) return;
-
-    const wp = this.player.currentWeapon;
-    if (!this.consumeAmmo(wp)) return;
-    this.player.shootTimer = WEAPON_FIRE_RATE[wp] ?? 0.25;
-
-    if (this.mpActive && !this.mpHost) {
-      // MP client: the host is authoritative — send the shot, run FX locally
-      this.mpSendShot(wp);
-    } else {
-      const p = this.player;
-      this.fireWeapon(wp, this.myId, p.x, p.y, p.angle);
-      if (wp === WEAPON_BFG) { this.shakeTimer = 0.25; this.shakeMag = 2.0; }
-      if (this.mpActive) this.net!.send({ t: 'shotfx', by: this.myId, w: wp });
-    }
-    this.soundManager.playShoot(wp);
-    this.player.weaponFrame = 1;
-    this.player.weaponTimer = 0.15;
-  }
 
   // Tell the host about a shot (MP client). Hitscan weapons send origin+angle,
   // projectile weapons send spawn direction; the host validates and simulates.
-  private mpSendShot(wp: number) {
-    const p = this.player;
-    if (HITSCAN_PARAMS[wp]) {
-      this.net!.send({ t: 'shot', w: wp, x: p.x, y: p.y, a: p.angle });
-    } else {
-      const rad = p.angle * PI / 180;
-      this.net!.send({
-        t: 'proj', kind: wp === WEAPON_ROCKET_LAUNCHER ? 0 : 1,
-        x: p.x, y: p.y, dx: Math.cos(rad), dy: Math.sin(rad),
-      });
-    }
-  }
 
   // Fire a weapon from (ox, oy) along angleDeg. shooterId: 1 = host/self,
   // 2+ = remote player (host applies their shots authoritatively).
-  private fireWeapon(wp: number, shooterId: number, ox: number, oy: number, angleDeg: number) {
-    const hp = HITSCAN_PARAMS[wp];
-    if (hp) {
-      this.hitscanFrom(ox, oy, angleDeg, hp[0], hp[1], hp[2], shooterId);
-      return;
-    }
-    const rad = angleDeg * PI / 180;
-    const p = new Projectile();
-    p.x = ox; p.y = oy;
-    p.dx = Math.cos(rad); p.dy = Math.sin(rad);
-    if (wp === WEAPON_ROCKET_LAUNCHER) { p.speed = 6; p.damage = 50; p.lifetime = 6; p.type = 0; }
-    else { p.speed = 10; p.damage = 15; p.lifetime = 4.5; p.type = 1; }
-    p.active = true; p.owner = shooterId;
-    this.projectiles.push(p);
-  }
 
   // Hitscan: damage all alive enemies within a cone (half-angle deg) and range,
   // with wall occlusion check. In deathmatch the same cone also shreds other
   // players. Broadcasts damage events in multiplayer.
-  private hitscanFrom(ox: number, oy: number, angleDeg: number,
-                      halfAngleDeg: number, range: number, damage: number, shooterId: number) {
-    const rad = angleDeg * PI / 180;
-    const cosA = Math.cos(rad), sinA = Math.sin(rad);
-    const local = shooterId === this.myId;
-    if (local) this.player.shotsFired++;
-    for (let i = 0; i < this.enemies.length; i++) {
-      const e = this.enemies[i];
-      if (!e.inPlay || e.state === ENTITY_DEAD) continue;
-      const edx = e.x - ox, edy = e.y - oy;
-      const edist = Math.hypot(edx, edy);
-      if (edist > range || edist < 0.01) continue;
-      const dot = (edx * cosA + edy * sinA) / edist;
-      const angDiff = Math.acos(Math.max(-1, Math.min(1, dot))) * 180 / PI;
-      if (angDiff <= halfAngleDeg && this.lineOfSight(ox, oy, e.x, e.y)) {
-        this.applyEnemyDamage(i, damage, shooterId);
-        if (local) {
-          this.player.shotsHit++;
-          this.hitMarker = 0.18;
-          this.soundManager.playHit();
-        }
-        this.spawnBlood(e.x, e.y, 6);
-      }
-    }
-    // deathmatch: players in the cone take the hit too (host-authoritative;
-    // victims learn about it through phit / dmkill events)
-    if (this.mpActive && this.mpMode === MODE_DM) {
-      for (const tgt of this.pvpTargets(shooterId)) {
-        const tx = tgt.x, ty = tgt.y;
-        const tdx = tx - ox, tdy = ty - oy;
-        const td = Math.hypot(tdx, tdy);
-        if (td > range || td < 0.01) continue;
-        const dot = (tdx * cosA + tdy * sinA) / td;
-        const angDiff = Math.acos(Math.max(-1, Math.min(1, dot))) * 180 / PI;
-        if (angDiff > halfAngleDeg) continue;
-        if (!this.lineOfSight(ox, oy, tx, ty)) continue;
-        this.pvpDamage(tgt, damage, shooterId, ox, oy);
-        this.spawnBlood(tx, ty, 5);
-        if (local) {
-          this.player.shotsHit++;
-          this.hitMarker = 0.18;
-          this.soundManager.playHit();
-        }
-      }
-    }
-  }
 
-  private sendEnemyDmg(idx: number, byId: number) {
-    const e = this.enemies[idx];
-    this.net!.send({
-      t: 'dmg', e: idx, hp: Math.max(0, Math.round(e.health)),
-      dead: e.state >= ENTITY_DYING ? 1 : 0, by: byId,
-    });
-  }
 
   // ---- survival waves (host-authoritative) ----------------------------------
 
@@ -1189,7 +1023,7 @@ export class Game {
       p.update(dt);
       // Rocket that vanished (wall/lifetime) explodes with splash
       if (wasActive && !p.active && p.type === 0 && p.owner > 0)
-        this.explodeRocket(p.x, p.y, p.owner);
+        explodeRocket(this, p.x, p.y, p.owner);
       // Enemy fireballs hit any living player (host: local + remote)
       if (p.active && p.owner === 0) {
         for (const tgt of this.aliveTargets()) {
@@ -1213,9 +1047,9 @@ export class Game {
           if (dx * dx + dy * dy < 0.6) {
             if (p.type === 0) { // rocket: splash
               p.active = false;
-              this.explodeRocket(p.x, p.y, p.owner);
+              explodeRocket(this, p.x, p.y, p.owner);
             } else {
-              this.applyEnemyDamage(i, p.damage, p.owner);
+              applyEnemyDamage(this, i, p.damage, p.owner);
               this.spawnBlood(e.x, e.y, 4);
               if (p.owner === this.myId) {
                 this.player.shotsHit++;
@@ -1229,14 +1063,14 @@ export class Game {
         }
         // ...and in deathmatch, other players
         if (p.active && this.mpActive && this.mpMode === MODE_DM) {
-          for (const tgt of this.pvpTargets(p.owner)) {
+          for (const tgt of pvpTargets(this, p.owner)) {
             const dx = tgt.x - p.x, dy = tgt.y - p.y;
             if (dx * dx + dy * dy < 0.5) {
               if (p.type === 0) {
                 p.active = false;
-                this.explodeRocket(p.x, p.y, p.owner);
+                explodeRocket(this, p.x, p.y, p.owner);
               } else {
-                this.pvpDamage(tgt, p.damage, p.owner, p.x - p.dx, p.y - p.dy);
+                pvpDamage(this, tgt, p.damage, p.owner, p.x - p.dx, p.y - p.dy);
                 this.spawnBlood(tgt.x, tgt.y, 4);
                 if (p.owner === this.myId) {
                   this.player.shotsHit++;
@@ -1563,6 +1397,12 @@ export class Game {
   }
 
 
+  // thin delegators: the test suites call these game methods directly
+  shoot() { shoot(this); }
+  applyEnemyDamage(idx: number, dmg: number, byId: number) {
+    applyEnemyDamage(this, idx, dmg, byId);
+  }
+
   // ---- multiplayer -----------------------------------------------------------
   // Host-authoritative: the host simulates monsters, projectiles, pickups and
   // the deathmatch scoreboard; clients send transforms + shot requests and
@@ -1818,7 +1658,7 @@ export class Game {
         const minMs = (WEAPON_FIRE_RATE[w] ?? 0.3) * 800;
         if (now - (this.mpLastShot[id] ?? 0) < minMs) break;
         this.mpLastShot[id] = now;
-        this.fireWeapon(w, id, msg.x, msg.y, msg.a);
+        fireWeapon(this, w, id, msg.x, msg.y, msg.a);
         this.net!.send({ t: 'shotfx', by: id, w }, -1);
         break;
       }
@@ -1922,7 +1762,7 @@ export class Game {
         this.soundManager.playExplosionAt(msg.x, msg.y);
         this.spawnExplosion(msg.x, msg.y);
         this.shakeTimer = 0.3; this.shakeMag = 3.0;
-        this.blastShove(msg.x, msg.y);
+        blastShove(this, msg.x, msg.y);
         break;
       }
       case 'shotfx': {

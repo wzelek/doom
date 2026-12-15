@@ -258,3 +258,12 @@ export const ENEMY_STATS: Record<number, number[]> = {
 };
 
 export const WEAPON_NAMES = ['FIST', 'PISTOL', 'SHOTGUN', 'CHAINGUN', 'ROCKET', 'PLASMA', 'BFG'];
+
+// Hitscan tuning per weapon: [half-angle deg, range, damage]. Combat module.
+export const HITSCAN_PARAMS: Record<number, [number, number, number]> = {
+  [WEAPON_FIST]: [6, 2.6, WEAPON_DAMAGE[WEAPON_FIST]],
+  [WEAPON_PISTOL]: [4, 36, WEAPON_DAMAGE[WEAPON_PISTOL]],
+  [WEAPON_SHOTGUN]: [12, 14, WEAPON_DAMAGE[WEAPON_SHOTGUN]],
+  [WEAPON_CHAINGUN]: [4, 32, WEAPON_DAMAGE[WEAPON_CHAINGUN]],
+  [WEAPON_BFG]: [20, 48, WEAPON_DAMAGE[WEAPON_BFG]],
+};
