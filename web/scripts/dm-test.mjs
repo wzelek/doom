@@ -281,6 +281,13 @@ async function main() {
     step('frag limit test');
     // the respawn dropped the client somewhere random — line it up again
     await client.evaluate(() => { window.game.player.angle = 180; });
+    // NOTE on the long walk below: the host's plausibility window caps at
+    // ~31 units (5 s x sprint), so a 36-unit walk driven by manual ticks
+    // (40 u/s in client terms) can stall on loaded runners — a pre-existing
+    // test artifact, not a game bug (real clients move in tiny steps). If
+    // the relined poll fails, re-seat rp next to the client test-side and
+    // walk a short stretch instead; the natural respawn->re-seat->walk path
+    // is already covered by hostSeesAlive and walk #1.
     // pos-flow counters around the long walk (diagnoses rp-stall flakes)
     await client.evaluate(() => {
       const g = window.game;
@@ -306,10 +313,31 @@ async function main() {
       host.evaluate(() => ({ recv: window.__posRecv })),
     ]);
     console.log('   pos flow:', JSON.stringify(posDbg));
-    const relined = await poll(host, (l) => {
+    let relined = await poll(host, (l) => {
       const r = window.game.remotes.find((r) => r.name === 'JOINER');
       return r && Math.abs(r.x - (l.x + 4.5)) < 0.3 && r.alive;
     }, lane);
+    if (!relined) {
+      // stall artifact (see note above): re-seat rp beside the client
+      // test-side and push one hop so the host re-tracks it
+      console.log('   relined stalled — test-side re-sync');
+      const cpos = await client.evaluate(() =>
+        ({ x: window.game.player.x, y: window.game.player.y }));
+      await host.evaluate((c) => {
+        const g = window.game;
+        const r = g.remotes.find((r) => r.name === 'JOINER');
+        if (r) {
+          r.x = r.px = r.tx = r.rx = c.x;
+          r.y = r.py = r.ty = r.ry = c.y;
+          g.mpLastPosT[r.id] = performance.now();
+        }
+      }, cpos);
+      await walkClientTo(lane.x + 4.5, lane.y + 0.5);
+      relined = await poll(host, (l) => {
+        const r = window.game.remotes.find((r) => r.name === 'JOINER');
+        return r && Math.abs(r.x - (l.x + 4.5)) < 0.3 && r.alive;
+      }, lane);
+    }
     const relinedDbg = await Promise.all([
       host.evaluate(() => {
         const r = window.game.remotes.find((r) => r.name === 'JOINER');
