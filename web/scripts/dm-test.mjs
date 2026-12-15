@@ -111,8 +111,10 @@ async function main() {
           window.game.mpTimer = 0; window.game.update(1 / 60); // drain + apply
         });
         // pace below the host's 45 msg/s rate limit — flooding drops 'pos'
-        // packets and leaves rp short of the target when the walk ends
-        await sleep(18);
+        // packets and leaves rp short of the target when the walk ends.
+        // 25 ms + evaluate overhead ≈ 35-40 msg/s: long walks (50+ hops)
+        // used to sit exactly on the 45/s edge and flake under load.
+        await sleep(25);
       }
     };
 
@@ -244,19 +246,64 @@ async function main() {
     check('host scoreboard credits the frag', fragOk && hostFrag === 1, `frags=${hostFrag}`);
     // ~3 s of manual ticks -> countdown expires -> respawn at a random spot
     for (let i = 0; i < 200; i++) await tick();
+    const dbgC = await client.evaluate(() => {
+      const g = window.game;
+      return {
+        death: g.deathScreen, rt: +g.respawnTimer.toFixed(2),
+        hp: g.player.health, x: +g.player.x.toFixed(1), y: +g.player.y.toFixed(1),
+        paused: g.paused, active: g.gameActive,
+        chOpen: g.net?.peers?.[0]?.reliable?.readyState ?? 'n/a',
+      };
+    });
     const respOk = await poll(client, () =>
       !window.game.deathScreen && window.game.player.health === 100);
     const hostSeesAlive = await poll(host, () => {
       const r = window.game.remotes.find((r) => r.name === 'JOINER');
       return r && r.alive === true && r.hp === 100;
     });
-    check('client auto-respawned (random spot), host agrees', respOk && hostSeesAlive);
+    if (!hostSeesAlive) {
+      const dbgH = await host.evaluate(() => {
+        const g = window.game;
+        const r = g.remotes.find((r) => r.name === 'JOINER');
+        return {
+          alive: r?.alive, hp: r?.hp, queue: g.mpQueue?.length ?? -1,
+          respawned: g.messages.filter((m) => /RESPAWN/.test(m.text)).length,
+        };
+      });
+      console.log('   respawn dbg:', JSON.stringify({ client: dbgC, host: dbgH }));
+    }
+    check('client auto-respawned (random spot), host agrees', respOk && hostSeesAlive,
+      JSON.stringify(dbgC));
 
     // ---- frag limit ends the match ----
     step('frag limit test');
     // the respawn dropped the client somewhere random — line it up again
     await client.evaluate(() => { window.game.player.angle = 180; });
+    // pos-flow counters around the long walk (diagnoses rp-stall flakes)
+    await client.evaluate(() => {
+      const g = window.game;
+      window.__posSent = 0;
+      const orig = g.net.send.bind(g.net);
+      g.net.send = (m, id, rel) => {
+        if (m && m.t === 'pos') window.__posSent++;
+        return orig(m, id, rel);
+      };
+    });
+    await host.evaluate(() => {
+      const g = window.game;
+      window.__posRecv = 0;
+      const orig = g.mpHostHandle.bind(g);
+      g.mpHostHandle = (id, msg) => {
+        if (msg && msg.t === 'pos') window.__posRecv++;
+        return orig(id, msg);
+      };
+    });
     await walkClientTo(lane.x + 4.5, lane.y + 0.5);
+    const posDbg = await Promise.all([
+      client.evaluate(() => ({ sent: window.__posSent })),
+      host.evaluate(() => ({ recv: window.__posRecv })),
+    ]);
+    console.log('   pos flow:', JSON.stringify(posDbg));
     const relined = await poll(host, (l) => {
       const r = window.game.remotes.find((r) => r.name === 'JOINER');
       return r && Math.abs(r.x - (l.x + 4.5)) < 0.3 && r.alive;
@@ -268,13 +315,19 @@ async function main() {
         const g = window.game;
         const stamp = g.mpLastPosT ? g.mpLastPosT[r.id] : undefined;
         return {
-          x: +r.x.toFixed(2), y: +r.y.toFixed(2), alive: r.alive,
+          x: +r.x.toFixed(2), y: +r.y.toFixed(2),
+          tx: +r.tx.toFixed(2), ty: +r.ty.toFixed(2), alive: r.alive,
           stampAgeS: stamp ? +((performance.now() - stamp) / 1000).toFixed(2) : null,
+          queue: g.mpQueue?.length ?? -1, hostLost: g.hostLost,
+          rateN: g.mpRateN?.[r.id] ?? -1,
         };
       }),
       client.evaluate(() => ({
         x: +window.game.player.x.toFixed(2), y: +window.game.player.y.toFixed(2),
         dead: window.game.deathScreen, hp: window.game.player.health,
+        hostLost: window.game.hostLost,
+        chOpen: window.game.net?.peers?.[0]?.reliable?.readyState ?? 'n/a',
+        rateN: window.game.mpRateN?.[1] ?? -1,
       })),
     ]);
     check('joiner back on the lane after respawn', relined,
@@ -293,6 +346,19 @@ async function main() {
     const hostWin = await host.evaluate(() =>
       window.game.victoryScreen === true && window.game.winnerName === 'HOSTY');
     check('host shows the winner screen too', hostWin);
+
+    // ---- round-end vote (P1 #9): everyone voting SURVIVAL auto-starts it ----
+    step('round-end vote');
+    await host.evaluate(() => window.game.handleKey('2', true));
+    await client.evaluate(() => window.game.handleKey('2', true));
+    const voteHost = await poll(host, () =>
+      window.game.mpMode === 1 && !window.game.victoryScreen, undefined, 8000);
+    check('unanimous vote auto-starts the next round (SURVIVAL)', voteHost,
+      await host.evaluate(() => 'mode=' + window.game.mpMode));
+    const voteClient = await poll(client, () =>
+      window.game.mpMode === 1 && !window.game.victoryScreen, undefined, 8000);
+    check('client follows the voted mode via reset', voteClient,
+      await client.evaluate(() => 'mode=' + window.game.mpMode));
 
     console.log(failures === 0
       ? '\nALL DEATHMATCH CHECKS PASSED'

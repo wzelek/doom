@@ -288,6 +288,17 @@ async function main() {
   });
   await ss(page, '14_night');
 
+  // 15: night storm — forced rain (instant fade) on the midnight grade
+  console.log('15: storm');
+  await page.evaluate(() => {
+    const g = (window as any).game;
+    g.gameTime = 120;
+    g.forceWeather(1, true);
+    g.player.x = 31.5; g.player.y = 52.0; g.player.angle = 270; g.player.pitch = 0;
+    g.render();
+  });
+  await ss(page, '15_storm');
+
   await browser.close();
   server.close();
   console.log('\nDone! Screenshots saved to ' + SCREENSHOT_DIR + '/');

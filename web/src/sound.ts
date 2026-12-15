@@ -80,7 +80,8 @@ export class SoundManager {
     }
   }
 
-  private playNoise(duration: number, decay: number, sp?: Spatial | null) {
+  private playNoise(duration: number, decay: number, sp?: Spatial | null,
+                    gainMul = 1) {
     if (!this.ctx) return;
     if (this.ctx.state === 'suspended') this.ctx.resume();
 
@@ -97,7 +98,7 @@ export class SoundManager {
 
     const gain = this.ctx.createGain();
     const v = sp ? sp.vol : 1;
-    gain.gain.setValueAtTime(0.1 * v, now);
+    gain.gain.setValueAtTime(0.1 * v * gainMul, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
 
     source.connect(gain);
@@ -248,6 +249,15 @@ export class SoundManager {
     if (!this.ctx || !this.ambDrone) return;
     this.ambDrone.gain.setTargetAtTime(
       0.05 * Math.max(0, Math.min(1, n)), this.ctx.currentTime, 2.5);
+  }
+
+  // Distant thunder: a long noise crack over two low sine rumbles (the game
+  // delays it behind the lightning flash for the distance feel)
+  playThunder() {
+    if (!this.ctx) return;
+    this.playNoise(1.3, 1.1, null, 2.6);
+    this.playTone(46, 1.5, 1.4, 'sine');
+    this.playTone(34, 1.9, 1.1, 'sine');
   }
 
   playHit() {

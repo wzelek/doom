@@ -31,6 +31,8 @@ import { gTextures } from './textures.js';
 // Sky / fog palette
 const SKY_TOP = [64, 122, 224], SKY_MID = [126, 178, 240];
 const SKY_HORIZON = [186, 218, 248], HAZE = [216, 232, 250], CLOUD = [248, 250, 254];
+// storm fog tint (0-1 space, lerped in by the weather block)
+const STORM_GRAY = new THREE.Color(0.36, 0.40, 0.46);
 const SUN_AZ = 42;    // sun azimuth, degrees (world-anchored)
 const SUN_T = 0.30;   // sun elevation: 0 = horizon, 1 = zenith (sky fraction)
 const EYE = 0.5;      // camera height (wall cubes are 1x1x1)
@@ -193,6 +195,20 @@ export class World3D {
   private sun: THREE.DirectionalLight;
   private hemi: THREE.HemisphereLight;
   private muzzle: THREE.PointLight;
+  // Weather (P2 #12): rain streaks around the camera + storm grading +
+  // lightning. `wet` fades 0..1 toward the target so rain never pops in.
+  private weather = 0;
+  private wet = 0;
+  private rainPts: THREE.Points | null = null;
+  private rainPos!: Float32Array;
+  private rainSpd!: Float32Array;
+  private readonly RAIN_N = 2600;
+  private readonly RAIN_BOX = 36;   // horizontal wrap box around the camera
+  private readonly RAIN_H = 18;     // vertical wrap height
+  private flashT = 0;
+  private nextFlashT = 10;
+  private lastRenderT = -1;
+  onThunder: (() => void) | null = null; // game wires the delayed boom
 
   private enemySprites: THREE.Sprite[] = [];
   private enemyMats: THREE.SpriteMaterial[] = [];
@@ -306,6 +322,7 @@ export class World3D {
 
     this.buildWorld();
     this.buildVegetation();
+    this.buildWeather();
 
     // muzzle flash light (parked at the camera each frame)
     this.muzzle = new THREE.PointLight(0xffd890, 0, 9, 1.6);
@@ -388,6 +405,47 @@ export class World3D {
   }
 
   // Warm flickering glow over the two biggest lava pools
+  // Rain: one Points cloud of streaks wrapping around the camera; opacity and
+  // the storm grading fade with `wet` (see the weather block in render()).
+  private buildWeather() {
+    const g = new THREE.BufferGeometry();
+    this.rainPos = new Float32Array(this.RAIN_N * 3);
+    this.rainSpd = new Float32Array(this.RAIN_N);
+    for (let i = 0; i < this.RAIN_N; i++) {
+      this.rainPos[i * 3] = (Math.random() - 0.5) * this.RAIN_BOX;
+      this.rainPos[i * 3 + 1] = Math.random() * this.RAIN_H - this.RAIN_H / 2;
+      this.rainPos[i * 3 + 2] = (Math.random() - 0.5) * this.RAIN_BOX;
+      this.rainSpd[i] = 12 + Math.random() * 6;   // fast = reads as rain
+    }
+    g.setAttribute('position', new THREE.BufferAttribute(this.rainPos, 3));
+    // screen-aligned vertical streak texture: plain round points read as
+    // stars/snow even while falling, a 2px-wide gradient line reads as rain
+    // square canvas (point quads are square) with a thin vertical line
+    const cv = document.createElement('canvas');
+    cv.width = 24; cv.height = 24;
+    const c2 = cv.getContext('2d')!;
+    const gr = c2.createLinearGradient(0, 0, 0, 24);
+    gr.addColorStop(0, 'rgba(180,205,230,0)');
+    gr.addColorStop(0.45, 'rgba(205,225,245,0.95)');
+    gr.addColorStop(1, 'rgba(180,205,230,0)');
+    c2.fillStyle = gr;
+    c2.fillRect(11, 0, 2, 24);
+    const m = new THREE.PointsMaterial({
+      map: new THREE.CanvasTexture(cv), size: 0.16, transparent: true,
+      opacity: 0, depthWrite: false, sizeAttenuation: true,
+    });
+    this.rainPts = new THREE.Points(g, m);
+    this.rainPts.frustumCulled = false;
+    this.rainPts.visible = false;
+    this.scene.add(this.rainPts);
+  }
+
+  // 0 = clear, 1 = rain; `instant` snaps the fade (screenshots/tests)
+  setWeather(w: number, instant = false) {
+    this.weather = w > 0.5 ? 1 : 0;
+    if (instant) this.wet = this.weather;
+  }
+
   private buildLavaLights() {
     const spots: [number, number][] = [[46, 19], [43, 8]];
     for (const [x, y] of spots) {
@@ -946,6 +1004,59 @@ export class World3D {
       this.lavaTex.offset.x = (time * 0.02) % 1;
       const pulse = 0.92 + 0.08 * Math.sin(time * 1.7);
       this.lavaMat.color.setRGB(pulse, pulse * 0.96, pulse * 0.92);
+    }
+
+    // Weather (P2 #12): rain streaks wrapping around the camera, storm
+    // grading (gray fog/sky, dim sun, denser fog) and random lightning.
+    // setDayNight() above resets the tinted values each frame, so this block
+    // modulates on top of the fresh baseline every tick.
+    const rdt = this.lastRenderT < 0 ? 0.016 : Math.min(0.1, time - this.lastRenderT);
+    this.lastRenderT = time;
+    this.wet += (this.weather - this.wet) * Math.min(1, rdt * 0.7);
+    if (this.weather === 0 && this.wet < 0.005) this.wet = 0;
+    const rain = this.rainPts!;
+    rain.visible = this.wet > 0.01;
+    if (rain.visible) {
+      const pos = this.rainPos;
+      const cx = this.camera.position.x, cy = this.camera.position.y;
+      const cz = this.camera.position.z;
+      const hb = this.RAIN_BOX / 2;
+      for (let i = 0; i < this.RAIN_N; i++) {
+        const j = i * 3;
+        pos[j + 1] -= this.rainSpd[i] * rdt;
+        pos[j] += 1.2 * rdt; // slight wind drift
+        if (pos[j + 1] < cy - this.RAIN_H / 2) {
+          pos[j + 1] += this.RAIN_H;
+          pos[j] = cx + (Math.random() - 0.5) * this.RAIN_BOX;
+          pos[j + 2] = cz + (Math.random() - 0.5) * this.RAIN_BOX;
+        }
+        if (pos[j] - cx > hb) pos[j] -= this.RAIN_BOX;
+        else if (cx - pos[j] > hb) pos[j] += this.RAIN_BOX;
+        if (pos[j + 2] - cz > hb) pos[j + 2] -= this.RAIN_BOX;
+        else if (cz - pos[j + 2] > hb) pos[j + 2] += this.RAIN_BOX;
+      }
+      (rain.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+      (rain.material as THREE.PointsMaterial).opacity = 0.7 * this.wet;
+      // storm grading on top of the day/night baseline
+      const f = this.scene.fog as THREE.Fog;
+      f.color.lerp(STORM_GRAY, 0.5 * this.wet);
+      f.far = 52 - 18 * this.wet;
+      this.sun.intensity *= 1 - 0.5 * this.wet;
+      // lightning: random strikes while it pours
+      this.nextFlashT -= rdt * this.wet;
+      if (this.nextFlashT <= 0) {
+        this.flashT = 0.16;
+        this.nextFlashT = 7 + Math.random() * 16;
+        this.onThunder?.();
+      }
+      if (this.flashT > 0) {
+        this.flashT -= rdt;
+        const fl = Math.max(0, this.flashT / 0.16) * (0.6 + 0.4 * Math.random());
+        this.hemi.intensity += 5 * fl;
+        this.skyMat.color.r = Math.min(1, this.skyMat.color.r + 0.45 * fl);
+        this.skyMat.color.g = Math.min(1, this.skyMat.color.g + 0.48 * fl);
+        this.skyMat.color.b = Math.min(1, this.skyMat.color.b + 0.55 * fl);
+      }
     }
 
     this.composer.render();

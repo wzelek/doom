@@ -184,8 +184,12 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
    (currently stops teleports, not wall-clipping).
 9. **DM polish** — scoreboard overlay on `Tab` ✅ **done** (`drawScoreboard`,
    Tab held); spectate after death ✅ **done** (camera follows the leading
-   living opponent + `SPECTATING <name>` line until respawn). Still open:
-   map/mode vote between rounds.
+   living opponent + `SPECTATING <name>` line until respawn); round-end
+   mode vote ✅ **done**: the DM victory screen hosts the vote (keys 1-3 /
+   tap an option, tally shown live); the host applies the majority on
+   R/tap, or auto-starts when everybody voted; `'reset'` now carries the
+   (possibly switched) mode so clients re-arm. dm-test covers the
+   unanimous-vote path.
 
 ### P2 — graphics/perf/audio
 10. **Performance on low-end phones** — ✅ **dynamic resolution done**:
@@ -207,7 +211,10 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     the light direction stays fixed so the baked shadows stay coherent; the
     painted sun disc dims into a moon at night. Screenshot `14_night`.
     Lava is animated too (crust texture UV scroll + slow heat pulse).
-    Still open: weather effects.
+    ✅ **weather done**: 5-minute cycle with a rain window (70-95%) —
+    `World3D` rain streaks wrapping around the camera, storm grading
+    (gray fog/sky, dim sun, denser fog), random lightning with delayed
+    thunder (`sound.playThunder`). Screenshot `15_storm`.
 13. **Audio** — ✅ **positional done**: `SoundManager` keeps a listener
     transform (`setListener` each frame) and one-shots pan/attenuate via
     `StereoPannerNode` — critter deaths (`playEnemyDeathAt`), explosions
@@ -284,5 +291,10 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
   client take, director refill) — touch `checkPickups`/`activatePickup`/
   `mpApplySnap` together or the flaky "pickup sync" check in mp-test will
   return.
+- **The host flood guard never drops control messages**: `mpHandle` rate-
+  limits only the chatty types (pos/shot/proj) — join/respawn/vote/newgame/
+  pickup/dead always pass. Dropping a one-shot control message breaks the
+  game (a dropped `respawn` leaves the client dead forever); a pos burst
+  during manual-tick tests used to eat it and flake dm-test.
 - Style: TypeScript strict, no frameworks, comments explain *why*, commit
   messages are detailed multi-paragraph summaries (follow that style).

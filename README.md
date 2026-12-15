@@ -21,7 +21,7 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 
 ## 🎮 Features
 
-- **Three.js 3D rendering** — perspective wall cubes, sky dome with sun and drifting clouds, billboard sprites with true depth occlusion and ground shadows, **day/night cycle** (240 s: warm noon → deep blue night with dim moonlight; cheap per-frame grading, no re-bake), **subtle bloom** on sun/lava/plasma/muzzle flash, **animated lava flow**
+- **Three.js 3D rendering** — perspective wall cubes, sky dome with sun and drifting clouds, billboard sprites with true depth occlusion and ground shadows, **day/night cycle** (240 s: warm noon → deep blue night with dim moonlight; cheap per-frame grading, no re-bake), **subtle bloom** on sun/lava/plasma/muzzle flash, **animated lava flow**, **rain storms** on a 5-minute cycle (streaks around the camera, storm grading, lightning with delayed thunder)
 - **Realistic world lighting** — PBR materials (roughness/metalness per surface), image-based ambient light baked from the sky itself (PMREM environment map), warm sun with baked soft PCF shadows, distance fog, ACES filmic tone mapping, anisotropic filtering
 - **64×64 open world** — four districts around a central plaza: brick fortress, lava fields, hedge-maze forest, industrial yard; ring corridor along the border; ~3100 walkable cells
 - **Organic vegetation** — real low-poly 3D trees, pines, bushes, rocks and flowers (flat-shaded instanced geometry, solid trunks with connectivity-checked placement; collision hugs the visible bark instead of the whole grid cell) — no Minecraft-style cube bushes
@@ -39,7 +39,7 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 - **Difficulty picker** — EASY / NORMAL / NIGHTMARE in the menu (persisted): scales the horde cap, spawn pace, monster speed and monster damage; NORMAL keeps the classic tuning
 - **Best records** — kills/time (co-op), wave+kills (survival) and frags (deathmatch) persist in `localStorage` and show up on the menu
 - **Hit-direction arrow** — a red arrow around the crosshair points at whatever just hurt you (works through the multiplayer damage channel too)
-- **Multiplayer for up to 8 players** — three modes over WebRTC data channels: **CO-OP** (endless shared horde), **SURVIVAL** (endless monster waves, arcade respawn, game over when the whole team is down) and **DEATHMATCH** (players vs players, first to 15 frags wins; a kill never ends the game — the dead player respawns at a random safe spot). Quick match with a short room code (public broker pairs players, gameplay stays P2P), or manual copy-paste codes for zero-internet LAN. The host sanity-checks every client message (rate limit, position plausibility, fire-rate caps, shape checks), clients get a clear **HOST DISCONNECTED** screen when the room dies, and holding **Tab** shows the scoreboard. See [Multiplayer](#multiplayer)
+- **Multiplayer for up to 8 players** — three modes over WebRTC data channels: **CO-OP** (endless shared horde), **SURVIVAL** (endless monster waves, arcade respawn, game over when the whole team is down) and **DEATHMATCH** (players vs players, first to 15 frags wins; a kill never ends the game — the dead player respawns at a random safe spot). Quick match with a short room code (public broker pairs players, gameplay stays P2P), or manual copy-paste codes for zero-internet LAN. The host sanity-checks every client message (rate limit, position plausibility, fire-rate caps, shape checks), clients get a clear **HOST DISCONNECTED** screen when the room dies, holding **Tab** shows the scoreboard, and the deathmatch victory screen doubles as a **next-round mode vote** (keys 1-3 or tap; majority starts the new round). See [Multiplayer](#multiplayer)
 - **Android app** — Capacitor shell around the web build; debug APK built by CI
 - **Single-file web build** — `dist/index.html` is fully self-contained and runs straight from disk (`file://`), no server needed
 
@@ -78,7 +78,9 @@ menu before creating a room; joiners inherit it automatically:
   and splash damage each other, frag scoreboard in the HUD, first to **15
   frags** wins the match. A kill does **not** end the game — the dead player
   respawns after 2.5 s at a random safe spot of the world (far from monsters
-  and other players when possible).
+  and other players when possible), the camera spectates the leading player
+  until then. The victory screen opens a **vote for the next round's mode**
+  (CO-OP / SURVIVAL / DEATHMATCH) — majority wins.
 
 Two ways to connect:
 

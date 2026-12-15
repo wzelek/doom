@@ -41,8 +41,12 @@ export function initTouchControls(game: Game) {
       if (onButton(t)) continue;
       // Ignore touches landing on the menu overlay (multiplayer UI, codes)
       if ((t.target as HTMLElement | null)?.closest('#overlay')) continue;
-      // Tap anywhere on death/victory screens respawns (MP) or restarts
-      if (game.deathScreen || game.victoryScreen) { game.screenAction(); break; }
+      // Tap anywhere on death/victory screens respawns (MP) or restarts;
+      // the DM victory screen also hosts the next-round vote tap targets
+      if (game.deathScreen || game.victoryScreen) {
+        game.screenTap(t.clientX, t.clientY);
+        break;
+      }
       if (t.clientX < window.innerWidth * 0.45 && joyId === -1) {
         // left side: floating joystick anchored at the touch point
         joyId = t.identifier; joyOX = t.clientX; joyOY = t.clientY;
@@ -53,7 +57,7 @@ export function initTouchControls(game: Game) {
       } else if (lookId === -1) {
         // right side: look drag; on end screens a tap respawns/restarts
         lookId = t.identifier; lastLX = t.clientX; lastLY = t.clientY;
-        if (game.deathScreen || game.victoryScreen) game.screenAction();
+        if (game.deathScreen || game.victoryScreen) game.screenTap(t.clientX, t.clientY);
       }
     }
   });

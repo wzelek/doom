@@ -82,6 +82,8 @@ export class Game {
   hitMarker = 0;     // crosshair flashes when an enemy is hit
   shakeTimer = 0;    // screen shake
   ambientTimer = 0;  // ambient audio mix tick (2 Hz)
+  weatherWanted = -1; // last weather target pushed to the 3D world (-1 = none yet)
+  weatherForced = -1; // test/screenshot override (-1 = follow the cycle)
   shakeMag = 0;
   private lastStepBucket = 0; // footstep trigger (bobPhase / PI)
 
@@ -140,6 +142,13 @@ export class Game {
   private winnerName = '';                   // deathmatch winner
   private killerName = '';                   // who fragged me (death screen)
   private lastHitBy = 0;                     // who last hurt the host player
+  // DM round-end vote (P1 #9): while the victory screen is up, players pick
+  // the next round's mode (1..3); the host tallies and applies the majority
+  // on start (R/tap) or auto-starts when everybody has voted.
+  private votes: number[] = [];              // by player id: 1..3 pick
+  private myVote = 0;                        // 0 = no pick yet
+  private voteRects: { x: number; y: number; w: number; h: number; m: number }[] = [];
+  private canvasEl: HTMLCanvasElement | null = null; // HUD canvas (tap mapping)
 
   togglePause() { this.paused = !this.paused; }
   get isPaused() { return this.paused; }
@@ -177,11 +186,16 @@ export class Game {
     generateAllTextures();
     this.map.load(WALL_MAP);
     this.resetGame(); // fills enemies/pickups -> sprite pool sizes for the 3D world
+    this.canvasEl = hudCanvas;
     this.renderer = new Renderer(hudCanvas);
     this.soundManager.init();
     this.soundManager.startAmbient(); // buses built now; audible after first gesture
     this.world = new World3D(glCanvas, this.enemies.length, this.pickups.length,
       MAX_PLAYERS);
+    // lightning flash -> thunder boom a moment later (distance feel)
+    this.world.onThunder = () => {
+      setTimeout(() => this.soundManager.playThunder(), 400 + Math.random() * 1200);
+    };
   }
 
   // Enemy pool: MAX_ENEMIES slots; which ones are occupied depends on the mode
@@ -215,6 +229,9 @@ export class Game {
     this.winnerName = '';
     this.killerName = '';
     this.lastHitBy = 0;
+    this.votes.length = 0;
+    this.myVote = 0;
+    this.voteRects.length = 0;
     this.hitMarker = 0;
     this.shakeTimer = 0;
     this.paused = false;
@@ -437,6 +454,11 @@ export class Game {
   // resetGame() empties this.remotes in place, so copy the roster first.
   private mpNewGame() {
     if (!this.mpHost) { this.net!.send({ t: 'newgame' }); return; } // ask host
+    // DM round end: the vote decides the next mode before the world rebuilds
+    if (this.victoryScreen && this.mpMode === MODE_DM) {
+      const m = this.voteMajority();
+      if (m > 0) this.mpMode = m - 1; // pick 1..3 -> mode index 0..2
+    }
     const remotes = this.remotes.slice();
     this.resetGame();
     this.remotes = remotes; // players stay connected
@@ -449,11 +471,21 @@ export class Game {
       const pt = this.pickRespawnPoint();
       this.player.x = pt.x; this.player.y = pt.y;
     }
-    this.net!.send({ t: 'reset' });
+    // 'reset' carries the (possibly vote-changed) mode so clients re-arm
+    this.net!.send({ t: 'reset', mode: this.mpMode });
   }
 
   setRunning(running: boolean) {
     this.started = running;
+  }
+
+  // Screenshot/test hook: force the weather (-1 restores the time-based cycle)
+  forceWeather(w: number, instant = false) {
+    this.weatherForced = w;
+    if (w >= 0) {
+      this.weatherWanted = w;
+      this.world?.setWeather(w > 0.5 ? 1 : 0, instant);
+    }
   }
 
   // Internal resolution changed (phone rotation / window resize): rebuild the
@@ -481,6 +513,12 @@ export class Game {
       } else {
         this.resetGame();
       }
+      return;
+    }
+    // DM victory vote: 1/2/3 pick the next round's mode (P1 #9)
+    if (this.victoryScreen && this.mpActive && this.mpMode === MODE_DM &&
+        (key === '1' || key === '2' || key === '3')) {
+      this.castVote(+key);
       return;
     }
     if (!this.paused && this.gameActive && !this.deathScreen && !this.victoryScreen) {
@@ -1026,7 +1064,12 @@ export class Game {
       return;
     }
     if (!this.gameActive || this.paused) return;
-    if (this.victoryScreen) { this.updateParticles(dt); return; }
+    if (this.victoryScreen) {
+      this.updateParticles(dt);
+      // host: the DM vote auto-starts the new round once everybody voted
+      if (this.mpHost && this.mpMode === MODE_DM && this.allVoted()) this.mpNewGame();
+      return;
+    }
     if (this.gameOverScreen) { this.updateParticles(dt); this.updateTimers(dt); return; }
     // A dead client stops simulating; the dead HOST must NOT freeze the
     // authoritative world — it keeps running until it respawns.
@@ -1067,6 +1110,15 @@ export class Game {
       const phase = (this.gameTime / DAY_LENGTH) % 1;
       const day = 0.5 + 0.5 * Math.cos(phase * PI * 2); // same curve as scene3d
       this.soundManager.setNightAmount(1 - day);
+    }
+
+    // Weather cycle (P2 #12): a 5-minute day with a rain window at 70-95%.
+    // Cosmetic only — every peer runs its own schedule, no sync needed.
+    const wTarget = this.weatherForced >= 0 ? this.weatherForced
+      : ((this.gameTime / 300) % 1 >= 0.7 && (this.gameTime / 300) % 1 < 0.95 ? 1 : 0);
+    if (wTarget !== this.weatherWanted) {
+      this.weatherWanted = wTarget;
+      this.world?.setWeather(wTarget);
     }
 
     // Footsteps: one step per half cycle of the head-bob
@@ -1340,14 +1392,72 @@ export class Game {
     }
   }
 
-  // Deathmatch victory: first to the frag limit.
+  // Deathmatch victory: first to the frag limit. The victory screen doubles
+  // as the next-round vote (P1 #9): R/tap starts with the majority, and
+  // everyone voting auto-starts the new round right away.
   private dmWin(id: number, name: string) {
     this.winnerName = name;
     this.victoryScreen = true;
     this.deathScreen = false;
     this.saveBest();
     this.soundManager.playVictory();
+    this.votes.length = 0;
+    this.myVote = 0;
     this.net!.send({ t: 'dmwin', p: id, name }, -1);
+  }
+
+  // Cast/replace my vote for the next DM round mode (1..3 -> CO-OP/SURVIVAL/DM)
+  private castVote(m: number) {
+    if (!this.victoryScreen || !this.mpActive || this.mpMode !== MODE_DM) return;
+    if (m < 1 || m > 3) return;
+    this.myVote = m;
+    if (this.mpHost) this.votes[this.myId] = m;
+    else this.net!.send({ t: 'vote', m });
+    this.soundManager.playPickup(); // small confirmation blip
+  }
+
+  // Majority pick among all connected players; 0 = tie or nobody voted
+  private voteMajority(): number {
+    const cnt = [0, 0, 0];
+    for (const pid of this.voteIds()) {
+      const v = pid === this.myId ? this.myVote : (this.votes[pid] | 0);
+      if (v >= 1 && v <= 3) cnt[v - 1]++;
+    }
+    let best = -1, bestN = 0, tie = false;
+    for (let i = 0; i < 3; i++) {
+      if (cnt[i] > bestN) { bestN = cnt[i]; best = i; tie = false; }
+      else if (cnt[i] === bestN && bestN > 0) tie = true;
+    }
+    return tie || best < 0 ? 0 : best + 1;
+  }
+
+  private voteIds(): number[] {
+    return [this.myId, ...this.remotes.map(r => r.id)];
+  }
+
+  // Every connected player has cast a vote (auto-start condition)
+  private allVoted(): boolean {
+    return this.voteIds().every(pid => {
+      const v = pid === this.myId ? this.myVote : (this.votes[pid] | 0);
+      return v >= 1 && v <= 3;
+    });
+  }
+
+  // Tap routing on end screens: inside a vote option = vote, else = the
+  // classic screen action (new round / respawn). Maps CSS px -> render px.
+  screenTap(cx: number, cy: number) {
+    if (this.victoryScreen && this.mpActive && this.mpMode === MODE_DM && this.canvasEl) {
+      const rect = this.canvasEl.getBoundingClientRect();
+      const rx = (cx - rect.left) / rect.width * RENDER_W;
+      const ry = (cy - rect.top) / rect.height * RENDER_H;
+      for (const vr of this.voteRects) {
+        if (rx >= vr.x && rx <= vr.x + vr.w && ry >= vr.y && ry <= vr.y + vr.h) {
+          this.castVote(vr.m);
+          return;
+        }
+      }
+    }
+    this.screenAction();
   }
 
   // Host-side frag bookkeeping (the host is the scoreboard authority)
@@ -1558,9 +1668,34 @@ export class Game {
           + '  ACC ' + acc + '%';
       }
       r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 8, t3, 0xffe8e8e8, 2);
-      const t4 = this.mpActive
-        ? (this.touchDevice ? 'TAP FOR NEW ROUND' : 'PRESS R FOR NEW ROUND')
-        : (this.touchDevice ? 'TAP TO PLAY AGAIN' : 'PRESS R TO PLAY AGAIN');
+      let t4: string;
+      if (dm && this.mpActive) {
+        // round-end vote row (P1 #9): tap/click an option to vote, tap or R
+        // elsewhere starts the next round with the majority
+        const bw = 150, gap = 8, y0 = RENDER_H / 2 + 58;
+        let x0 = (RENDER_W - (bw * 3 + gap * 2)) / 2;
+        this.voteRects.length = 0;
+        const cnt = [0, 0, 0];
+        for (const pid of this.voteIds()) {
+          const v = pid === this.myId ? this.myVote : (this.votes[pid] | 0);
+          if (v >= 1 && v <= 3) cnt[v - 1]++;
+        }
+        for (let i = 0; i < 3; i++) {
+          const mine = this.myVote === i + 1;
+          const label = '[' + (i + 1) + '] ' + MODE_NAMES[i] + '  ' + cnt[i];
+          r.drawTextShadow(x0 + (bw - r.textWidth(label, 1)) / 2, y0 + 8, label,
+            mine ? 0xff50e050 : 0xffd0d0d0, 1);
+          this.voteRects.push({ x: x0, y: y0, w: bw, h: 22, m: i + 1 });
+          x0 += bw + gap;
+        }
+        t4 = this.touchDevice
+          ? 'TAP A MODE TO VOTE — TAP ELSEWHERE TO START'
+          : 'PICK 1-3 TO VOTE — R STARTS WITH MAJORITY';
+      } else {
+        t4 = this.mpActive
+          ? (this.touchDevice ? 'TAP FOR NEW ROUND' : 'PRESS R FOR NEW ROUND')
+          : (this.touchDevice ? 'TAP TO PLAY AGAIN' : 'PRESS R TO PLAY AGAIN');
+      }
       r.drawTextShadow((RENDER_W - r.textWidth(t4, 2)) / 2, RENDER_H / 2 + 36, t4, 0xffd0d0d0, 2);
     }
 
@@ -1825,17 +1960,25 @@ export class Game {
     this.net!.send({ t: 'snap', ps, es, pr, wv: this.wave, pk }, -1, false);
   }
 
+  // Message types the flood guard never drops: control messages fire once
+  // and their loss breaks the game (a dropped 'respawn' would leave a
+  // client dead forever — respawn() runs exactly once per death).
+  static readonly MP_CTRL_TYPES = new Set(['join', 'respawn', 'vote', 'newgame', 'pickup', 'dead']);
+
   private mpHandle(fromId: number, msg: any) {
     if (!msg || typeof msg.t !== 'string') return;
     // Host: per-peer flood guard — a runaway/cheating client gets dropped
     // messages instead of taking the whole simulation down with them.
-    if (this.mpHost && !this.mpAllow(fromId)) return;
+    // Only the chatty types count against the limit; control messages
+    // (join/respawn/vote/...) always pass.
+    if (this.mpHost && !Game.MP_CTRL_TYPES.has(msg.t) && !this.mpAllow(fromId)) return;
     if (this.mpHost) this.mpHostHandle(fromId, msg);
     else this.mpClientHandle(msg);
   }
 
-  // Host: cheap per-peer rate limit. A legit client sends 'pos' at 20 Hz plus
-  // a handful of events — 45 msgs/s is generous; beyond that we drop.
+  // Host: cheap per-peer rate limit on the chatty types. A legit client
+  // sends 'pos' at 20 Hz plus a handful of events — 45 msgs/s is generous;
+  // beyond that we drop.
   private mpAllow(id: number): boolean {
     const now = performance.now();
     if (now - (this.mpRateT[id] ?? 0) >= 1000) { this.mpRateT[id] = now; this.mpRateN[id] = 0; }
@@ -1970,6 +2113,15 @@ export class Game {
       case 'newgame':
         this.mpNewGame(); // host resets the world and broadcasts 'reset'
         break;
+      case 'vote': {
+        // DM round-end vote (P1 #9): tally by player id, announce the pick
+        const m = msg.m | 0;
+        if (m >= 1 && m <= 3 && this.victoryScreen) {
+          this.votes[id] = m;
+          this.addMessage(this.playerName(id) + ' VOTED ' + MODE_NAMES[m - 1], 0xff50e050);
+        }
+        break;
+      }
     }
   }
 
@@ -2056,6 +2208,7 @@ export class Game {
           this.deathScreen = false;
           this.saveBest();
           this.soundManager.playVictory();
+          this.myVote = 0; // fresh vote window
         }
         break;
       }
@@ -2110,6 +2263,9 @@ export class Game {
         break;
       }
       case 'reset':
+        // the host may have switched mode via the round-end vote
+        if (typeof msg.mode === 'number' && msg.mode >= 0 && msg.mode <= 2)
+          this.mpMode = msg.mode;
         this.mpClientReset();
         break;
       case 'snap':
