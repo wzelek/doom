@@ -18,6 +18,7 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 | ![Plasma gun](web/screenshots/09_plasma.png) | ![BFG](web/screenshots/10_bfg.png) |
 | ![Victory screen with stats](web/screenshots/11_victory.png) | ![Lava field](web/screenshots/12_lava.png) |
 | ![Multiplayer: host watching a joiner](web/screenshots/13_multiplayer.png) | ![Night: the day/night cycle at midnight](web/screenshots/14_night.png) |
+| ![Rain storm with lightning](web/screenshots/15_storm.png) | ![Collectibles: coin, crystal, diamond + invuln banner](web/screenshots/16_collectibles.png) |
 
 ## 🎮 Features
 
@@ -28,13 +29,14 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 - **15 wall types** — stone, brick, metal, planks, sandstone, bars, door, cobble, mossy cobble, log, animated lava, hedges, plus **procedurally scattered obstacles** (crates, chiselled blocks, barricades) placed deterministically with a connectivity guarantee
 - **13 cute critters, endless horde** — bunny, kitty, puppy, chick, piglet, hamster, panda, koala, penguin, fennec fox, owl, frog, red panda; **continuous spawn director**: monsters trickle in forever (no fixed roster to clear) and the pace ramps up the longer you survive; weapons/meds/ammo flow in the same way. Spawns land far from players and out of their sight, a spotting critter wakes the neighbourhood, every kill pops into a fountain of blood + fur, and after the opening minutes a giant **elite** critter (4x HP, hits harder, 1.7x size) joins the bursts — putting it down drops loot
 - **7 weapons, 6 stashes** — fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG; **every gun draws from its own ammo** (bullets / shells / belts / rockets / cells / BFG cores — the HUD labels the active stash), no more shared pool
-- **Basic character physics** — momentum movement (acceleration + friction glide instead of instant stop/strafe), solid-body collision with mobs (you and enemies push each other apart), knockback when hit and a blast shove from rocket explosions
+- **Basic character physics** — momentum movement (acceleration + friction glide instead of instant stop/strafe), solid-body collision with mobs (you and enemies push each other apart), knockback when hit and a blast shove from rocket explosions; mobs get crowd separation and hit knockback of their own
 - **Enemy AI** — detection, tracking, attacking, wall sidestep so obstacles never trap them, idle drift toward the player (no monsters standing around) and an unstick hop when wedged
 - **Projectiles** — rockets and plasma bolts with collision; rockets splash players in deathmatch
-- **Pickups** — health, armor, per-weapon ammo (bullets, shells, belts, rockets, cells, BFG cores — each with its own crate sprite), guns (bobbing sprites); a director keeps the stash flowing: taken items are replaced over time, faster as the game runs
+- **Pickups** — health, armor, per-weapon ammo (bullets, shells, belts, rockets, cells, BFG cores — each with its own crate sprite), guns (bobbing sprites); a director keeps the stash flowing: taken items are replaced over time, faster as the game runs. New treats: **coins** (counter in the HUD), pink **crystals** (full heal + 20 s invulnerability with a banner and a pink screen border) and blue **diamonds** — five of them earn a **nova blast**: press `X` (desktop) or the NVA button (touch, right corner) to kill everything within 10 m; in multiplayer the host applies the blast
+- **Object physics** — crowd separation (overlapping mobs push each other apart so the horde reads as a crowd), directional hit knockback (hits shove mobs away from the source; elites resist, killing blows don't shove), blast shoves and momentum movement
 - **Baked terrain floor** — per-cell grass tint, dirt/gravel/moss patches, wall-contact shadow ramps; distance fog towards the horizon haze
 - **Procedural audio** — gunshots, hits, deaths, pickups; **positional mixing**: critter deaths, explosions, remote gunshots and enemy melee growls pan between your ears and fade with distance (stereo panner + listener transform); **ambient layers**: district crossfades (wind / lava rumble / machine hum) + a night drone, plus **adaptive music** (a pentatonic pulse that rises with nearby critters and low HP)
-- **HUD** — HP, armor, ammo, kills/frags, wave counter, FPS, pixel-font bitmap text; minimap shows vegetation and monsters
+- **HUD** — HP, armor, ammo, coins/gem progress, nova readiness, kills/frags, wave counter, FPS, pixel-font bitmap text; invulnerability banner during crystal time; minimap shows vegetation and monsters
 - **Robust controls** — auto-pause on focus loss, no stuck keys, Esc pauses via pointer-lock loss; **fullscreen mode** (menu button or `F` — drops the browser bar; phones auto-enter on game start); touch controls + fullscreen aspect handling on phones (portrait and landscape, no letterboxing); **dynamic resolution** — struggling phones trade internal pixels for a smooth frame rate automatically
 - **Difficulty picker** — EASY / NORMAL / NIGHTMARE in the menu (persisted): scales the horde cap, spawn pace, monster speed and monster damage; NORMAL keeps the classic tuning
 - **Best records** — kills/time (co-op), wave+kills (survival) and frags (deathmatch) persist in `localStorage` and show up on the menu
@@ -163,12 +165,14 @@ textures, sprites and sounds are all generated in code.
 | **Space / Left Click** | Shoot |
 | **1–7** | Select weapon (fist → BFG) |
 | **F** | Fullscreen on / off (also a menu button) |
+| **X** | Nova blast (after collecting 5 diamonds) |
 | **Tab** | Hold: multiplayer scoreboard |
 | **P / ESC** | Pause |
 | **R** | Restart |
 
 On phones: left thumb virtual stick to move, right side drag to look, tap to
-shoot; weapon/pause buttons on the HUD.
+shoot; weapon/pause/nova buttons on the HUD; rotating to landscape also
+enters fullscreen automatically.
 
 ## 📁 Project Structure
 
@@ -176,12 +180,16 @@ shoot; weapon/pause buttons on the HUD.
 web/               # The game (TypeScript + Vite + Three.js) + Capacitor Android app
 ├── src/
 │   ├── types.ts       # constants, weapon/critter stats, render resolution
-│   ├── textures.ts    # procedural texture atlas + 10 critter sprites
+│   ├── textures.ts    # procedural texture atlas + 13 critter sprites
 │   ├── map.ts         # 64×64 world generator, props, spawn tables, validation
 │   ├── scene3d.ts     # three.js world: PBR walls, sky, floor, vegetation, sprites
 │   ├── renderer.ts    # 2D HUD overlay: pixel font, bars, minimap
-│   ├── entities.ts    # enemy/critter AI, projectiles, pickups
-│   ├── game.ts        # game loop, combat, spawn/pickup directors, MP host/client
+│   ├── entities.ts    # enemy/critter AI, projectiles, pickups, crowd separation
+│   ├── combat.ts      # shooting, hitscan/projectiles, explosions, PvP damage
+│   ├── mp.ts          # multiplayer: queue, snapshots, host/client handlers
+│   ├── directors.ts   # horde/pickup directors, elite + loot rules
+│   ├── screens.ts     # end screens, message feed, roster, scoreboard
+│   ├── game.ts        # game loop, world state, directors, damage bookkeeping
 │   ├── net.ts         # WebRTC data-channel transport
 │   ├── player.ts      # player state
 │   ├── sound.ts       # procedural WebAudio SFX
@@ -233,11 +241,12 @@ stretched or letterboxed.
 ### Procedural Textures
 All textures are generated mathematically in code on a 16×16 logical grid (8px blocks):
 - **Walls**: stone noise, brick patterns, riveted metal, planks, cobble, animated lava
-- **Critters**: 10 chunky pixel animals (bunny, kitty, puppy, chick, piglet,
-  hamster, panda, koala, penguin, fennec) with 2-frame walk cycles and
-  species-colored fluff for the death pop
+- **Critters**: 13 chunky pixel animals (bunny, kitty, puppy, chick, piglet,
+  hamster, panda, koala, penguin, fennec, owl, frog, red panda) with 2-frame
+  walk cycles and species-colored fluff for the death pop
 - **Pickups**: heart, chestplate, ammo crates (bullets/shells/belts/rockets/
-  cells/BFG), guns; projectiles: rocket, plasma ball
+  cells/BFG), guns, coin, pink crystal, blue diamond; projectiles: rocket,
+  plasma ball
 
 ### Enemy AI
 - **Detection**: raycast check from enemy to player; a spotting critter wakes

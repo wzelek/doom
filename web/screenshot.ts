@@ -299,6 +299,48 @@ async function main() {
   });
   await ss(page, '15_storm');
 
+  // 16: collectibles — coin / crystal / diamond in front of the player,
+  // mid-run HUD counters and the crystal invulnerability banner
+  console.log('16: collectibles');
+  await page.evaluate(() => {
+    const g = (window as any).game;
+    g.gameTime = 60; // noon, clear sky after the storm pose
+    g.forceWeather(0, true);
+    const p = g.player;
+    // deterministic open spot (the map is seeded): scan for a 3x3 block free
+    // of walls AND props, plus open ground two cells ahead, so nothing
+    // occludes the pickups (a crate in front of the camera ate one)
+    let px = 0, py = 0;
+    outer: for (let y = 4; y < 58; y++) {
+      for (let x = 4; x < 58; x++) {
+        if (p.canMoveTo(x + 0.5, y + 0.5) && p.canMoveTo(x - 0.5, y + 0.5) &&
+            p.canMoveTo(x + 1.5, y + 0.5) && p.canMoveTo(x + 0.5, y - 0.5) &&
+            p.canMoveTo(x - 0.5, y - 0.5) && p.canMoveTo(x + 1.5, y - 0.5) &&
+            p.canMoveTo(x + 0.5, y + 1.5) && p.canMoveTo(x - 0.5, y + 1.5) &&
+            p.canMoveTo(x + 1.5, y + 1.5) && p.canMoveTo(x + 0.5, y + 2.5) &&
+            p.canMoveTo(x - 0.5, y + 2.5) && p.canMoveTo(x + 1.5, y + 2.5)) {
+          px = x + 0.5; py = y + 0.5; break outer;
+        }
+      }
+    }
+    p.x = px; p.y = py; p.angle = 90; p.pitch = 0; // face south (+y)
+    p.kills = 12;
+    g.coins = 7; g.diamonds = 3; g.invulnTimer = 15;
+    g.projectiles.length = 0; g.particles.length = 0;
+    // three pickups in a loose arc ahead, off the centre line (the weapon
+    // view model covers dead ahead); +x renders left, -x right
+    const row: [number, number, number][] = [
+      [px - 0.6, py + 1.3, 12], [px + 0.8, py + 1.6, 13], [px - 0.9, py + 2.2, 14],
+    ];
+    let ri = 0;
+    for (const pk of g.pickups) {
+      if (ri >= row.length) break;
+      if (!pk.active) { pk.reset(row[ri][0], row[ri][1], row[ri][2]); ri++; }
+    }
+  });
+  await frames(page, 25); // let the spawn pops finish
+  await ss(page, '16_collectibles');
+
   await browser.close();
   server.close();
   console.log('\nDone! Screenshots saved to ' + SCREENSHOT_DIR + '/');
