@@ -207,7 +207,7 @@ export const WEAPON_DAMAGE: Record<number, number> = {
   [WEAPON_BFG]: 50,
 };
 
-// Wall colors for minimap (Minecraft-style palette)
+// Wall colors for minimap (bold saturated palette)
 export const WALL_COLORS: Record<number, string> = {
   [WALL_STONE]: '#7d7d7d',
   [WALL_BRICK]: '#96543c',

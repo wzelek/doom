@@ -1,6 +1,6 @@
 // Retro HUD renderer: draws onto a 512x384 2D canvas layered over the
 // Three.js world canvas (both upscaled with nearest-neighbour by CSS —
-// chunky Minecraft look). The 3D world itself lives in scene3d.ts.
+// chunky pixel look). The 3D world itself lives in scene3d.ts.
 // Includes a bitmap pixel font for HUD text (no TTF dependency).
 
 import {

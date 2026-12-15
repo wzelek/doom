@@ -6,7 +6,7 @@
 // distance fog into the horizon haze, ACES filmic tone mapping and anisotropic
 // filtering. Vegetation (trees, pines, bushes, rocks, flowers) is real
 // low-poly geometry — flat-shaded icosahedron canopies, cone pines, cylinder
-// trunks — instanced in batches, NOT minecraft-style cubes. Enemies / players /
+// trunks — instanced in batches, NOT flat cubes. Enemies / players /
 // pickups stay chunky billboard pixel-art on top of the realistic world.
 // Renders at 2x the HUD resolution (1024x768) with MSAA.
 

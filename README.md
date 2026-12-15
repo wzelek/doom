@@ -1,6 +1,6 @@
 # Doomcraft — 3D FPS (Three.js web + Android)
 
-A classic Doom-style FPS with a **Minecraft-like chunky-pixel look**, built from scratch in TypeScript:
+A classic Doom-style FPS with a **chunky pixel-art look**, built from scratch in TypeScript:
 
 - **Web / TypeScript + Three.js** (Vite) — real-time 3D: perspective walls, sky dome, billboard sprites. **Play in the browser: https://wzelek.github.io/doom/**
 - **Android** — the same build wrapped in Capacitor; debug APK produced by CI on every push
@@ -24,7 +24,7 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 - **Three.js 3D rendering** — perspective wall cubes, sky dome with sun and drifting clouds, billboard sprites with true depth occlusion and ground shadows, **day/night cycle** (240 s: warm noon → deep blue night with dim moonlight; cheap per-frame grading, no re-bake), **subtle bloom** on sun/lava/plasma/muzzle flash, **animated lava flow**, **rain storms** on a 5-minute cycle (streaks around the camera, storm grading, lightning with delayed thunder)
 - **Realistic world lighting** — PBR materials (roughness/metalness per surface), image-based ambient light baked from the sky itself (PMREM environment map), warm sun with baked soft PCF shadows, distance fog, ACES filmic tone mapping, anisotropic filtering
 - **64×64 open world** — four districts around a central plaza: brick fortress, lava fields, hedge-maze forest, industrial yard; ring corridor along the border; ~3100 walkable cells
-- **Organic vegetation** — real low-poly 3D trees, pines, bushes, rocks and flowers (flat-shaded instanced geometry, solid trunks with connectivity-checked placement; collision hugs the visible bark instead of the whole grid cell) — no Minecraft-style cube bushes
+- **Organic vegetation** — real low-poly 3D trees, pines, bushes, rocks and flowers (flat-shaded instanced geometry, solid trunks with connectivity-checked placement; collision hugs the visible bark instead of the whole grid cell) — no flat cube bushes
 - **15 wall types** — stone, brick, metal, planks, sandstone, bars, door, cobble, mossy cobble, log, animated lava, hedges, plus **procedurally scattered obstacles** (crates, chiselled blocks, barricades) placed deterministically with a connectivity guarantee
 - **13 cute critters, endless horde** — bunny, kitty, puppy, chick, piglet, hamster, panda, koala, penguin, fennec fox, owl, frog, red panda; **continuous spawn director**: monsters trickle in forever (no fixed roster to clear) and the pace ramps up the longer you survive; weapons/meds/ammo flow in the same way. Spawns land far from players and out of their sight, a spotting critter wakes the neighbourhood, every kill pops into a fountain of blood + fur, and after the opening minutes a giant **elite** critter (4x HP, hits harder, 1.7x size) joins the bursts — putting it down drops loot
 - **7 weapons, 6 stashes** — fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG; **every gun draws from its own ammo** (bullets / shells / belts / rockets / cells / BFG cores — the HUD labels the active stash), no more shared pool

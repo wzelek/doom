@@ -86,7 +86,7 @@ export class Player {
     const rad = this.angle * PI / 180;
     const cos = Math.cos(rad), sin = Math.sin(rad);
 
-    // Minecraft-style: W/S forward-back along view, A/D strafe perpendicular.
+    // Classic FPS scheme: W/S forward-back along view, A/D strafe perpendicular.
     // Momentum physics: velocity eases toward the target velocity (accel) and
     // decays with friction when input is released, so running has weight and
     // releasing keys glides to a stop instead of freezing instantly.

@@ -1,6 +1,6 @@
-// Minecraft-style procedural pixel-art textures.
+// Procedural pixel-art textures.
 // Textures are 128x128 but designed on a 16x16 logical grid (each logical
-// pixel is an 8x8 block), giving the chunky blocky Minecraft look.
+// pixel is an 8x8 block), giving the chunky blocky pixel look.
 // Pixel format: Uint32 ABGR (little-endian) — directly usable as ImageData.
 
 import {
@@ -78,7 +78,7 @@ function emboss(t: Texture, k: number): void {
 
 // ---- wall textures ---------------------------------------------------------
 
-// 1. Stone (Minecraft stone: gray speckled noise)
+// 1. Stone (gray speckled noise)
 function genStone(): Texture {
   const t = newTex();
   eachLogical((lx, ly) => {
@@ -401,7 +401,7 @@ function genHedge(): Texture {
   return t;
 }
 
-// Floor: grass (Minecraft grass top) — layered noise, dark blades and
+// Floor: grass top — layered noise, dark blades and
 // sun-lit tips so close-up ground reads as meadow, not flat green.
 function genGrass(): Texture {
   const t = newTex();
@@ -448,7 +448,7 @@ function makeGrassMip(src: Texture, gridN: number): Texture {
   return t;
 }
 
-// ---- enemy sprites (blocky Minecraft-style mobs) ---------------------------
+// ---- enemy sprites (blocky pixel-art mobs) ---------------------------------
 
 type RGB = [number, number, number];
 
