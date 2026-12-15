@@ -17,6 +17,7 @@ import { Map, WALL_MAP, PLAYER_START, ENEMY_SPAWNS,
 import { World3D, RemoteSprite } from './scene3d.js';
 import { Renderer } from './renderer.js';
 import { SoundManager } from './sound.js';
+import { drawEndScreens, drawMessages, drawPlayerList, drawScoreboard } from './screens.js';
 import { generateAllTextures } from './textures.js';
 import { touch } from './touch.js';
 import { Net } from './net.js';
@@ -68,17 +69,17 @@ export class RemotePlayer {
 }
 
 export class Game {
-  private player = new Player();
+  player = new Player();
   private map = new Map();
   private enemies: Enemy[] = [];
   private projectiles: Projectile[] = [];
   private pickups: Pickup[] = [];
   private particles: Particle[] = [];
-  private messages: Message[] = [];
+  messages: Message[] = [];
   private world: World3D | null = null;
   private renderer!: Renderer;
   private soundManager = new SoundManager();
-  private gameTime = 0;
+  gameTime = 0;
   hitMarker = 0;     // crosshair flashes when an enemy is hit
   shakeTimer = 0;    // screen shake
   ambientTimer = 0;  // ambient audio mix tick (2 Hz)
@@ -138,16 +139,16 @@ export class Game {
   private pkCooldown: number[] = [];          // slot: gameTime until it may respawn
   private pkPending = new Set<number>();     // client: locally taken, awaiting sync
   difficulty = DIFF_NORMAL;                 // menu-selected, persisted in localStorage
-  private respawnTimer = 0;                  // own respawn countdown (MP)
-  private winnerName = '';                   // deathmatch winner
-  private killerName = '';                   // who fragged me (death screen)
+  respawnTimer = 0;                  // own respawn countdown (MP)
+  winnerName = '';                   // deathmatch winner
+  killerName = '';                   // who fragged me (death screen)
   private lastHitBy = 0;                     // who last hurt the host player
   // DM round-end vote (P1 #9): while the victory screen is up, players pick
   // the next round's mode (1..3); the host tallies and applies the majority
   // on start (R/tap) or auto-starts when everybody has voted.
-  private votes: number[] = [];              // by player id: 1..3 pick
-  private myVote = 0;                        // 0 = no pick yet
-  private voteRects: { x: number; y: number; w: number; h: number; m: number }[] = [];
+  votes: number[] = [];              // by player id: 1..3 pick
+  myVote = 0;                        // 0 = no pick yet
+  voteRects: { x: number; y: number; w: number; h: number; m: number }[] = [];
   private canvasEl: HTMLCanvasElement | null = null; // HUD canvas (tap mapping)
 
   togglePause() { this.paused = !this.paused; }
@@ -1440,7 +1441,7 @@ export class Game {
     return tie || best < 0 ? 0 : best + 1;
   }
 
-  private voteIds(): number[] {
+  voteIds(): number[] {
     return [this.myId, ...this.remotes.map(r => r.id)];
   }
 
@@ -1622,115 +1623,12 @@ export class Game {
     }
     r.drawHUD(this.player, this.fps, this.hitMarker,
       this.mpActive ? { mode: this.mpMode, wave: this.wave } : undefined);
-    if (this.mpActive) this.drawPlayerList(r);
-    this.drawMessages(r);
+    if (this.mpActive) drawPlayerList(this, r);
+    drawMessages(this, r);
 
-    if (this.deathScreen) {
-      // Dark red wash over the whole screen
-      r.drawTint('rgba(60,0,0,0.55)');
-      r.drawTint('rgba(0,0,0,0.30)');
-      const t1 = 'YOU DIED';
-      r.drawTextShadow((RENDER_W - r.textWidth(t1, 6)) / 2, RENDER_H / 2 - 60, t1, 0xff3030e0, 6);
-      if (this.mpActive) {
-        if (spec) {
-          const ts = 'SPECTATING ' + spec.name.toUpperCase();
-          r.drawTextShadow((RENDER_W - r.textWidth(ts, 2)) / 2, RENDER_H / 2 - 34, ts,
-            0xff40e0e0, 2);
-        }
-        if (this.killerName) {
-          const tk = 'FRAGGED BY ' + this.killerName;
-          r.drawTextShadow((RENDER_W - r.textWidth(tk, 2)) / 2, RENDER_H / 2 - 18, tk, 0xffff8040, 2);
-        }
-        const secs = Math.max(0, Math.ceil(this.respawnTimer));
-        const t2 = 'RESPAWNING IN ' + secs + '  (' + (this.touchDevice ? 'TAP' : 'R') + ' = NOW)';
-        r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 + 8, t2, 0xffe8e8e8, 2);
-        const t3 = this.mpMode === MODE_DM
-          ? 'FRAGS ' + this.player.frags + '/' + FRAG_LIMIT + '  DEATHS ' + this.player.deaths
-          : 'KILLS ' + this.player.kills;
-        r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 28, t3, 0xffd0d0d0, 2);
-      } else {
-        const t2 = (this.touchDevice ? 'TAP TO ' : 'PRESS R TO ') + 'RESTART';
-        r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 + 8, t2, 0xffe8e8e8, 2);
-        const mins = Math.floor(this.gameTime / 60), secs = Math.floor(this.gameTime % 60);
-        const t3 = 'KILLS ' + this.player.kills + '  TIME ' + mins + ':' + String(secs).padStart(2, '0');
-        r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 28, t3, 0xffd0d0d0, 2);
-      }
-    }
-
-    if (this.victoryScreen) {
-      r.drawTint('rgba(0,0,0,0.55)');
-      const dm = this.mpActive && this.mpMode === MODE_DM;
-      const t1 = dm ? (this.winnerName + ' WINS!') : 'LEVEL CLEAR!';
-      const s1 = dm ? 4 : 6;
-      r.drawTextShadow((RENDER_W - r.textWidth(t1, s1)) / 2, RENDER_H / 2 - 64, t1,
-        dm ? 0xffff8040 : 0xff50e050, s1);
-      const mins = Math.floor(this.gameTime / 60), secs = Math.floor(this.gameTime % 60);
-      const t2 = 'TIME ' + mins + ':' + String(secs).padStart(2, '0');
-      r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 - 16, t2, 0xffe8e8e8, 2);
-      const pl = this.player;
-      let t3: string;
-      if (dm) {
-        t3 = 'FRAGS ' + pl.frags + '  DEATHS ' + pl.deaths;
-      } else {
-        const acc = pl.shotsFired > 0 ? Math.min(100, Math.round(pl.shotsHit * 100 / pl.shotsFired)) : 100;
-        t3 = (pl.totalEnemies > 0 ? 'KILLS ' + pl.kills + '/' + pl.totalEnemies : 'KILLS ' + pl.kills)
-          + '  ACC ' + acc + '%';
-      }
-      r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 8, t3, 0xffe8e8e8, 2);
-      let t4: string;
-      if (dm && this.mpActive) {
-        // round-end vote row (P1 #9): tap/click an option to vote, tap or R
-        // elsewhere starts the next round with the majority
-        const bw = 150, gap = 8, y0 = RENDER_H / 2 + 58;
-        let x0 = (RENDER_W - (bw * 3 + gap * 2)) / 2;
-        this.voteRects.length = 0;
-        const cnt = [0, 0, 0];
-        for (const pid of this.voteIds()) {
-          const v = pid === this.myId ? this.myVote : (this.votes[pid] | 0);
-          if (v >= 1 && v <= 3) cnt[v - 1]++;
-        }
-        for (let i = 0; i < 3; i++) {
-          const mine = this.myVote === i + 1;
-          const label = '[' + (i + 1) + '] ' + MODE_NAMES[i] + '  ' + cnt[i];
-          r.drawTextShadow(x0 + (bw - r.textWidth(label, 1)) / 2, y0 + 8, label,
-            mine ? 0xff50e050 : 0xffd0d0d0, 1);
-          this.voteRects.push({ x: x0, y: y0, w: bw, h: 22, m: i + 1 });
-          x0 += bw + gap;
-        }
-        t4 = this.touchDevice
-          ? 'TAP A MODE TO VOTE — TAP ELSEWHERE TO START'
-          : 'PICK 1-3 TO VOTE — R STARTS WITH MAJORITY';
-      } else {
-        t4 = this.mpActive
-          ? (this.touchDevice ? 'TAP FOR NEW ROUND' : 'PRESS R FOR NEW ROUND')
-          : (this.touchDevice ? 'TAP TO PLAY AGAIN' : 'PRESS R TO PLAY AGAIN');
-      }
-      r.drawTextShadow((RENDER_W - r.textWidth(t4, 2)) / 2, RENDER_H / 2 + 36, t4, 0xffd0d0d0, 2);
-    }
-
-    if (this.gameOverScreen) {
-      r.drawTint('rgba(20,0,0,0.70)');
-      const t1 = 'GAME OVER';
-      r.drawTextShadow((RENDER_W - r.textWidth(t1, 6)) / 2, RENDER_H / 2 - 64, t1, 0xff3030e0, 6);
-      const t2 = 'THE HORDE OVERRAN YOU — WAVE ' + Math.max(1, this.wave) + ' REACHED';
-      r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 - 16, t2, 0xffe8e8e8, 2);
-      const t3 = 'KILLS ' + this.player.kills;
-      r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 8, t3, 0xffd0d0d0, 2);
-      const t4 = this.touchDevice ? 'TAP FOR A NEW RUN' : 'PRESS R FOR A NEW RUN';
-      r.drawTextShadow((RENDER_W - r.textWidth(t4, 2)) / 2, RENDER_H / 2 + 36, t4, 0xffd0d0d0, 2);
-    }
-
-    if (this.hostLost) {
-      // clear explanation instead of a silently frozen game (P1: host migration)
-      r.drawTint('rgba(10,0,24,0.82)');
-      const t1 = 'HOST DISCONNECTED';
-      r.drawTextShadow((RENDER_W - r.textWidth(t1, 5)) / 2, RENDER_H / 2 - 48, t1, 0xffff5040, 5);
-      const t2 = 'RETURNING TO MENU...';
-      r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 + 8, t2, 0xffe8e8e8, 2);
-    }
-
+    drawEndScreens(this, r, spec);
     // Full-screen scoreboard while Tab is held (DM polish)
-    if (this.mpActive && keys.current['Tab']) this.drawScoreboard(r);
+    if (this.mpActive && keys.current['Tab']) drawScoreboard(this, r);
 
     if (this.paused) {
       r.drawTint('rgba(0,0,0,0.70)');
@@ -1744,70 +1642,6 @@ export class Game {
         .map(e => ({ x: e.x, y: e.y, isDead: e.state === ENTITY_DEAD })));
   }
 
-  private drawMessages(r: Renderer) {
-    let y = 88;
-    for (const m of this.messages) {
-      r.drawTextShadow(16, y, m.text, m.color, 2);
-      y += 20;
-    }
-  }
-
-  // Roster of everyone in the session (below the minimap, MP only):
-  // co-op shows HP, deathmatch shows the frag scoreboard.
-  private drawPlayerList(r: Renderer) {
-    let y = 56;
-    const dm = this.mpMode === MODE_DM;
-    const row = (name: string, val: string | number, color: number) => {
-      const t = name + ' ' + val;
-      r.drawTextShadow(RENDER_W - 12 - r.textWidth(t, 2), y, t, color, 2);
-      y += 14;
-    };
-    const self = this.player;
-    row(this.myName, dm ? self.frags + 'f' : Math.max(0, Math.round(self.health)), 0xff40e0e0);
-    for (const rm of this.remotes)
-      row(rm.name, dm ? rm.frags + 'f' : Math.max(0, Math.round(rm.hp)),
-        rm.alive ? 0xffe0c080 : 0xffb0b0b0);
-  }
-
-  // Full-screen scoreboard while Tab is held: everyone in the room, sorted by
-  // frags (DM) or kills/HP (co-op). Touch devices keep the corner roster.
-  private drawScoreboard(r: Renderer) {
-    r.drawTint('rgba(4,6,12,0.78)');
-    const dm = this.mpMode === MODE_DM;
-    const title = dm ? 'SCOREBOARD' : 'ROSTER';
-    r.drawTextShadow((RENDER_W - r.textWidth(title, 4)) / 2, 64, title, 0xffffd040, 4);
-
-    interface Row { name: string; a: string; b: string; alive: boolean; me: boolean; v: number }
-    const rows: Row[] = [];
-    const self = this.player;
-    rows.push({
-      name: this.myName,
-      a: dm ? self.frags + ' FRAGS' : Math.round(self.health) + ' HP',
-      b: dm ? self.deaths + ' DEATHS' : self.kills + ' KILLS',
-      alive: !this.deathScreen, me: true, v: dm ? self.frags : self.kills,
-    });
-    for (const rm of this.remotes) rows.push({
-      name: rm.name,
-      a: dm ? rm.frags + ' FRAGS' : Math.round(rm.hp) + ' HP',
-      b: dm ? rm.deaths + ' DEATHS' : '',
-      alive: rm.alive, me: false, v: dm ? rm.frags : Math.round(rm.hp),
-    });
-    rows.sort((x, y) => y.v - x.v);
-
-    let y = 120;
-    for (const row of rows) {
-      const col = row.me ? 0xff40e0e0 : row.alive ? 0xffe8e8e8 : 0xff888888;
-      const line = (row.me ? '> ' : '  ') + row.name.padEnd(9, ' ') +
-        row.a.padEnd(10, ' ') + row.b;
-      r.drawTextShadow((RENDER_W - r.textWidth(line, 2)) / 2, y, line, col, 2);
-      y += 24;
-    }
-    if (!this.touchDevice) {
-      const hint = 'HOLD TAB TO KEEP IT OPEN';
-      r.drawTextShadow((RENDER_W - r.textWidth(hint, 2)) / 2, RENDER_H - 56, hint,
-        0xff909090, 2);
-    }
-  }
 
   // ---- multiplayer -----------------------------------------------------------
   // Host-authoritative: the host simulates monsters, projectiles, pickups and

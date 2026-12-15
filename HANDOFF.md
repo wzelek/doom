@@ -238,16 +238,18 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     Still open: measuring draw calls on a real low-end phone.
 
 ### P3 — code quality
-15. **Split `game.ts`** (~2450 lines): suggested modules — `directors.ts`
-    (horde + pickup), `combat.ts` (hitscan/projectiles), `mp.ts`
-    (snap/apply/handlers), `screens.ts` (death/victory/HUD text). Mechanical
-    move, do it in its own commit with tests green after. **Deferred on
-    purpose**: every extraction touches ~20 private members (public-field
-    churn) and the god-object wiring is load-bearing; doing it at the tail
-    of a long feature session is when silent mistakes slip in. Schedule it
-    as a dedicated session with the full suite (unit + smoke + mp + dm +
-    survival + stress + mobile + longrun) as the safety net, one module per
-    commit.
+15. **Split `game.ts`** (~2280 lines after the first cut): **module 1 done** —
+    `screens.ts` (182 lines: end screens, message feed, roster, scoreboard)
+    extracted 1:1 with type-only imports (no runtime cycle), game.ts
+    2454→2279. **Modules 2-4 deferred with a design note**: a pure line-move
+    does not work — `updateSpawnDirector` drags `pickSpawnPoints`/
+    `nudgeSpawn`/`hordeType`/`aliveTargets`/`addMessage` along, combat and mp
+    share half the state, and every extraction churns a dozen `private`s.
+    The right shape is a `GameState` interface (world arrays + timers +
+    messages/sound handles) that modules take as a parameter, introduced
+    module-by-module; until then game.ts stays the god object by necessity,
+    not by neglect. Full suite (unit + smoke + mp + dm + survival + stress +
+    mobile + longrun) is the safety net for each step.
 16. **Unit tests** — ✅ **first layer done** (`web/test/unit.ts`,
     `npm run test:unit` → esbuild bundle → node, zero new deps — vitest hit
     peer conflicts, not worth it): 17 checks covering texture-atlas layout

@@ -1,0 +1,182 @@
+// HUD end-screens, message feed, roster and scoreboard drawing (P3 #15 split,
+// module 1 of 4). Pure drawing: reads Game state, paints through the Renderer;
+// no world mutation. Type-only imports keep the game<->screens cycle out of
+// the runtime graph (same pattern as touch.ts).
+import type { Game, RemotePlayer } from './game.js';
+import type { Renderer } from './renderer.js';
+import { RENDER_W, RENDER_H, MODE_DM, MODE_NAMES, FRAG_LIMIT } from './types.js';
+
+// Death / victory / game-over / host-lost overlays. `spec` is the deathmatch
+// spectate target (computed by the camera code in Game.render).
+export function drawEndScreens(g: Game, r: Renderer, spec: RemotePlayer | null) {
+  if (g.deathScreen) {
+    // Dark red wash over the whole screen
+    r.drawTint('rgba(60,0,0,0.55)');
+    r.drawTint('rgba(0,0,0,0.30)');
+    const t1 = 'YOU DIED';
+    r.drawTextShadow((RENDER_W - r.textWidth(t1, 6)) / 2, RENDER_H / 2 - 60, t1, 0xff3030e0, 6);
+    if (g.mpActive) {
+      if (spec) {
+        const ts = 'SPECTATING ' + spec.name.toUpperCase();
+        r.drawTextShadow((RENDER_W - r.textWidth(ts, 2)) / 2, RENDER_H / 2 - 34, ts,
+          0xff40e0e0, 2);
+      }
+      if (g.killerName) {
+        const tk = 'FRAGGED BY ' + g.killerName;
+        r.drawTextShadow((RENDER_W - r.textWidth(tk, 2)) / 2, RENDER_H / 2 - 18, tk, 0xffff8040, 2);
+      }
+      const secs = Math.max(0, Math.ceil(g.respawnTimer));
+      const t2 = 'RESPAWNING IN ' + secs + '  (' + (g.touchDevice ? 'TAP' : 'R') + ' = NOW)';
+      r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 + 8, t2, 0xffe8e8e8, 2);
+      const t3 = g.mpMode === MODE_DM
+        ? 'FRAGS ' + g.player.frags + '/' + FRAG_LIMIT + '  DEATHS ' + g.player.deaths
+        : 'KILLS ' + g.player.kills;
+      r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 28, t3, 0xffd0d0d0, 2);
+    } else {
+      const t2 = (g.touchDevice ? 'TAP TO ' : 'PRESS R TO ') + 'RESTART';
+      r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 + 8, t2, 0xffe8e8e8, 2);
+      const mins = Math.floor(g.gameTime / 60), secs = Math.floor(g.gameTime % 60);
+      const t3 = 'KILLS ' + g.player.kills + '  TIME ' + mins + ':' + String(secs).padStart(2, '0');
+      r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 28, t3, 0xffd0d0d0, 2);
+    }
+  }
+
+  if (g.victoryScreen) {
+    r.drawTint('rgba(0,0,0,0.55)');
+    const dm = g.mpActive && g.mpMode === MODE_DM;
+    const t1 = dm ? (g.winnerName + ' WINS!') : 'LEVEL CLEAR!';
+    const s1 = dm ? 4 : 6;
+    r.drawTextShadow((RENDER_W - r.textWidth(t1, s1)) / 2, RENDER_H / 2 - 64, t1,
+      dm ? 0xffff8040 : 0xff50e050, s1);
+    const mins = Math.floor(g.gameTime / 60), secs = Math.floor(g.gameTime % 60);
+    const t2 = 'TIME ' + mins + ':' + String(secs).padStart(2, '0');
+    r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 - 16, t2, 0xffe8e8e8, 2);
+    const pl = g.player;
+    let t3: string;
+    if (dm) {
+      t3 = 'FRAGS ' + pl.frags + '  DEATHS ' + pl.deaths;
+    } else {
+      const acc = pl.shotsFired > 0 ? Math.min(100, Math.round(pl.shotsHit * 100 / pl.shotsFired)) : 100;
+      t3 = (pl.totalEnemies > 0 ? 'KILLS ' + pl.kills + '/' + pl.totalEnemies : 'KILLS ' + pl.kills)
+        + '  ACC ' + acc + '%';
+    }
+    r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 8, t3, 0xffe8e8e8, 2);
+    let t4: string;
+    if (dm && g.mpActive) {
+      // round-end vote row (P1 #9): tap/click an option to vote, tap or R
+      // elsewhere starts the next round with the majority. The rects land on
+      // g.voteRects for screenTap() hit-testing.
+      const bw = 150, gap = 8, y0 = RENDER_H / 2 + 58;
+      let x0 = (RENDER_W - (bw * 3 + gap * 2)) / 2;
+      g.voteRects.length = 0;
+      const cnt = [0, 0, 0];
+      for (const pid of g.voteIds()) {
+        const v = pid === g.myId ? g.myVote : (g.votes[pid] | 0);
+        if (v >= 1 && v <= 3) cnt[v - 1]++;
+      }
+      for (let i = 0; i < 3; i++) {
+        const mine = g.myVote === i + 1;
+        const label = '[' + (i + 1) + '] ' + MODE_NAMES[i] + '  ' + cnt[i];
+        r.drawTextShadow(x0 + (bw - r.textWidth(label, 1)) / 2, y0 + 8, label,
+          mine ? 0xff50e050 : 0xffd0d0d0, 1);
+        g.voteRects.push({ x: x0, y: y0, w: bw, h: 22, m: i + 1 });
+        x0 += bw + gap;
+      }
+      t4 = g.touchDevice
+        ? 'TAP A MODE TO VOTE — TAP ELSEWHERE TO START'
+        : 'PICK 1-3 TO VOTE — R STARTS WITH MAJORITY';
+    } else {
+      t4 = g.mpActive
+        ? (g.touchDevice ? 'TAP FOR NEW ROUND' : 'PRESS R FOR NEW ROUND')
+        : (g.touchDevice ? 'TAP TO PLAY AGAIN' : 'PRESS R TO PLAY AGAIN');
+    }
+    r.drawTextShadow((RENDER_W - r.textWidth(t4, 2)) / 2, RENDER_H / 2 + 36, t4, 0xffd0d0d0, 2);
+  }
+
+  if (g.gameOverScreen) {
+    r.drawTint('rgba(20,0,0,0.70)');
+    const t1 = 'GAME OVER';
+    r.drawTextShadow((RENDER_W - r.textWidth(t1, 6)) / 2, RENDER_H / 2 - 64, t1, 0xff3030e0, 6);
+    const t2 = 'THE HORDE OVERRAN YOU — WAVE ' + Math.max(1, g.wave) + ' REACHED';
+    r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 - 16, t2, 0xffe8e8e8, 2);
+    const t3 = 'KILLS ' + g.player.kills;
+    r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 8, t3, 0xffd0d0d0, 2);
+    const t4 = g.touchDevice ? 'TAP FOR A NEW RUN' : 'PRESS R FOR A NEW RUN';
+    r.drawTextShadow((RENDER_W - r.textWidth(t4, 2)) / 2, RENDER_H / 2 + 36, t4, 0xffd0d0d0, 2);
+  }
+
+  if (g.hostLost) {
+    // clear explanation instead of a silently frozen game (P1: host migration)
+    r.drawTint('rgba(10,0,24,0.82)');
+    const t1 = 'HOST DISCONNECTED';
+    r.drawTextShadow((RENDER_W - r.textWidth(t1, 5)) / 2, RENDER_H / 2 - 48, t1, 0xffff5040, 5);
+    const t2 = 'RETURNING TO MENU...';
+    r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 + 8, t2, 0xffe8e8e8, 2);
+  }
+}
+
+// Recent event feed, top-left under the HP bar
+export function drawMessages(g: Game, r: Renderer) {
+  let y = 88;
+  for (const m of g.messages) {
+    r.drawTextShadow(16, y, m.text, m.color, 2);
+    y += 20;
+  }
+}
+
+// Roster of everyone in the session (below the minimap, MP only):
+// co-op shows HP, deathmatch shows the frag scoreboard.
+export function drawPlayerList(g: Game, r: Renderer) {
+  let y = 56;
+  const dm = g.mpMode === MODE_DM;
+  const row = (name: string, val: string | number, color: number) => {
+    const t = name + ' ' + val;
+    r.drawTextShadow(RENDER_W - 12 - r.textWidth(t, 2), y, t, color, 2);
+    y += 14;
+  };
+  const self = g.player;
+  row(g.myName, dm ? self.frags + 'f' : Math.max(0, Math.round(self.health)), 0xff40e0e0);
+  for (const rm of g.remotes)
+    row(rm.name, dm ? rm.frags + 'f' : Math.max(0, Math.round(rm.hp)),
+      rm.alive ? 0xffe0c080 : 0xffb0b0b0);
+}
+
+// Full-screen scoreboard while Tab is held: everyone in the room, sorted by
+// frags (DM) or kills/HP (co-op). Touch devices keep the corner roster.
+export function drawScoreboard(g: Game, r: Renderer) {
+  r.drawTint('rgba(4,6,12,0.78)');
+  const dm = g.mpMode === MODE_DM;
+  const title = dm ? 'SCOREBOARD' : 'ROSTER';
+  r.drawTextShadow((RENDER_W - r.textWidth(title, 4)) / 2, 64, title, 0xffffd040, 4);
+
+  interface Row { name: string; a: string; b: string; alive: boolean; me: boolean; v: number }
+  const rows: Row[] = [];
+  const self = g.player;
+  rows.push({
+    name: g.myName,
+    a: dm ? self.frags + ' FRAGS' : Math.round(self.health) + ' HP',
+    b: dm ? self.deaths + ' DEATHS' : self.kills + ' KILLS',
+    alive: !g.deathScreen, me: true, v: dm ? self.frags : self.kills,
+  });
+  for (const rm of g.remotes) rows.push({
+    name: rm.name,
+    a: dm ? rm.frags + ' FRAGS' : Math.round(rm.hp) + ' HP',
+    b: dm ? rm.deaths + ' DEATHS' : '',
+    alive: rm.alive, me: false, v: dm ? rm.frags : Math.round(rm.hp),
+  });
+  rows.sort((x, y) => y.v - x.v);
+
+  let y = 120;
+  for (const row of rows) {
+    const col = row.me ? 0xff40e0e0 : row.alive ? 0xffe8e8e8 : 0xff888888;
+    const line = (row.me ? '> ' : '  ') + row.name.padEnd(9, ' ') +
+      row.a.padEnd(10, ' ') + row.b;
+    r.drawTextShadow((RENDER_W - r.textWidth(line, 2)) / 2, y, line, col, 2);
+    y += 24;
+  }
+  if (!g.touchDevice) {
+    const hint = 'HOLD TAB TO KEEP IT OPEN';
+    r.drawTextShadow((RENDER_W - r.textWidth(hint, 2)) / 2, RENDER_H - 56, hint,
+      0xff909090, 2);
+  }
+}
