@@ -1,15 +1,17 @@
-import { RENDER_W, RENDER_H, PI, MAX_ENEMIES, MOUSE_SENS,
-  ENTITY_DEAD, ENTITY_DYING, ENTITY_WALKING, ENTITY_ATTACKING,
+import { RENDER_W, RENDER_H, PI, MAX_ENEMIES, MAX_PLAYERS, MOUSE_SENS,
+  ENTITY_IDLE, ENTITY_DEAD, ENTITY_DYING, ENTITY_WALKING, ENTITY_ATTACKING,
   WEAPON_FIST, WEAPON_PISTOL, WEAPON_SHOTGUN, WEAPON_CHAINGUN,
   WEAPON_ROCKET_LAUNCHER, WEAPON_PLASMA, WEAPON_BFG,
   WEAPON_DAMAGE, WEAPON_FIRE_RATE, ENEMY_STATS,
   PICKUP_HEALTH, PICKUP_ARMOR, PICKUP_AMMO, PICKUP_ROCKET_GUN,
   PICKUP_PLASMA_GUN, PICKUP_BFG, PICKUP_ROCKET_AMMO, PICKUP_PLASMA_AMMO,
-  PICKUP_BFG_AMMO } from './types.js';
+  PICKUP_BFG_AMMO,
+  MODE_COOP, MODE_SURVIVAL, MODE_DM, MODE_NAMES, FRAG_LIMIT,
+  DM_RESPAWN_DELAY, COOP_RESPAWN_DELAY } from './types.js';
 import { Player } from './player.js';
 import { Enemy, Projectile, Pickup, Particle } from './entities.js';
-import { Map, WALL_MAP, ENEMY_SPAWNS, NUM_ENEMY_SPAWNS,
-  PICKUP_SPAWNS, NUM_PICKUP_SPAWNS } from './map.js';
+import { Map, WALL_MAP, PLAYER_START, ENEMY_SPAWNS,
+  PICKUP_SPAWNS, RESPAWN_POINTS, solidAt } from './map.js';
 import { World3D, RemoteSprite } from './scene3d.js';
 import { Renderer } from './renderer.js';
 import { SoundManager } from './sound.js';
@@ -29,28 +31,33 @@ const HITSCAN_PARAMS: Record<number, [number, number, number]> = {
 };
 
 // Another human in a multiplayer session. On the host it is a simulation
-// target (enemies chase/attack it); on clients it is an interpolated sprite.
+// target (enemies chase/attack it, other players frag it); on clients it is
+// an interpolated sprite.
 export class RemotePlayer {
   id: number; name: string;
-  x = 5.5; y = 5.5; angle = 0;
+  x = PLAYER_START.x; y = PLAYER_START.y; angle = 0;
   hp = 100; alive = true; weapon = WEAPON_PISTOL;
+  frags = 0; deaths = 0;       // deathmatch scoreboard
+  lastHitBy = 0;               // id of the last player that hurt this one
   // snapshot interpolation (client side)
-  px = 5.5; py = 5.5;   // previous snapshot position
-  tx = 5.5; ty = 5.5;   // latest position
-  rx = 5.5; ry = 5.5;   // render position (lerped px->tx)
+  px = PLAYER_START.x; py = PLAYER_START.y;   // previous snapshot position
+  tx = PLAYER_START.x; ty = PLAYER_START.y;   // latest position
+  rx = PLAYER_START.x; ry = PLAYER_START.y;   // render position (lerped px->tx)
   snapT = 1;            // interp progress 0..1
   animT = 0; frame = 0;
-  pendingHits: number[] = []; // host: melee damage queued for broadcast
+  pendingHits: { amt: number; by: number }[] = []; // host: queued for broadcast
 
   constructor(id: number, name: string) { this.id = id; this.name = name; }
 
-  // Enemy melee lands here on the host; damage is broadcast as a phit event.
-  // The host is authoritative, so it also applies the damage locally (HP,
-  // roster display and the death check below); clients only ever receive
-  // phit events and subtract from rm.hp directly.
-  takeHit(dmg: number) {
+  // Damage lands here on the host (enemy melee, other players' shots); the
+  // host is authoritative, so it also applies the damage locally and queues
+  // a phit event; clients only ever subtract from rm.hp via phit.
+  // byId: which player dealt it (0 = environment/enemies) — drives frag
+  // attribution in deathmatch.
+  takeHit(dmg: number, _fromX?: number, _fromY?: number, byId = 0) {
     const d = Math.round(dmg);
-    this.pendingHits.push(d);
+    this.pendingHits.push({ amt: d, by: byId });
+    if (byId) this.lastHitBy = byId;
     this.hp = Math.max(0, this.hp - d);
   }
 }
@@ -80,6 +87,7 @@ export class Game {
   public gameActive = true;
   public deathScreen = false;
   public victoryScreen = false;
+  public gameOverScreen = false;   // survival: every player is down
   public started = false;
   public touchDevice = false; // touch UI: swap "PRESS R" hints for taps
   private _loopRunning = false;
@@ -90,6 +98,7 @@ export class Game {
   mpHost = false;
   myId = 1;                 // host is always 1; clients get ids from welcome
   myName = 'YOU';
+  mpMode: number = MODE_COOP;   // CO-OP / SURVIVAL / DEATHMATCH (host picks)
   remotes: RemotePlayer[] = [];
   onClientReady: (() => void) | null = null;   // fired after welcome applied
   onHostStatus: ((s: string) => void) | null = null;
@@ -98,6 +107,16 @@ export class Game {
   // client-side enemy interpolation targets (parallel to this.enemies)
   private enTgtX: number[] = [];
   private enTgtY: number[] = [];
+
+  // ---- mode state ----
+  wave = 0;                                  // survival wave number
+  private waveState: 'intermission' | 'active' = 'intermission';
+  private waveTimer = 0;
+  private respawnTimer = 0;                  // own respawn countdown (MP)
+  private winnerName = '';                   // deathmatch winner
+  private killerName = '';                   // who fragged me (death screen)
+  private lastHitBy = 0;                     // who last hurt the host player
+  private dmPickupTimer = 12;                // deathmatch pickup refill
 
   togglePause() { this.paused = !this.paused; }
   get isPaused() { return this.paused; }
@@ -137,64 +156,144 @@ export class Game {
     this.resetGame(); // fills enemies/pickups -> sprite pool sizes for the 3D world
     this.renderer = new Renderer(hudCanvas);
     this.soundManager.init();
-    this.world = new World3D(glCanvas, this.enemies.length, this.pickups.length, 15);
+    this.world = new World3D(glCanvas, this.enemies.length, this.pickups.length,
+      MAX_PLAYERS);
   }
 
+  // Enemy pool: MAX_ENEMIES slots; which ones are occupied depends on the mode
+  // (fixed roster in CO-OP, recycled waves in SURVIVAL, none in DEATHMATCH).
   resetGame() {
-    this.player.reset(5.5, 5.5, 0);
+    this.player.reset(PLAYER_START.x, PLAYER_START.y, PLAYER_START.angle);
     this.enemies.length = 0;
-    for (let i = 0; i < NUM_ENEMY_SPAWNS && i < MAX_ENEMIES; i++) {
-      const e = new Enemy();
-      let sx = ENEMY_SPAWNS[i][0] + 0.5, sy = ENEMY_SPAWNS[i][1] + 0.5;
-      // Defensive: never let a spawn overlap geometry (current map is clean,
-      // but a future map edit must not be able to trap a mob in a wall)
-      if (!e.bodyFree(sx, sy, 0.3)) {
-        outer: for (let r = 1; r <= 3; r++) {
-          for (let dy = -r; dy <= r; dy++) {
-            for (let dx = -r; dx <= r; dx++) {
-              if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-              if (e.bodyFree(sx + dx, sy + dy, 0.3)) { sx += dx; sy += dy; break outer; }
-            }
-          }
-        }
-      }
-      e.reset(sx, sy, ENEMY_SPAWNS[i][2]);
-      this.enemies.push(e);
-    }
-    this.player.totalEnemies = this.enemies.length;
+    for (let i = 0; i < MAX_ENEMIES; i++) this.enemies.push(new Enemy());
+    for (const e of this.enemies) { e.inPlay = false; e.state = ENTITY_DEAD; e.health = 0; }
+    this.applyModeToWorld();
     this.projectiles.length = 0;
     this.particles.length = 0;
     this.messages.length = 0;
     this.pickups.length = 0;
-    for (let i = 0; i < NUM_PICKUP_SPAWNS; i++) {
+    for (let i = 0; i < PICKUP_SPAWNS.length; i++) {
       const p = new Pickup();
       p.reset(PICKUP_SPAWNS[i][0] + 0.5, PICKUP_SPAWNS[i][1] + 0.5, PICKUP_SPAWNS[i][2]);
       this.pickups.push(p);
     }
     this.deathScreen = false;
     this.victoryScreen = false;
+    this.gameOverScreen = false;
+    this.winnerName = '';
+    this.killerName = '';
+    this.lastHitBy = 0;
     this.hitMarker = 0;
     this.shakeTimer = 0;
     this.paused = false;
     this.gameActive = true;
+    this.wave = 0;
+    this.waveState = 'intermission';
+    this.waveTimer = 4;
+    this.respawnTimer = 0;
+    this.dmPickupTimer = 12;
     this.remotes.length = 0;
     this.enTgtX.length = this.enTgtY.length = 0;
   }
 
+  // (Re)build the enemy roster for the current mode:
+  //  CO-OP / single player — every fixed spawn point alive at once
+  //  SURVIVAL — pool idle; waves spawn progressively (host drives)
+  //  DEATHMATCH — no monsters at all, pure PvP
+  private applyModeToWorld() {
+    if (this.mpMode === MODE_DM) {
+      for (const e of this.enemies) e.release();
+      this.player.totalEnemies = 0;
+      return;
+    }
+    if (this.mpMode === MODE_SURVIVAL) {
+      for (const e of this.enemies) e.release();
+      this.player.totalEnemies = 0;
+      this.waveState = 'intermission';
+      this.waveTimer = 4;
+      return;
+    }
+    let n = 0;
+    for (let i = 0; i < ENEMY_SPAWNS.length && i < MAX_ENEMIES; i++) {
+      const e = this.enemies[i];
+      const [sx, sy] = this.nudgeSpawn(e, ENEMY_SPAWNS[i][0] + 0.5, ENEMY_SPAWNS[i][1] + 0.5);
+      e.reset(sx, sy, ENEMY_SPAWNS[i][2]);
+      n++;
+    }
+    this.player.totalEnemies = n;
+  }
+
+  // Defensive: never let a spawn overlap geometry — slide it to the nearest
+  // body-free cell so a mob can never be trapped in a wall or a tree trunk.
+  private nudgeSpawn(e: Enemy, sx: number, sy: number): [number, number] {
+    if (e.bodyFree(sx, sy, 0.3)) return [sx, sy];
+    for (let r = 1; r <= 3; r++) {
+      for (let dy = -r; dy <= r; dy++) {
+        for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          if (e.bodyFree(sx + dx, sy + dy, 0.3)) return [sx + dx, sy + dy];
+        }
+      }
+    }
+    return [sx, sy];
+  }
+
   // MP: get back up after death — keeps weapons/ammo, resets the kill count
-  // for the new life (arcade respawn)
+  // for the new life (arcade respawn) at a random safe point of the world.
   respawn() {
+    if (!this.mpActive) { this.resetGame(); return; }
     const p = this.player;
-    p.x = 5.5; p.y = 5.5;
+    const pt = this.pickRespawnPoint();
+    p.x = pt.x; p.y = pt.y;
+    p.vx = 0; p.vy = 0;
     p.health = p.maxHealth;
     p.hurtTimer = 0;
     p.kills = 0;
+    this.lastHitBy = 0;
+    this.killerName = '';
     this.deathScreen = false;
-    if (this.mpActive && !this.mpHost) this.net!.send({ t: 'respawn' });
+    this.respawnTimer = 0;
+    if (this.mpHost)
+      this.net!.send({ t: 'respawn', p: this.myId, x: +p.x.toFixed(2), y: +p.y.toFixed(2) }, -1);
+    else
+      this.net!.send({ t: 'respawn', x: +p.x.toFixed(2), y: +p.y.toFixed(2) });
   }
 
-  // Tap / R on the death or victory screen
+  // Random respawn point: sample a few curated spots, keep the one farthest
+  // from living monsters and (mostly) from other living players.
+  private pickRespawnPoint(): { x: number; y: number } {
+    const others: { x: number; y: number }[] = [];
+    if (!this.deathScreen && this.player.health > 0) others.push(this.player);
+    for (const r of this.remotes)
+      if (r.alive && r.id !== this.myId) others.push(r);
+    let best = { x: RESPAWN_POINTS[0][0] + 0.5, y: RESPAWN_POINTS[0][1] + 0.5 };
+    let bestScore = -Infinity;
+    for (let i = 0; i < 10; i++) {
+      const [sx, sy] = RESPAWN_POINTS[(Math.random() * RESPAWN_POINTS.length) | 0];
+      const x = sx + 0.5, y = sy + 0.5;
+      let dEnemy = 30;
+      for (const e of this.enemies) {
+        if (!e.inPlay || e.state >= ENTITY_DYING) continue;
+        const d = Math.hypot(e.x - x, e.y - y);
+        if (d < dEnemy) dEnemy = d;
+      }
+      let dPlayer = 30;
+      for (const o of others) {
+        const d = Math.hypot(o.x - x, o.y - y);
+        if (d < dPlayer) dPlayer = d;
+      }
+      const score = Math.min(dEnemy, 24) + Math.min(dPlayer, 10) * 0.35 + Math.random();
+      if (score > bestScore) { bestScore = score; best = { x, y }; }
+    }
+    return best;
+  }
+
+  // Tap / R on the death, victory or game-over screen
   screenAction() {
+    if (this.gameOverScreen) {
+      if (this.mpActive) this.mpNewGame(); else this.resetGame();
+      return;
+    }
     if (!this.mpActive) { this.resetGame(); return; }
     if (this.victoryScreen) this.mpNewGame();
     else if (this.deathScreen) this.respawn();
@@ -207,6 +306,15 @@ export class Game {
     const remotes = this.remotes.slice();
     this.resetGame();
     this.remotes = remotes; // players stay connected
+    // fresh scoreboard for everyone; deathmatch also re-spreads the players
+    for (const r of this.remotes) {
+      r.frags = 0; r.deaths = 0; r.hp = 100; r.alive = true; r.lastHitBy = 0;
+    }
+    this.player.frags = 0; this.player.deaths = 0;
+    if (this.mpMode === MODE_DM) {
+      const pt = this.pickRespawnPoint();
+      this.player.x = pt.x; this.player.y = pt.y;
+    }
     this.net!.send({ t: 'reset' });
   }
 
@@ -226,8 +334,8 @@ export class Game {
     }
     if (key === 'r' || key === 'R') {
       if (this.mpActive) {
-        // MP: R only acts on the death/victory screens (no accidental resets)
-        if (this.victoryScreen) this.mpNewGame();
+        // MP: R only acts on the death/victory/game-over screens (no accidental resets)
+        if (this.victoryScreen || this.gameOverScreen) this.mpNewGame();
         else if (this.deathScreen) this.respawn();
       } else {
         this.resetGame();
@@ -258,7 +366,7 @@ export class Game {
 
   private addMessage(text: string, color: number) {
     this.messages.push({ text, timer: 3.0, color });
-    if (this.messages.length > 4) this.messages.shift();
+    if (this.messages.length > 5) this.messages.shift();
   }
 
   private lineOfSight(x0: number, y0: number, x1: number, y1: number): boolean {
@@ -270,9 +378,8 @@ export class Game {
     let cx = x0, cy = y0;
     for (let i = 0; i < steps; i++) {
       cx += sx; cy += sy;
-      const gx = Math.floor(cx), gy = Math.floor(cy);
-      if (gx < 0 || gx >= WALL_MAP[0].length || gy < 0 || gy >= WALL_MAP.length) return false;
-      if (WALL_MAP[gy][gx] > 0) return false;
+      // walls and tree trunks both block sight
+      if (solidAt(Math.floor(cx), Math.floor(cy))) return false;
     }
     return true;
   }
@@ -311,7 +418,6 @@ export class Game {
       this.particles.push(p);
     }
   }
-
   private explodeRocket(x: number, y: number, byId: number) {
     this.soundManager.playExplosion();
     this.spawnExplosion(x, y);
@@ -319,21 +425,47 @@ export class Game {
     if (this.mpActive) this.net!.send({ t: 'boom', x, y });
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
-      if (e.state === ENTITY_DEAD) continue;
+      if (!e.inPlay || e.state === ENTITY_DEAD) continue;
       const d = Math.hypot(e.x - x, e.y - y);
       if (d < 1.6) {
         this.applyEnemyDamage(i, 50 * (1 - d / 1.6 * 0.6), byId);
         if (byId === this.myId) { this.hitMarker = 0.18; this.player.shotsHit++; }
       }
     }
+    // deathmatch: splash also hurts every other player
+    if (this.mpActive && this.mpMode === MODE_DM) {
+      const R = 1.8;
+      for (const tgt of this.pvpTargets(byId)) {
+        const d = Math.hypot(tgt.x - x, tgt.y - y);
+        if (d < R) this.pvpDamage(tgt, 40 * (1 - d / R * 0.6), byId, x, y);
+      }
+    }
     this.blastShove(x, y);
   }
 
-  // All living targets enemies can chase/attack (host: local + remote players)
+  // All living targets monsters can chase/attack (host: local + remote players)
   private aliveTargets(): (Player | RemotePlayer)[] {
-    const list: (Player | RemotePlayer)[] = [this.player];
+    const list: (Player | RemotePlayer)[] = [];
+    if (this.player.health > 0 && !this.deathScreen) list.push(this.player);
     for (const r of this.remotes) if (r.alive) list.push(r);
     return list;
+  }
+
+  // Every living player EXCEPT the shooter (deathmatch PvP targets).
+  // The host simulates itself + remotes; clients never run this.
+  private pvpTargets(shooterId: number): (Player | RemotePlayer)[] {
+    const out: (Player | RemotePlayer)[] = [];
+    if (shooterId !== this.myId && this.player.health > 0 && !this.deathScreen)
+      out.push(this.player);
+    for (const r of this.remotes)
+      if (r.id !== shooterId && r.alive) out.push(r);
+    return out;
+  }
+
+  private pvpDamage(tgt: Player | RemotePlayer, dmg: number, byId: number,
+                    fx?: number, fy?: number) {
+    if (tgt instanceof Player) this.damagePlayer(dmg, fx, fy, byId);
+    else tgt.takeHit(dmg, undefined, undefined, byId);
   }
 
   // Apply damage to enemy `idx` from shooter `byId`, with kill bookkeeping
@@ -351,7 +483,8 @@ export class Game {
     if (this.mpActive) this.sendEnemyDmg(idx, byId);
   }
 
-  private damagePlayer(dmg: number, fromX?: number, fromY?: number) {
+  private damagePlayer(dmg: number, fromX?: number, fromY?: number, byId = 0) {
+    if (byId) this.lastHitBy = byId;
     const before = this.player.health;
     this.player.takeHit(dmg, fromX, fromY); // (fromX, fromY) drives knockback
     if (this.player.health < before) {
@@ -378,7 +511,7 @@ export class Game {
     if (this.deathScreen) return;
     const p = this.player;
     for (const e of this.enemies) {
-      if (e.state === ENTITY_DEAD || e.state === 3 /* DYING */) continue;
+      if (!e.inPlay || e.state === ENTITY_DEAD || e.state === 3 /* DYING */) continue;
       const dx = p.x - e.x, dy = p.y - e.y;
       const d2 = dx * dx + dy * dy;
       const minD = 0.65; // player radius 0.30 + enemy radius 0.35
@@ -414,7 +547,8 @@ export class Game {
   }
 
   shoot() {
-    if (this.paused || !this.gameActive || this.deathScreen || this.victoryScreen) return;
+    if (this.paused || !this.gameActive || this.deathScreen || this.victoryScreen
+      || this.gameOverScreen) return;
     if (this.player.shootTimer > 0) return;
 
     const wp = this.player.currentWeapon;
@@ -469,7 +603,8 @@ export class Game {
   }
 
   // Hitscan: damage all alive enemies within a cone (half-angle deg) and range,
-  // with wall occlusion check. Broadcasts damage events in multiplayer.
+  // with wall occlusion check. In deathmatch the same cone also shreds other
+  // players. Broadcasts damage events in multiplayer.
   private hitscanFrom(ox: number, oy: number, angleDeg: number,
                       halfAngleDeg: number, range: number, damage: number, shooterId: number) {
     const rad = angleDeg * PI / 180;
@@ -478,7 +613,7 @@ export class Game {
     if (local) this.player.shotsFired++;
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
-      if (e.state === ENTITY_DEAD) continue;
+      if (!e.inPlay || e.state === ENTITY_DEAD) continue;
       const edx = e.x - ox, edy = e.y - oy;
       const edist = Math.hypot(edx, edy);
       if (edist > range || edist < 0.01) continue;
@@ -494,6 +629,27 @@ export class Game {
         this.spawnBlood(e.x, e.y, 6);
       }
     }
+    // deathmatch: players in the cone take the hit too (host-authoritative;
+    // victims learn about it through phit / dmkill events)
+    if (this.mpActive && this.mpMode === MODE_DM) {
+      for (const tgt of this.pvpTargets(shooterId)) {
+        const tx = tgt.x, ty = tgt.y;
+        const tdx = tx - ox, tdy = ty - oy;
+        const td = Math.hypot(tdx, tdy);
+        if (td > range || td < 0.01) continue;
+        const dot = (tdx * cosA + tdy * sinA) / td;
+        const angDiff = Math.acos(Math.max(-1, Math.min(1, dot))) * 180 / PI;
+        if (angDiff > halfAngleDeg) continue;
+        if (!this.lineOfSight(ox, oy, tx, ty)) continue;
+        this.pvpDamage(tgt, damage, shooterId, ox, oy);
+        this.spawnBlood(tx, ty, 5);
+        if (local) {
+          this.player.shotsHit++;
+          this.hitMarker = 0.18;
+          this.soundManager.playHit();
+        }
+      }
+    }
   }
 
   private sendEnemyDmg(idx: number, byId: number) {
@@ -502,6 +658,131 @@ export class Game {
       t: 'dmg', e: idx, hp: Math.max(0, Math.round(e.health)),
       dead: e.state >= ENTITY_DYING ? 1 : 0, by: byId,
     });
+  }
+
+  // ---- survival waves (host-authoritative) ----------------------------------
+
+  private updateSurvival(dt: number) {
+    if (this.waveState === 'intermission') {
+      this.waveTimer -= dt;
+      if (this.waveTimer <= 0) {
+        this.wave++;
+        this.spawnWave(this.wave);
+        this.waveState = 'active';
+        this.addMessage('WAVE ' + this.wave + ' INCOMING', 0xff60e060);
+      }
+    } else {
+      let alive = 0;
+      for (const e of this.enemies)
+        if (e.inPlay && e.state < ENTITY_DYING) alive++;
+      if (alive === 0) {
+        this.waveState = 'intermission';
+        this.waveTimer = 5;
+        this.addMessage('WAVE ' + this.wave + ' CLEARED', 0xff60e060);
+        this.refillPickups(4); // reward: part of the stash comes back
+      }
+    }
+  }
+
+  // Spawn wave `n`: bigger with every wave and every extra player, placed at
+  // spawn points FAR from living players (and preferably out of their sight).
+  private spawnWave(n: number) {
+    const players = Math.max(1, this.aliveTargets().length);
+    const count = Math.min(MAX_ENEMIES, 6 + 2 * n + 2 * (players - 1));
+    const pts = this.pickSpawnPoints(count, 12);
+    for (const [x, y] of pts) {
+      // free slot = never used OR a settled corpse from an earlier wave
+      const slot = this.enemies.find(e => !e.inPlay || e.state === ENTITY_DEAD);
+      if (!slot) break;
+      const [sx, sy] = this.nudgeSpawn(slot, x, y);
+      slot.reset(sx, sy, this.waveType(n));
+    }
+  }
+
+  // Monster mix ramps up with the wave: weak fodder first, demons/knights in
+  // the middle, the heavy hitters (baron, cyber) late.
+  private waveType(n: number): number {
+    const pool =
+      n <= 2 ? [0, 0, 2, 2, 6] :
+      n <= 4 ? [0, 0, 2, 2, 3, 5, 6, 6] :
+      n <= 6 ? [0, 2, 2, 3, 3, 5, 6, 1, 1] :
+               [0, 2, 3, 3, 5, 6, 1, 4, 7];
+    return pool[(Math.random() * pool.length) | 0];
+  }
+
+  // Smarter spawn placement: prefer points far from every living player and
+  // without line of sight (monsters should march in, not pop into view).
+  // Relaxes the distance requirement until enough points are found.
+  private pickSpawnPoints(n: number, minDist: number): [number, number][] {
+    const targets = this.aliveTargets();
+    const out: [number, number][] = [];
+    for (const minD of [minDist, 8, 4, 0]) {
+      const candidates: { x: number; y: number; score: number }[] = [];
+      for (const [sx, sy] of ENEMY_SPAWNS) {
+        const x = sx + 0.5, y = sy + 0.5;
+        let dMin = Infinity, los = 0;
+        for (const t of targets) {
+          const d = Math.hypot(t.x - x, t.y - y);
+          if (d < dMin) dMin = d;
+          if (d < 18 && this.lineOfSight(x, y, t.x, t.y)) los++;
+        }
+        if (dMin >= minD) candidates.push({ x, y, score: los * 100 + Math.random() });
+      }
+      candidates.sort((a, b) => a.score - b.score);
+      for (const c of candidates) {
+        if (out.length >= n) break;
+        if (out.some(o => Math.hypot(o[0] - c.x, o[1] - c.y) < 3)) continue; // spread out
+        out.push([c.x, c.y]);
+      }
+      if (out.length >= n) break;
+    }
+    while (out.length < n) {
+      const [sx, sy] = ENEMY_SPAWNS[(Math.random() * ENEMY_SPAWNS.length) | 0];
+      out.push([sx + 0.5, sy + 0.5]);
+    }
+    return out;
+  }
+
+  // Survival: everyone down at the same time = game over (host decides).
+  private checkGameOver() {
+    let anyAlive = this.player.health > 0 && !this.deathScreen;
+    if (!anyAlive)
+      for (const r of this.remotes) if (r.alive) { anyAlive = true; break; }
+    if (anyAlive) return;
+    this.gameOverScreen = true;
+    this.soundManager.playEnemyDeath();
+    this.net!.send({ t: 'gameover', wv: this.wave }, -1);
+  }
+
+  // Deathmatch: periodically bring taken pickups back so the map stays hot.
+  private refillPickups(n: number) {
+    const inactive: number[] = [];
+    this.pickups.forEach((p, i) => { if (!p.active) inactive.push(i); });
+    for (let k = 0; k < n && inactive.length > 0; k++) {
+      const j = (Math.random() * inactive.length) | 0;
+      this.pickups[inactive[j]].active = true;
+      this.pickups[inactive[j]].bobPhase = 0;
+      this.net?.send({ t: 'pkup', i: inactive[j], on: 1 }, -1);
+      inactive.splice(j, 1);
+    }
+  }
+
+  // When a monster spots a player, nearby idle monsters wake up too (the
+  // alarm spreads — no more lone wolves wandering while a horde chews the
+  // rest of the team).
+  private propagateAlert(src: Enemy) {
+    const queue: Enemy[] = [src];
+    while (queue.length > 0) {
+      const e = queue.shift()!;
+      for (const o of this.enemies) {
+        if (o === e || !o.inPlay || o.alertNotified || o.state !== ENTITY_IDLE) continue;
+        if (Math.hypot(o.x - e.x, o.y - e.y) > 8) continue;
+        o.alerted = true;
+        o.alertNotified = true;
+        o.state = ENTITY_WALKING;
+        queue.push(o);
+      }
+    }
   }
 
   update(dt: number) {
@@ -513,11 +794,16 @@ export class Game {
     // Net messages/snapshots flow even while paused (the world must not stall)
     this.mpProcess(dt);
     if (!this.gameActive || this.paused) return;
-    // A dead client simply stops simulating; the dead HOST must NOT freeze the
-    // authoritative world (enemies, projectiles) for everyone else — it keeps
-    // running with the dead player contributing no input until it respawns.
-    if (this.deathScreen && !(this.mpActive && this.mpHost)) return;
     if (this.victoryScreen) { this.updateParticles(dt); return; }
+    if (this.gameOverScreen) { this.updateParticles(dt); this.updateTimers(dt); return; }
+    // A dead client stops simulating; the dead HOST must NOT freeze the
+    // authoritative world — it keeps running until it respawns.
+    if (this.deathScreen && !(this.mpActive && this.mpHost)) {
+      this.tickRespawn(dt);
+      this.updateParticles(dt);
+      this.updateTimers(dt);
+      return;
+    }
     this.gameTime += dt;
 
     // Movement input: W/S forward-back, A/D strafe, arrows turn, Shift sprint
@@ -540,7 +826,7 @@ export class Game {
     this.player.update(dt, fwd, strafe, turn, sprint);
 
     // Footsteps: one step per half cycle of the head-bob
-    if (this.player.moving) {
+    if (this.player.moving && !this.deathScreen) {
       const bucket = Math.floor(this.player.bobPhase / PI);
       if (bucket !== this.lastStepBucket) {
         this.lastStepBucket = bucket;
@@ -563,14 +849,17 @@ export class Game {
       this.updateTimers(dt);
       if (this.player.health <= 0 && !this.deathScreen) {
         this.player.health = 0;
+        this.player.deaths++;
         this.deathScreen = true;
+        this.respawnTimer = this.mpMode === MODE_DM ? DM_RESPAWN_DELAY : COOP_RESPAWN_DELAY;
         this.net!.send({ t: 'dead' });
       }
       return;
     }
 
-    // Enemies chase the nearest living player (host: including remote players)
+    // Monsters chase the nearest living player (host: including remote players)
     for (const e of this.enemies) {
+      if (!e.inPlay) continue;
       let best: Player | RemotePlayer = this.player;
       if (this.mpActive) {
         let bd = (e.x - this.player.x) ** 2 + (e.y - this.player.y) ** 2;
@@ -585,48 +874,64 @@ export class Game {
         // Remember the last known target position (fireball aim, pursuit)
         e.targetX = best.x; e.targetY = best.y;
       }
-    }
-
-    // Ranged enemies release fireballs toward their last known target
-    for (const e of this.enemies) {
-      if (e.fireRequest) {
-        e.fireRequest = false;
-        const dx = e.targetX - e.x, dy = e.targetY - e.y;
-        const d = Math.hypot(dx, dy);
-        if (d > 0.01) {
-          const p = new Projectile();
-          p.x = e.x; p.y = e.y;
-          p.dx = dx / d; p.dy = dy / d;
-          p.speed = 4.5;
-          p.damage = Math.min(25, e.damage); // fireballs hurt a bit less
-          p.lifetime = 4;
-          p.active = true; p.owner = 0; p.type = 2;
-          this.projectiles.push(p);
-        }
+      // first sighting -> wake the neighbourhood
+      if (e.alerted && !e.alertNotified) {
+        e.alertNotified = true;
+        this.propagateAlert(e);
       }
     }
 
-    // Host: broadcast melee damage landed on remote players; the host is
+    // Ranged monsters release fireballs toward their last known target
+    for (const e of this.enemies) {
+      if (!e.inPlay || !e.fireRequest) continue;
+      e.fireRequest = false;
+      const dx = e.targetX - e.x, dy = e.targetY - e.y;
+      const d = Math.hypot(dx, dy);
+      if (d > 0.01) {
+        const p = new Projectile();
+        p.x = e.x; p.y = e.y;
+        p.dx = dx / d; p.dy = dy / d;
+        p.speed = 4.5;
+        p.damage = Math.min(25, e.damage); // fireballs hurt a bit less
+        p.lifetime = 4;
+        p.active = true; p.owner = 0; p.type = 2;
+        this.projectiles.push(p);
+      }
+    }
+
+    // Survival waves (host only; clients learn the wave from snapshots)
+    if (this.mpActive && this.mpHost && this.mpMode === MODE_SURVIVAL
+      && !this.gameOverScreen) {
+      this.updateSurvival(dt);
+    }
+
+    // Deathmatch: keep the stash flowing
+    if (this.mpActive && this.mpHost && this.mpMode === MODE_DM && !this.gameOverScreen) {
+      this.dmPickupTimer -= dt;
+      if (this.dmPickupTimer <= 0) {
+        this.dmPickupTimer = 12;
+        this.refillPickups(3);
+      }
+    }
+
+    // Host: broadcast melee/PvP damage landed on remote players; the host is
     // authoritative for their HP, so it also detects their death here.
     if (this.mpActive && this.mpHost) {
       for (const r of this.remotes) {
-        for (const amt of r.pendingHits) this.net!.send({ t: 'phit', p: r.id, amt });
+        for (const h of r.pendingHits)
+          this.net!.send({ t: 'phit', p: r.id, amt: h.amt, by: h.by });
         r.pendingHits.length = 0;
-        if (r.alive && r.hp <= 0) {
-          r.alive = false;
-          this.addMessage(r.name + ' DIED', 0xffe06060);
-          this.net!.send({ t: 'dead', p: r.id }, -1);
-        }
+        if (r.alive && r.hp <= 0) this.hostKillRemote(r, r.lastHitBy);
       }
     }
 
-    // Separation: push overlapping enemies apart
+    // Separation: push overlapping monsters apart
     for (let i = 0; i < this.enemies.length; i++) {
       const a = this.enemies[i];
-      if (a.state === ENTITY_DEAD || a.state === 3 /* DYING */) continue;
+      if (!a.inPlay || a.state === ENTITY_DEAD || a.state === 3 /* DYING */) continue;
       for (let j = i + 1; j < this.enemies.length; j++) {
         const b = this.enemies[j];
-        if (b.state === ENTITY_DEAD || b.state === 3) continue;
+        if (!b.inPlay || b.state === ENTITY_DEAD || b.state === 3) continue;
         const dx = b.x - a.x, dy = b.y - a.y;
         const d2 = dx * dx + dy * dy;
         const minD = 0.7;
@@ -661,11 +966,11 @@ export class Game {
           }
         }
       }
-      // Player projectiles hit enemies
+      // Player projectiles hit enemies...
       if (p.active && p.owner > 0) {
         for (let i = 0; i < this.enemies.length; i++) {
           const e = this.enemies[i];
-          if (e.state === ENTITY_DEAD) continue;
+          if (!e.inPlay || e.state === ENTITY_DEAD) continue;
           const dx = e.x - p.x, dy = e.y - p.y;
           if (dx * dx + dy * dy < 0.6) {
             if (p.type === 0) { // rocket: splash
@@ -684,6 +989,28 @@ export class Game {
             break;
           }
         }
+        // ...and in deathmatch, other players
+        if (p.active && this.mpActive && this.mpMode === MODE_DM) {
+          for (const tgt of this.pvpTargets(p.owner)) {
+            const dx = tgt.x - p.x, dy = tgt.y - p.y;
+            if (dx * dx + dy * dy < 0.5) {
+              if (p.type === 0) {
+                p.active = false;
+                this.explodeRocket(p.x, p.y, p.owner);
+              } else {
+                this.pvpDamage(tgt, p.damage, p.owner, p.x - p.dx, p.y - p.dy);
+                this.spawnBlood(tgt.x, tgt.y, 4);
+                if (p.owner === this.myId) {
+                  this.player.shotsHit++;
+                  this.hitMarker = 0.18;
+                  this.soundManager.playHit();
+                }
+                p.active = false;
+              }
+              break;
+            }
+          }
+        }
       }
     }
     this.projectiles = this.projectiles.filter(p => p.active);
@@ -693,27 +1020,116 @@ export class Game {
     this.updateParticles(dt);
     this.updateTimers(dt);
 
-    if (this.player.health <= 0) {
-      this.player.health = 0;
-      this.deathScreen = true;
-    } else if (this.mpActive) {
-      // Host: authoritative victory check, broadcast to all clients
-      if (this.enemies.length > 0 && this.enemies.every(e => e.state >= ENTITY_DYING)) {
+    // own death / respawn countdown
+    if (this.deathScreen) this.tickRespawn(dt);
+
+    // win / lose conditions
+    if (this.mpActive && this.mpHost) {
+      if (this.mpMode === MODE_SURVIVAL && !this.gameOverScreen) this.checkGameOver();
+    }
+    if (!this.deathScreen && this.player.health <= 0) {
+      this.ownDeath();
+    } else if (!this.deathScreen && !this.gameOverScreen) {
+      if (this.mpActive) {
+        // Host: authoritative co-op victory — every monster of the roster down
+        if (this.mpHost && this.mpMode === MODE_COOP &&
+          this.enemies.some(e => e.inPlay) &&
+          this.enemies.every(e => !e.inPlay || e.state >= ENTITY_DYING)) {
+          this.victoryScreen = true;
+          this.soundManager.playVictory();
+          this.net!.send({ t: 'victory' });
+        }
+      } else if (this.player.kills >= this.player.totalEnemies && this.player.totalEnemies > 0) {
         this.victoryScreen = true;
         this.soundManager.playVictory();
-        this.net!.send({ t: 'victory' });
       }
-    } else if (this.player.kills >= this.player.totalEnemies && this.player.totalEnemies > 0) {
-      this.victoryScreen = true;
-      this.soundManager.playVictory();
     }
   }
 
+  // Own death: MP players respawn automatically after a short countdown
+  // (deathmatch picks a random safe spot — a kill never ends the game).
+  private ownDeath() {
+    this.player.health = 0;
+    this.player.deaths++;
+    this.deathScreen = true;
+    if (!this.mpActive) return; // single player: R restarts the level
+    this.respawnTimer = this.mpMode === MODE_DM ? DM_RESPAWN_DELAY : COOP_RESPAWN_DELAY;
+    if (this.mpHost) {
+      const killer = this.lastHitBy;
+      this.lastHitBy = 0;
+      if (this.mpMode === MODE_DM) {
+        const kn = killer > 0 ? this.playerName(killer) : '';
+        if (killer > 0 && killer !== this.myId) {
+          const f = this.addFrag(killer);
+          this.net!.send({ t: 'dmkill', k: killer, v: this.myId, kn, vn: this.myName }, -1);
+          if (f && f.frags >= FRAG_LIMIT) { this.dmWin(killer, f.name); return; }
+        } else {
+          this.net!.send({ t: 'dmkill', k: killer, v: this.myId, kn, vn: this.myName }, -1);
+        }
+      } else {
+        this.net!.send({ t: 'dead', p: this.myId }, -1);
+      }
+    } else {
+      this.net!.send({ t: 'dead' });
+    }
+  }
+
+  // Host: a remote player's HP hit zero. Deathmatch credits the killer and
+  // checks the frag limit; other modes just announce the death.
+  private hostKillRemote(r: RemotePlayer, killerId: number) {
+    r.alive = false;
+    r.hp = 0;
+    r.deaths++;
+    if (this.mpMode === MODE_DM) {
+      const kn = killerId > 0 ? this.playerName(killerId) : '';
+      if (killerId > 0 && killerId !== r.id) {
+        const f = this.addFrag(killerId);
+        this.addMessage(kn + ' FRAGGED ' + r.name, 0xffff8040);
+        this.net!.send({ t: 'dmkill', k: killerId, v: r.id, kn, vn: r.name }, -1);
+        if (f && f.frags >= FRAG_LIMIT) { this.dmWin(killerId, f.name); return; }
+      } else {
+        this.addMessage(r.name + ' DIED', 0xffe06060);
+        this.net!.send({ t: 'dmkill', k: killerId, v: r.id, kn, vn: r.name }, -1);
+      }
+    } else {
+      this.addMessage(r.name + ' DIED', 0xffe06060);
+      this.net!.send({ t: 'dead', p: r.id }, -1);
+    }
+  }
+
+  // Deathmatch victory: first to the frag limit.
+  private dmWin(id: number, name: string) {
+    this.winnerName = name;
+    this.victoryScreen = true;
+    this.deathScreen = false;
+    this.soundManager.playVictory();
+    this.net!.send({ t: 'dmwin', p: id, name }, -1);
+  }
+
+  // Host-side frag bookkeeping (the host is the scoreboard authority)
+  private addFrag(id: number): { name: string; frags: number } | null {
+    if (id === this.myId) { this.player.frags++; return { name: this.myName, frags: this.player.frags }; }
+    const r = this.remotes.find(r => r.id === id);
+    if (r) { r.frags++; return { name: r.name, frags: r.frags }; }
+    return null;
+  }
+
+  private playerName(id: number): string {
+    if (id === this.myId) return this.myName;
+    return this.remotes.find(r => r.id === id)?.name ?? ('P' + id);
+  }
+
+  // Respawn countdown tick (runs on death screens in MP)
+  private tickRespawn(dt: number) {
+    if (!this.mpActive || !this.deathScreen) return;
+    this.respawnTimer -= dt;
+    if (this.respawnTimer <= 0) this.respawn();
+  }
   // Pickup proximity + effects. Everyone applies effects locally; MP clients
   // also notify the host, which keeps the authoritative "taken" set.
   // Inactive pickups stay in the array so indices remain stable for the net.
   private checkPickups(dt: number) {
-    if (this.deathScreen) return; // a dead player (e.g. the dead host) picks nothing up
+    if (this.deathScreen) return; // a dead player picks nothing up
     for (const p of this.pickups) p.update(dt);
     for (let pi = 0; pi < this.pickups.length; pi++) {
       const p = this.pickups[pi];
@@ -825,7 +1241,8 @@ export class Game {
     if (this.player.hurtTimer > 0) {
       r.drawDamageFlash(Math.min(1, this.player.hurtTimer / 0.45) * 0.4);
     }
-    r.drawHUD(this.player, this.fps, this.hitMarker);
+    r.drawHUD(this.player, this.fps, this.hitMarker,
+      this.mpActive ? { mode: this.mpMode, wave: this.wave } : undefined);
     if (this.mpActive) this.drawPlayerList(r);
     this.drawMessages(r);
 
@@ -834,28 +1251,61 @@ export class Game {
       r.drawTint('rgba(60,0,0,0.55)');
       r.drawTint('rgba(0,0,0,0.30)');
       const t1 = 'YOU DIED';
-      r.drawTextShadow((RENDER_W - r.textWidth(t1, 6)) / 2, RENDER_H / 2 - 48, t1, 0xff3030e0, 6);
-      const verb = this.mpActive ? 'RESPAWN' : 'RESTART';
-      const t2 = (this.touchDevice ? 'TAP TO ' : 'PRESS R TO ') + verb;
-      r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 + 8, t2, 0xffe8e8e8, 2);
-      const t3 = 'KILLS ' + this.player.kills + '/' + this.player.totalEnemies;
-      r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 28, t3, 0xffd0d0d0, 2);
+      r.drawTextShadow((RENDER_W - r.textWidth(t1, 6)) / 2, RENDER_H / 2 - 60, t1, 0xff3030e0, 6);
+      if (this.mpActive) {
+        if (this.killerName) {
+          const tk = 'FRAGGED BY ' + this.killerName;
+          r.drawTextShadow((RENDER_W - r.textWidth(tk, 2)) / 2, RENDER_H / 2 - 18, tk, 0xffff8040, 2);
+        }
+        const secs = Math.max(0, Math.ceil(this.respawnTimer));
+        const t2 = 'RESPAWNING IN ' + secs + '  (' + (this.touchDevice ? 'TAP' : 'R') + ' = NOW)';
+        r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 + 8, t2, 0xffe8e8e8, 2);
+        const t3 = this.mpMode === MODE_DM
+          ? 'FRAGS ' + this.player.frags + '/' + FRAG_LIMIT + '  DEATHS ' + this.player.deaths
+          : 'KILLS ' + this.player.kills;
+        r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 28, t3, 0xffd0d0d0, 2);
+      } else {
+        const t2 = (this.touchDevice ? 'TAP TO ' : 'PRESS R TO ') + 'RESTART';
+        r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 + 8, t2, 0xffe8e8e8, 2);
+        const t3 = 'KILLS ' + this.player.kills + '/' + this.player.totalEnemies;
+        r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 28, t3, 0xffd0d0d0, 2);
+      }
     }
 
     if (this.victoryScreen) {
       r.drawTint('rgba(0,0,0,0.55)');
-      const t1 = 'LEVEL CLEAR!';
-      r.drawTextShadow((RENDER_W - r.textWidth(t1, 6)) / 2, RENDER_H / 2 - 64, t1, 0xff50e050, 6);
+      const dm = this.mpActive && this.mpMode === MODE_DM;
+      const t1 = dm ? (this.winnerName + ' WINS!') : 'LEVEL CLEAR!';
+      const s1 = dm ? 4 : 6;
+      r.drawTextShadow((RENDER_W - r.textWidth(t1, s1)) / 2, RENDER_H / 2 - 64, t1,
+        dm ? 0xffff8040 : 0xff50e050, s1);
       const mins = Math.floor(this.gameTime / 60), secs = Math.floor(this.gameTime % 60);
       const t2 = 'TIME ' + mins + ':' + String(secs).padStart(2, '0');
       r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 - 16, t2, 0xffe8e8e8, 2);
       const pl = this.player;
-      const acc = pl.shotsFired > 0 ? Math.min(100, Math.round(pl.shotsHit * 100 / pl.shotsFired)) : 100;
-      const t3 = 'KILLS ' + pl.kills + '/' + pl.totalEnemies + '  ACC ' + acc + '%';
+      let t3: string;
+      if (dm) {
+        t3 = 'FRAGS ' + pl.frags + '  DEATHS ' + pl.deaths;
+      } else {
+        const acc = pl.shotsFired > 0 ? Math.min(100, Math.round(pl.shotsHit * 100 / pl.shotsFired)) : 100;
+        t3 = 'KILLS ' + pl.kills + '/' + pl.totalEnemies + '  ACC ' + acc + '%';
+      }
       r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 8, t3, 0xffe8e8e8, 2);
       const t4 = this.mpActive
         ? (this.touchDevice ? 'TAP FOR NEW ROUND' : 'PRESS R FOR NEW ROUND')
         : (this.touchDevice ? 'TAP TO PLAY AGAIN' : 'PRESS R TO PLAY AGAIN');
+      r.drawTextShadow((RENDER_W - r.textWidth(t4, 2)) / 2, RENDER_H / 2 + 36, t4, 0xffd0d0d0, 2);
+    }
+
+    if (this.gameOverScreen) {
+      r.drawTint('rgba(20,0,0,0.70)');
+      const t1 = 'GAME OVER';
+      r.drawTextShadow((RENDER_W - r.textWidth(t1, 6)) / 2, RENDER_H / 2 - 64, t1, 0xff3030e0, 6);
+      const t2 = 'THE HORDE OVERRAN YOU — WAVE ' + Math.max(1, this.wave) + ' REACHED';
+      r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 - 16, t2, 0xffe8e8e8, 2);
+      const t3 = 'KILLS ' + this.player.kills;
+      r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 8, t3, 0xffd0d0d0, 2);
+      const t4 = this.touchDevice ? 'TAP FOR A NEW RUN' : 'PRESS R FOR A NEW RUN';
       r.drawTextShadow((RENDER_W - r.textWidth(t4, 2)) / 2, RENDER_H / 2 + 36, t4, 0xffd0d0d0, 2);
     }
 
@@ -867,7 +1317,8 @@ export class Game {
 
     // Minimap drawn last, so screen tints never dim it
     r.drawMinimap(this.player, this.map,
-      this.enemies.map(e => ({ x: e.x, y: e.y, isDead: e.state === ENTITY_DEAD })));
+      this.enemies.filter(e => e.inPlay)
+        .map(e => ({ x: e.x, y: e.y, isDead: e.state === ENTITY_DEAD })));
   }
 
   private drawMessages(r: Renderer) {
@@ -878,33 +1329,39 @@ export class Game {
     }
   }
 
-  // Roster of everyone in the session (below the minimap, MP only)
+  // Roster of everyone in the session (below the minimap, MP only):
+  // co-op shows HP, deathmatch shows the frag scoreboard.
   private drawPlayerList(r: Renderer) {
     let y = 56;
-    const row = (name: string, hp: number, color: number) => {
-      const t = name + ' ' + Math.max(0, Math.round(hp));
+    const dm = this.mpMode === MODE_DM;
+    const row = (name: string, val: string | number, color: number) => {
+      const t = name + ' ' + val;
       r.drawTextShadow(RENDER_W - 12 - r.textWidth(t, 2), y, t, color, 2);
       y += 14;
     };
-    row(this.myName, this.player.health, 0xff40e0e0);           // self
+    const self = this.player;
+    row(this.myName, dm ? self.frags + 'f' : Math.max(0, Math.round(self.health)), 0xff40e0e0);
     for (const rm of this.remotes)
-      row(rm.name, rm.hp, rm.alive ? 0xffe0c080 : 0xffb0b0b0);  // allies / dead
+      row(rm.name, dm ? rm.frags + 'f' : Math.max(0, Math.round(rm.hp)),
+        rm.alive ? 0xffe0c080 : 0xffb0b0b0);
   }
 
   // ---- multiplayer -----------------------------------------------------------
-  // Host-authoritative: the host simulates enemies, projectiles and pickup
-  // state; clients send transforms + shot requests and render snapshots with
-  // smoothing. Event traffic rides the reliable channel, 20 Hz snapshots the
-  // fast (unordered) one.
+  // Host-authoritative: the host simulates monsters, projectiles, pickups and
+  // the deathmatch scoreboard; clients send transforms + shot requests and
+  // render snapshots with smoothing. Event traffic rides the reliable channel,
+  // 20 Hz snapshots the fast (unordered) one. Up to MAX_PLAYERS in a room.
 
   onHostLost: (() => void) | null = null;
 
-  attachNet(net: Net, asHost: boolean, name: string) {
+  attachNet(net: Net, asHost: boolean, name: string, mode: number = MODE_COOP) {
     this.net = net;
     this.mpActive = true;
     this.mpHost = asHost;
     this.myName = name;
+    this.mpMode = mode;
     net.myName = name;
+    if (asHost) this.applyModeToWorld(); // DM: no monsters; SURVIVAL: waves
     net.onMessage = (fromId, msg) => {
       // welcome must apply immediately (it carries our id); rest is queued
       if (msg && msg.t === 'welcome') this.mpHandleWelcome(msg);
@@ -959,10 +1416,12 @@ export class Game {
     this.mpTickRemotes(dt);
   }
 
-  // Client: receive our id + the session roster, then the game auto-starts
+  // Client: receive our id + the session roster/mode, then the game auto-starts
   private mpHandleWelcome(msg: any) {
     this.myId = msg.id;
-    this.addMessage('JOINED AS PLAYER ' + this.myId, 0xff60e060);
+    if (typeof msg.mode === 'number') this.mpMode = msg.mode;
+    this.addMessage('PLAYER ' + this.myId + ' — ' + (MODE_NAMES[this.mpMode] ?? 'CO-OP'),
+      0xff60e060);
     this.onClientReady?.();
   }
 
@@ -981,6 +1440,7 @@ export class Game {
     const ef = Math.min(1, dt * 12);
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
+      if (!e.inPlay) continue;
       if (i >= this.enTgtX.length) break;
       e.x += (this.enTgtX[i] - e.x) * ef;
       e.y += (this.enTgtY[i] - e.y) * ef;
@@ -994,7 +1454,9 @@ export class Game {
     }
   }
 
-  // Host: full-world snapshot over the fast channel
+  // Host: full-world snapshot over the fast channel.
+  // Player row: [id, x, y, angle, hp, alive, name, frags]
+  // Enemy row:  [x, y, state, hp, hidden]  (hidden = pool slot not spawned)
   private mpSendSnap() {
     const ps: any[][] = [];
     const all: (Player | RemotePlayer)[] = [this.player, ...this.remotes.filter(r => r.id !== this.myId)];
@@ -1002,18 +1464,19 @@ export class Game {
       const isLocal = t instanceof Player;
       const alive = isLocal ? t.health > 0 : t.alive;
       const hp = isLocal ? t.health : t.hp;
-      const ps_: any[] = [isLocal ? this.myId : (t as RemotePlayer).id,
+      const frags = isLocal ? this.player.frags : (t as RemotePlayer).frags;
+      ps.push([isLocal ? this.myId : (t as RemotePlayer).id,
         +t.x.toFixed(2), +t.y.toFixed(2), Math.round(t.angle * 10) / 10,
         Math.round(hp), alive ? 1 : 0,
-        isLocal ? this.myName : (t as RemotePlayer).name];
-      ps.push(ps_);
+        isLocal ? this.myName : (t as RemotePlayer).name, frags]);
     }
     const es: number[][] = this.enemies.map(e =>
-      [+e.x.toFixed(2), +e.y.toFixed(2), e.state, Math.round(e.health),
-       e.state >= ENTITY_DYING ? 1 : 0]);
+      e.inPlay
+        ? [+e.x.toFixed(2), +e.y.toFixed(2), e.state, Math.round(e.health), 0]
+        : [0, 0, ENTITY_DEAD, 0, 1]);
     const pr: number[][] = this.projectiles.filter(p => p.active).map(p =>
       [+p.x.toFixed(2), +p.y.toFixed(2), +p.dx.toFixed(2), +p.dy.toFixed(2), p.type, p.owner]);
-    this.net!.send({ t: 'snap', ps, es, pr }, -1, false);
+    this.net!.send({ t: 'snap', ps, es, pr, wv: this.wave }, -1, false);
   }
 
   private mpHandle(fromId: number, msg: any) {
@@ -1028,13 +1491,27 @@ export class Game {
     switch (msg.t) {
       case 'join': {
         if (!this.remotes.some(r => r.id === id)) {
+          // room full? tell them and drop the connection
+          if (this.remotes.length >= MAX_PLAYERS - 1) {
+            this.net!.send({ t: 'full' }, id);
+            setTimeout(() => this.net?.kick(id), 200);
+            break;
+          }
           const rp = new RemotePlayer(id, String(msg.name || ('P' + (id - 1))).slice(0, 8));
-          rp.x = rp.px = rp.tx = rp.rx = 5.5 + (id % 3) * 0.7;
-          rp.y = rp.py = rp.ty = rp.ry = 5.5;
+          if (this.mpMode === MODE_DM) {
+            // spread deathmatch players over the whole map
+            const pt = this.pickRespawnPoint();
+            rp.x = rp.px = rp.tx = rp.rx = pt.x;
+            rp.y = rp.py = rp.ty = rp.ry = pt.y;
+          } else {
+            rp.x = rp.px = rp.tx = rp.rx = PLAYER_START.x + ((id % 3) - 1) * 0.8;
+            rp.y = rp.py = rp.ty = rp.ry = PLAYER_START.y - 1.2;
+          }
           this.remotes.push(rp);
-          this.addMessage(rp.name + ' JOINED', 0xff60e060);
+          this.addMessage(rp.name + ' JOINED (' + (this.remotes.length + 1) + '/' + MAX_PLAYERS + ')',
+            0xff60e060);
         }
-        this.net!.send({ t: 'welcome', id }, id);
+        this.net!.send({ t: 'welcome', id, mode: this.mpMode, fragLimit: FRAG_LIMIT }, id);
         break;
       }
       case 'pos': {
@@ -1046,7 +1523,8 @@ export class Game {
         break;
       }
       case 'shot': {
-        // Hitscan from a remote player: host validates + applies + re-broadcasts FX
+        // Hitscan from a remote player: host validates + applies (+ PvP in DM)
+        // + re-broadcasts FX
         this.fireWeapon(msg.w, id, msg.x, msg.y, msg.a);
         this.net!.send({ t: 'shotfx', by: id, w: msg.w }, -1);
         break;
@@ -1071,18 +1549,19 @@ export class Game {
       }
       case 'dead': {
         const rp = this.remotes.find(r => r.id === id);
-        if (rp && rp.alive) {
-          rp.alive = false;
-          this.addMessage(rp.name + ' DIED', 0xffe06060);
-          this.net!.send({ t: 'dead', p: id }, -1);
-        }
+        if (rp && rp.alive) this.hostKillRemote(rp, rp.lastHitBy);
         break;
       }
       case 'respawn': {
         const rp = this.remotes.find(r => r.id === id);
         if (rp) {
-          rp.alive = true; rp.hp = 100;
-          this.net!.send({ t: 'respawn', p: id }, -1);
+          rp.alive = true; rp.hp = 100; rp.lastHitBy = 0;
+          if (msg.x !== undefined) {
+            rp.x = rp.px = rp.tx = rp.rx = msg.x;
+            rp.y = rp.py = rp.ty = rp.ry = msg.y;
+          }
+          this.addMessage(rp.name + ' RESPAWNED', 0xff60e060);
+          this.net!.send({ t: 'respawn', p: id, x: rp.x, y: rp.y }, -1);
         }
         break;
       }
@@ -1115,7 +1594,7 @@ export class Game {
       }
       case 'phit': {
         if (msg.p === this.myId) {
-          this.damagePlayer(msg.amt);
+          this.damagePlayer(msg.amt, undefined, undefined, msg.by ?? 0);
         } else {
           const rm = this.remotes.find(r => r.id === msg.p);
           if (rm) rm.hp = Math.max(0, rm.hp - msg.amt);
@@ -1135,7 +1614,53 @@ export class Game {
       }
       case 'pkup': {
         const pk = this.pickups[msg.i];
-        if (pk) pk.active = false;
+        if (pk) pk.active = msg.on ? true : false;
+        break;
+      }
+      case 'dmkill': {
+        const vr = this.remotes.find(r => r.id === msg.v);
+        if (vr) { vr.alive = false; vr.hp = 0; }
+        if (msg.v === this.myId) {
+          // I got fragged: death screen + auto-respawn countdown
+          this.killerName = msg.kn || '';
+          if (!this.deathScreen) {
+            this.player.health = 0;
+            this.player.deaths++;
+            this.deathScreen = true;
+            this.respawnTimer = DM_RESPAWN_DELAY;
+          }
+          this.soundManager.playHurt();
+        } else if (msg.k === this.myId) {
+          this.player.frags++;
+          this.hitMarker = 0.3;
+          this.soundManager.playHit();
+          this.addMessage('FRAGGED ' + (msg.vn || '?') + '!', 0xffff8040);
+        } else {
+          this.addMessage((msg.kn || '?') + ' FRAGGED ' + (msg.vn || '?'), 0xffff8040);
+        }
+        break;
+      }
+      case 'dmwin': {
+        this.winnerName = msg.name || '?';
+        if (!this.victoryScreen) {
+          this.victoryScreen = true;
+          this.deathScreen = false;
+          this.soundManager.playVictory();
+        }
+        break;
+      }
+      case 'gameover': {
+        if (typeof msg.wv === 'number') this.wave = msg.wv;
+        if (!this.gameOverScreen) {
+          this.gameOverScreen = true;
+          this.deathScreen = false;
+          this.soundManager.playEnemyDeath();
+        }
+        break;
+      }
+      case 'full': {
+        this.addMessage('ROOM FULL', 0xffe06060);
+        setTimeout(() => window.location.reload(), 1500);
         break;
       }
       case 'victory': {
@@ -1162,8 +1687,15 @@ export class Game {
         break;
       }
       case 'respawn': {
+        if (msg.p === this.myId) break; // our own respawn echo
         const rm = this.remotes.find(r => r.id === msg.p);
-        if (rm) { rm.alive = true; rm.hp = 100; }
+        if (rm) {
+          rm.alive = true; rm.hp = 100;
+          if (msg.x !== undefined) {
+            rm.x = rm.px = rm.rx = rm.tx = msg.x;
+            rm.y = rm.py = rm.ry = rm.ty = msg.y;
+          }
+        }
         break;
       }
       case 'reset':
@@ -1179,13 +1711,16 @@ export class Game {
   // enemies glide, projectiles are replaced wholesale).
   private mpApplySnap(msg: any) {
     const first = this.enTgtX.length === 0;
+    if (typeof msg.wv === 'number' && msg.wv !== this.wave) {
+      this.wave = msg.wv;
+      if (this.wave > 0) this.addMessage('WAVE ' + this.wave, 0xff60e060);
+    }
     for (const row of msg.ps as any[][]) {
-      const [id, x, y, ang, hp, alive, name] = row;
+      const [id, x, y, ang, hp, alive, name, frags] = row;
       if (id === this.myId) {
         // No position reconciliation: the host never simulates our player —
-        // its snapshot just echoes back our last reported transform. "Correcting"
-        // drift against that would teleport us backwards after any lag spike,
-        // tab backgrounding or queued pos messages. Movement is client-authoritative.
+        // its snapshot just echoes back our last reported transform. Movement
+        // is client-authoritative.
         continue;
       }
       let rm = this.remotes.find(r => r.id === id);
@@ -1194,6 +1729,7 @@ export class Game {
         this.remotes.push(rm);
       }
       rm.hp = hp; rm.alive = !!alive; rm.angle = ang;
+      if (typeof frags === 'number') rm.frags = frags;
       if (first || (rm.tx - x) * (rm.tx - x) + (rm.ty - y) * (rm.ty - y) > 4) {
         rm.x = rm.px = rm.rx = rm.tx = x;
         rm.y = rm.py = rm.ry = rm.ty = y;
@@ -1202,8 +1738,10 @@ export class Game {
       }
     }
     for (let i = 0; i < msg.es.length && i < this.enemies.length; i++) {
-      const [x, y, st, hp] = msg.es[i];
+      const [x, y, st, hp, hidden] = msg.es[i];
       const e = this.enemies[i];
+      e.inPlay = !hidden;
+      if (hidden) { e.state = ENTITY_DEAD; continue; }
       if (first) { e.x = x; e.y = y; }
       this.enTgtX[i] = x; this.enTgtY[i] = y;
       if (e.state < ENTITY_DYING) e.state = st;
@@ -1227,6 +1765,16 @@ export class Game {
     const remotes = this.remotes.slice(); // resetGame() empties the array in place
     this.resetGame();
     this.remotes = remotes;
+    if (this.mpMode === MODE_DM) {
+      // deathmatch: fresh scoreboard + a random starting spot
+      this.player.frags = 0; this.player.deaths = 0;
+      const pt = this.pickRespawnPoint();
+      this.player.x = pt.x; this.player.y = pt.y;
+      this.net!.send({
+        t: 'pos', x: +this.player.x.toFixed(2), y: +this.player.y.toFixed(2),
+        a: Math.round(this.player.angle),
+      });
+    }
     this.addMessage('NEW ROUND', 0xff60e060);
   }
 

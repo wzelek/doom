@@ -1,5 +1,5 @@
-import { PI, PLAYER_SPEED, KEY_TURN_SPEED, MAP_W, MAP_H, WEAPON_PISTOL } from './types.js';
-import { WALL_MAP } from './map.js';
+import { PI, PLAYER_SPEED, KEY_TURN_SPEED, WEAPON_PISTOL } from './types.js';
+import { solidAt } from './map.js';
 
 export class Player {
   x = 0; y = 0; angle = 0; speed = PLAYER_SPEED;
@@ -11,6 +11,7 @@ export class Player {
   bobPhase = 0; bobAmount = 0; moving = false;
   pitch = 0;               // vertical look offset in pixels (horizon shift)
   kills = 0; totalEnemies = 0;
+  frags = 0; deaths = 0;   // deathmatch scoreboard (persist across respawns)
   // Combat feedback / progression
   hurtTimer = 0;          // >0: i-frames after taking damage (drives red flash)
   ownsShotgun = true; ownsRocket = false; ownsPlasma = false; ownsBfg = false;
@@ -26,6 +27,7 @@ export class Player {
     this.bobPhase = 0; this.bobAmount = 0; this.moving = false;
     this.pitch = 0;
     this.kills = 0;
+    this.frags = 0; this.deaths = 0;
     this.hurtTimer = 0;
     this.ownsShotgun = true; this.ownsRocket = false; this.ownsPlasma = false; this.ownsBfg = false;
     this.shotsFired = 0; this.shotsHit = 0;
@@ -55,10 +57,9 @@ export class Player {
     const r = 0.3; // body radius — matches the player-vs-mob collision radius
     for (const dy of [-r, r]) {
       for (const dx of [-r, r]) {
-        const gx = Math.floor(nx + dx);
-        const gy = Math.floor(ny + dy);
-        if (gx < 0 || gx >= MAP_W || gy < 0 || gy >= MAP_H) return false;
-        if (WALL_MAP[gy][gx] > 0) return false;
+        // walls AND solid props (tree trunks) block movement
+        if (!solidAt(Math.floor(nx + dx), Math.floor(ny + dy))) continue;
+        return false;
       }
     }
     return true;

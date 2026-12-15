@@ -381,6 +381,26 @@ function genBarricade(): Texture {
   return t;
 }
 
+// 15. Hedge (dense leafy wall: layered greens, sun-lit tips, deep shade, berries)
+function genHedge(): Texture {
+  const t = newTex();
+  eachLogical((lx, ly) => {
+    let r = 58, g = 112, b = 42;
+    const n = (hash(lx, ly, 71) - 0.5) * 30;
+    r += n * 0.5; g += n; b += n * 0.4;
+    // broad tonal drift so leaves read in clumps, not noise
+    const m = (hash(lx >> 2, ly >> 2, 75) - 0.5) * 22;
+    r += m * 0.4; g += m * 0.8; b -= m * 0.3;
+    if (hash(lx, ly, 72) > 0.86) { r += 36; g += 32; b += 14; }        // sun-lit tips
+    else if (hash(lx, ly, 73) < 0.10) { r -= 16; g -= 22; b -= 8; }    // deep shade
+    if (hash(lx, ly, 74) > 0.965) { r = 178; g = 46; b = 54; }         // berry
+    for (let dy = 0; dy < B; dy++)
+      for (let dx = 0; dx < B; dx++)
+        px(t, lx * B + dx, ly * B + dy, r, g, b);
+  });
+  return t;
+}
+
 // Floor: grass (Minecraft grass top) — layered noise, dark blades and
 // sun-lit tips so close-up ground reads as meadow, not flat green.
 function genGrass(): Texture {
@@ -812,8 +832,9 @@ export function generateAllTextures() {
   gTextures[TEX_WALL_BASE + 11] = genCrate();
   gTextures[TEX_WALL_BASE + 12] = genBlock();
   gTextures[TEX_WALL_BASE + 13] = genBarricade();
+  gTextures[TEX_WALL_BASE + 14] = genHedge();
   // HD relief pass: chiselled bevel on every wall block
-  for (let i = 0; i < 14; i++) emboss(gTextures[TEX_WALL_BASE + i], 0.35);
+  for (let i = 0; i < 15; i++) emboss(gTextures[TEX_WALL_BASE + i], 0.35);
 
   // Enemies: 2 walk frames each (idle uses frame 0)
   for (let i = 0; i < NUM_SPRITE_TYPES; i++) {

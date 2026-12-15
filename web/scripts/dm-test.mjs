@@ -1,0 +1,268 @@
+// End-to-end DEATHMATCH test for the built web game.
+//
+// Host page loads with ?mode=dm (preselected deathmatch), joiner connects via
+// the manual LAN flow. The test then verifies the PvP loop:
+//   1. both sessions start in deathmatch mode (host + client agree)
+//   2. no monsters in deathmatch (pure PvP)
+//   3. host hitscan frags the client (client HP drops via phit)
+//   4. the kill does NOT end the game: client gets a death screen with an
+//      auto-respawn countdown, host scoreboard credits the frag
+//   5. client auto-respawns at a random spot after the countdown
+//   6. frag limit: reaching FRAG_LIMIT triggers the winner screen everywhere
+//
+// Like mp-test, RAF is unreliable for hidden headless pages, so the test
+// drives the simulation manually: update(1/60) on both pages per tick.
+//
+// Usage:  cd web && npm run build && node scripts/dm-test.mjs
+import puppeteer from 'puppeteer';
+import { createServer } from 'http';
+import { readFileSync } from 'fs';
+import { join, dirname } from 'path';
+import { fileURLToPath } from 'url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const DIST = join(ROOT, 'dist');
+const PORT = 8934;
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+let failures = 0;
+function check(name, ok, extra = '') {
+  console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${extra ? '  (' + extra + ')' : ''}`);
+  if (!ok) failures++;
+}
+
+const t0 = Date.now();
+const step = (m) => console.log(`+${((Date.now() - t0) / 1000).toFixed(1)}s  ${m}`);
+
+async function newPage(browser, label, url) {
+  const page = await browser.newPage();
+  await page.setViewport({ width: 1024, height: 768 });
+  page.on('pageerror', (e) => console.log(`[${label} pageerror]`, e.message));
+  await page.goto(url, { waitUntil: 'networkidle0', timeout: 15000 });
+  await sleep(500);
+  const has = await page.evaluate(() => !!window.game);
+  if (!has) throw new Error(`${label}: window.game missing`);
+  return page;
+}
+
+const value = (page, sel) => page.$eval(sel, (el) => el.value);
+const setValue = (page, sel, v) => page.$eval(sel, (el, v) => { el.value = v; }, v);
+
+async function main() {
+  const html = readFileSync(join(DIST, 'index.html'));
+  const server = createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/html' });
+    res.end(html);
+  });
+  await new Promise((r) => server.listen(PORT, r));
+
+  const browser = await puppeteer.launch({
+    headless: 'new',
+    protocolTimeout: 30000,
+    args: [
+      '--no-sandbox', '--disable-setuid-sandbox', '--disable-dev-shm-usage',
+      '--disable-background-timer-throttling',
+      '--disable-renderer-backgrounding',
+      '--disable-backgrounding-occluded-windows',
+      '--autoplay-policy=no-user-gesture-required',
+      '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader',
+    ],
+  });
+
+  try {
+    const host = await newPage(browser, 'host', `http://localhost:${PORT}/?mode=dm`);
+    const client = await newPage(browser, 'client', `http://localhost:${PORT}/`);
+    console.log('Both pages loaded.\n');
+
+    let manual = false;
+    const tick = async () => {
+      if (!manual) return;
+      for (const p of [host, client]) {
+        await p.evaluate(() => { window.game.update(1 / 60); });
+      }
+    };
+    const poll = async (page, fn, arg, timeoutMs = 8000) => {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        await tick();
+        if (await page.evaluate(fn, arg)) return true;
+        await sleep(5);
+      }
+      return false;
+    };
+
+    step('setting names');
+    await setValue(host, '#mp-name', 'HOSTY');
+    await setValue(client, '#mp-name', 'JOINER');
+
+    step('host: generating offer code');
+    await host.bringToFront();
+    await host.click('#btn-mp');
+    await host.click('#btn-host');
+    await host.waitForFunction(
+      () => document.getElementById('host-code').value.length > 50,
+      { timeout: 15000, polling: 200 },
+    );
+    const offer = await value(host, '#host-code');
+    check('host offer code generated', offer.length > 50, `${offer.length} chars`);
+
+    step('client: generating reply code');
+    await client.bringToFront();
+    await client.click('#btn-mp');
+    await client.click('#btn-join');
+    await setValue(client, '#join-code', offer);
+    await client.click('#btn-join-gen');
+    await client.waitForFunction(
+      () => document.getElementById('join-answer').value.length > 50,
+      { timeout: 15000, polling: 200 },
+    );
+    const answer = await value(client, '#join-answer');
+    check('client reply code generated', answer.length > 50);
+
+    step('host: connecting');
+    await host.bringToFront();
+    await setValue(host, '#host-answer', answer);
+    await host.click('#btn-host-connect');
+
+    step('waiting for both sessions to start');
+    await host.waitForFunction(
+      () => window.game.mpActive && window.game.mpHost && window.game.started,
+      { timeout: 20000, polling: 200 },
+    );
+    await client.waitForFunction(
+      () => window.game.mpActive && !window.game.mpHost && window.game.started,
+      { timeout: 20000, polling: 200 },
+    );
+    check('both sessions started (WebRTC connected)', true);
+
+    for (const p of [host, client]) {
+      await p.evaluate(() => {
+        const g = window.game;
+        g.started = false;
+        g.paused = false;
+        window.addEventListener('blur', () => { g.paused = false; });
+        document.addEventListener('visibilitychange', () => { if (document.hidden) g.paused = false; });
+      });
+    }
+    manual = true;
+
+    // ---- mode propagated ----
+    step('checking deathmatch mode');
+    const hostMode = await host.evaluate(() => window.game.mpMode);
+    const clientMode = await poll(client, () => window.game.mpMode === 2);
+    check('host is in DEATHMATCH mode', hostMode === 2, `mode=${hostMode}`);
+    check('client inherited DEATHMATCH from welcome', clientMode);
+    const noMobs = await host.evaluate(() => window.game.enemies.every((e) => !e.inPlay));
+    check('deathmatch spawns no monsters', noMobs);
+
+    // ---- line up host and client on an open lane ----
+    step('lining up the duel');
+    const lane = await host.evaluate(() => {
+      const g = window.game;
+      for (let y = 2; y < 62; y++)
+        for (let x = 2; x < 58; x++) {
+          let ok = true;
+          for (let dx = 0; dx <= 4; dx++)
+            if (!g.player.canMoveTo(x + dx + 0.5, y + 0.5)) { ok = false; break; }
+          if (ok) return { x, y };
+        }
+      return null;
+    });
+    check('found an open duel lane', !!lane, JSON.stringify(lane));
+    await host.evaluate((l) => {
+      const g = window.game;
+      g.player.x = l.x + 0.5; g.player.y = l.y + 0.5;
+      g.player.angle = 0; g.player.pitch = 0;
+      g.player.currentWeapon = 1; g.player.shootTimer = 0; g.player.ammo = 90;
+    }, lane);
+    await client.evaluate((l) => {
+      const g = window.game;
+      g.player.x = l.x + 4.5; g.player.y = l.y + 0.5;
+      g.player.angle = 180;
+    }, lane);
+    // let the client's transform reach the host
+    const lined = await poll(host, (l) => {
+      const r = window.game.remotes.find((r) => r.name === 'JOINER');
+      return r && Math.abs(r.x - (l.x + 4.5)) < 0.3 && r.alive;
+    }, lane);
+    check('host tracks the joiner on the lane', lined);
+
+    // ---- hitscan PvP: host shoots the client ----
+    step('PvP damage test');
+    await host.evaluate(() => { window.game.player.shootTimer = 0; window.game.shoot(); });
+    const hitOk = await poll(client, () => window.game.player.health < 100);
+    const cHp = await client.evaluate(() => window.game.player.health);
+    check('PvP: client takes hitscan damage from the host', hitOk, `hp=${cHp}`);
+
+    // ---- the kill does not end the game: auto respawn ----
+    step('kill + auto-respawn test');
+    await host.evaluate(() => {
+      const g = window.game;
+      const r = g.remotes.find((r) => r.name === 'JOINER');
+      if (r) r.hp = 10;             // host is authoritative: line up the kill
+      g.player.shootTimer = 0;
+      g.shoot();
+    });
+    const deadOk = await poll(client, () => window.game.deathScreen === true);
+    check('client death screen (game keeps running)', deadOk);
+    const countdown = await client.evaluate(() => window.game.respawnTimer > 0);
+    check('client has an auto-respawn countdown', countdown);
+    const fragOk = await poll(host, () => {
+      const r = window.game.remotes.find((r) => r.name === 'JOINER');
+      return r && !r.alive && window.game.player.frags === 1;
+    });
+    const hostFrag = await host.evaluate(() => window.game.player.frags);
+    check('host scoreboard credits the frag', fragOk && hostFrag === 1, `frags=${hostFrag}`);
+    // ~3 s of manual ticks -> countdown expires -> respawn at a random spot
+    for (let i = 0; i < 200; i++) await tick();
+    const respOk = await poll(client, () =>
+      !window.game.deathScreen && window.game.player.health === 100);
+    const hostSeesAlive = await poll(host, () => {
+      const r = window.game.remotes.find((r) => r.name === 'JOINER');
+      return r && r.alive === true && r.hp === 100;
+    });
+    check('client auto-respawned (random spot), host agrees', respOk && hostSeesAlive);
+
+    // ---- frag limit ends the match ----
+    step('frag limit test');
+    // the respawn dropped the client somewhere random — line it up again
+    await client.evaluate((l) => {
+      const g = window.game;
+      g.player.x = l.x + 4.5; g.player.y = l.y + 0.5;
+      g.player.angle = 180;
+    }, lane);
+    const relined = await poll(host, (l) => {
+      const r = window.game.remotes.find((r) => r.name === 'JOINER');
+      return r && Math.abs(r.x - (l.x + 4.5)) < 0.3 && r.alive;
+    }, lane);
+    check('joiner back on the lane after respawn', relined);
+    await host.evaluate(() => {
+      const g = window.game;
+      g.player.frags = 14;                    // one frag from the limit
+      const r = g.remotes.find((r) => r.name === 'JOINER');
+      if (r) r.hp = 10;
+      g.player.shootTimer = 0;
+      g.shoot();
+    });
+    const winOk = await poll(client, () =>
+      window.game.victoryScreen === true && window.game.winnerName === 'HOSTY');
+    check('frag limit triggers the winner screen on the client', winOk);
+    const hostWin = await host.evaluate(() =>
+      window.game.victoryScreen === true && window.game.winnerName === 'HOSTY');
+    check('host shows the winner screen too', hostWin);
+
+    console.log(failures === 0
+      ? '\nALL DEATHMATCH CHECKS PASSED'
+      : `\n${failures} CHECK(S) FAILED`);
+    process.exitCode = failures === 0 ? 0 : 1;
+  } catch (err) {
+    console.error('TEST ERROR:', err);
+    process.exitCode = 1;
+  } finally {
+    await browser.close();
+    server.close();
+  }
+}
+
+main();

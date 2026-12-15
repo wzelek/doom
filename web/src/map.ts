@@ -1,91 +1,519 @@
-import { MAP_W, MAP_H, WALL_STONE, WALL_CRATE, WALL_BLOCK, WALL_BARRICADE } from './types.js';
+// World map: a 64x64 open world made of four districts around a central plaza.
+//
+//   NW  brick fortress compound (rooms, keep, gates)
+//   NE  lava fields (molten blobs, ruins, a metal bunker)
+//   SW  forest glades (hedge mazes, wooden shacks, dense 3D vegetation)
+//   SE  industrial yard (concrete/metal buildings, crates, grates)
+//   +   central plaza, ring corridor along the border, open battle fields
+//
+// The grid is built in code (deterministic), then validated: a flood fill from
+// the player start proves every spawn / respawn point is reachable, and solid
+// props (tree trunks) are connectivity-checked exactly like scattered crates.
+// Note: the C++ port keeps its own classic 32x32 level — the web edition has
+// grown its own world.
 
-export const WALL_MAP: number[][] = [
-  [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
-  [1,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,0,0,3,0,0,1],
-  [1,0,0,4,0,0,0,0,0,0,1,0,0,0,2,2,2,0,0,0,0,0,0,10,0,3,0,0,0,0,0,1],
-  [1,0,0,4,0,0,0,0,0,0,0,0,0,0,2,2,2,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-  [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,9,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-  [1,0,0,0,0,0,0,0,0,0,1,0,9,0,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,0,0,1],
-  [1,0,0,0,0,0,0,4,0,0,1,0,0,0,0,0,0,0,0,2,2,2,0,0,0,3,0,0,0,0,0,1],
-  [1,0,0,0,0,0,0,0,0,0,1,0,0,10,0,0,0,0,0,2,2,2,0,0,0,3,3,0,0,0,0,1],
-  [1,1,1,1,0,0,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,3,0,0,3,3,3],
-  [1,0,0,0,0,0,0,0,0,0,0,1,1,0,0,1,1,1,1,1,1,0,0,1,1,1,0,0,0,0,0,1],
-  [1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1],
-  [1,0,0,0,0,0,0,0,0,0,0,1,0,10,0,0,0,0,0,0,0,0,10,0,0,1,0,0,0,0,0,1],
-  [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,3,0,0,0,0,1],
-  [1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1],
-  [1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,11,11,11,11,11,11,0,0,0,0,0,0,0,0,0,0,1],
-  [1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-  [1,0,0,0,0,0,0,0,0,0,0,1,0,9,0,0,0,0,0,0,0,0,9,0,0,1,0,0,5,0,0,1],
-  [1,0,0,0,0,0,0,0,0,0,0,1,0,0,0,11,11,11,11,11,11,0,0,0,0,1,0,0,0,0,0,1],
-  [1,1,1,0,0,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1],
-  [1,0,0,0,0,0,0,0,3,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,3,1],
-  [1,0,0,0,0,0,0,0,3,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1],
-  [1,0,0,0,0,0,0,0,3,0,0,0,0,10,0,0,0,0,0,0,0,0,10,0,0,1,0,0,0,0,0,1],
-  [1,0,3,0,0,0,3,0,3,0,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0,0,0,1],
-  [1,0,0,0,0,0,0,0,3,0,0,1,1,1,1,1,1,0,0,1,1,1,1,1,1,1,0,0,0,0,0,1],
-  [1,0,0,0,0,0,0,0,3,9,9,9,9,9,9,9,9,0,0,9,9,9,9,0,0,6,6,6,0,6,6,6],
-  [1,0,0,0,0,0,0,0,3,9,0,0,0,10,0,0,0,0,0,0,10,0,9,0,0,6,0,0,0,0,0,1],
-  [1,0,0,0,0,0,0,0,3,9,0,0,9,0,0,0,8,0,0,0,0,0,9,0,0,6,0,0,0,0,0,1],
-  [1,0,3,0,0,0,0,0,3,9,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-  [1,0,0,0,0,0,0,0,3,9,0,9,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1],
-  [1,0,0,0,0,0,0,0,3,9,0,0,0,0,0,0,0,0,0,9,0,0,9,0,0,6,0,0,0,0,0,1],
-  [1,0,0,0,0,0,0,0,3,9,0,0,0,0,0,0,0,0,0,0,0,0,9,0,0,6,0,0,0,0,0,1],
-  [1,1,1,1,1,1,1,1,1,9,1,1,1,1,1,1,1,1,1,1,1,1,9,1,1,6,1,1,1,1,1,1],
+import {
+  MAP_W, MAP_H,
+  WALL_STONE, WALL_BRICK, WALL_METAL, WALL_WOOD, WALL_CONCRETE, WALL_GRATE,
+  WALL_DOOR, WALL_CORNER_OUT, WALL_TALL, WALL_LAVA,
+  WALL_CRATE, WALL_BLOCK, WALL_BARRICADE, WALL_HEDGE,
+} from './types.js';
+
+export const PLAYER_START = { x: 31.5, y: 58.5, angle: 270 };
+
+type Grid = number[][];
+
+// ---- small build helpers ----------------------------------------------------
+
+function blank(): Grid {
+  return Array.from({ length: MAP_H }, () => new Array(MAP_W).fill(0));
+}
+
+function fill(g: Grid, x0: number, y0: number, x1: number, y1: number, v: number) {
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++)
+      if (x >= 0 && x < MAP_W && y >= 0 && y < MAP_H) g[y][x] = v;
+}
+
+function hollowRect(g: Grid, x0: number, y0: number, x1: number, y1: number, v: number) {
+  fill(g, x0, y0, x1, y0, v);
+  fill(g, x0, y1, x1, y1, v);
+  fill(g, x0, y0, x0, y1, v);
+  fill(g, x1, y0, x1, y1, v);
+}
+
+function carve(g: Grid, x: number, y: number) {
+  if (x >= 0 && x < MAP_W && y >= 0 && y < MAP_H) g[y][x] = 0;
+}
+
+// Deterministic LCG (same family as the old scatter seed)
+function makeRng(seed: number) {
+  let s = seed >>> 0;
+  const next = () => (s = (Math.imul(s, 1103515245) + 12345) >>> 0);
+  return {
+    f: () => (next() >>> 8) / 16777216,          // float in [0,1)
+    i: (n: number) => (next() >>> 8) % n,        // int in [0,n)
+  };
+}
+
+// Cells that must always stay walkable (gates, doors): no scatter, no props.
+const PROTECTED: [number, number][] = [
+  // fortress gates
+  [13, 24], [14, 24], [15, 24], [26, 12], [26, 13], [26, 14],
+  // fortress room doors
+  [8, 10], [21, 10], [8, 17], [21, 17],
+  // forest glade gaps
+  [7, 46], [8, 46], [15, 42], [10, 53], [17, 49], [18, 49], [19, 57], [23, 48],
+  // industrial doors
+  [43, 47], [44, 47], [52, 43], [43, 52], [51, 52], [56, 48],
+  // bunker door
+  [55, 6],
 ];
 
+// ---- base layout --------------------------------------------------------------
+
+function buildBase(): Grid {
+  const g = blank();
+
+  // border wall
+  fill(g, 0, 0, MAP_W - 1, 0, WALL_STONE);
+  fill(g, 0, MAP_H - 1, MAP_W - 1, MAP_H - 1, WALL_STONE);
+  fill(g, 0, 0, 0, MAP_H - 1, WALL_STONE);
+  fill(g, MAP_W - 1, 0, MAP_W - 1, MAP_H - 1, WALL_STONE);
+
+  // ---- NW fortress (brick compound, x3..26 y3..24) ----
+  hollowRect(g, 3, 3, 26, 24, WALL_BRICK);
+  // stone corner towers
+  fill(g, 3, 3, 4, 4, WALL_STONE);
+  fill(g, 25, 3, 26, 4, WALL_STONE);
+  fill(g, 3, 23, 4, 24, WALL_STONE);
+  fill(g, 25, 23, 26, 24, WALL_STONE);
+  // gates: south + east, framed with door texture
+  fill(g, 13, 24, 15, 24, 0);
+  fill(g, 26, 12, 26, 14, 0);
+  g[24][12] = WALL_DOOR; g[24][16] = WALL_DOOR;
+  g[11][26] = WALL_DOOR; g[15][26] = WALL_DOOR;
+  // four interior rooms
+  hollowRect(g, 6, 6, 11, 10, WALL_BRICK);
+  carve(g, 8, 10); g[10][7] = WALL_DOOR; g[10][9] = WALL_DOOR;
+  hollowRect(g, 19, 6, 24, 10, WALL_METAL);
+  carve(g, 21, 10); g[10][20] = WALL_DOOR; g[10][22] = WALL_DOOR;
+  hollowRect(g, 6, 17, 11, 22, WALL_METAL);
+  carve(g, 8, 17); g[17][7] = WALL_DOOR; g[17][9] = WALL_DOOR;
+  hollowRect(g, 19, 17, 24, 22, WALL_BRICK);
+  carve(g, 21, 17); g[17][20] = WALL_DOOR; g[17][22] = WALL_DOOR;
+  // central keep: log pillars around a block altar
+  g[11][13] = WALL_TALL; g[11][18] = WALL_TALL;
+  g[16][13] = WALL_TALL; g[16][18] = WALL_TALL;
+  fill(g, 15, 13, 16, 14, WALL_BLOCK);
+  // cobble courtyard accents
+  g[12][12] = WALL_CORNER_OUT; g[15][17] = WALL_CORNER_OUT;
+
+  // ---- NE lava fields (x37..60 y3..24) ----
+  const blob = (cx: number, cy: number, rx: number, ry: number) => {
+    for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++)
+      for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
+        const dx = (x - cx) / rx, dy = (y - cy) / ry;
+        if (dx * dx + dy * dy <= 1 && x > 1 && x < MAP_W - 2 && y > 1 && y < MAP_H - 2)
+          g[y][x] = WALL_LAVA;
+      }
+  };
+  blob(43, 8, 3.4, 2.6);
+  blob(54, 10, 2.6, 3.2);
+  blob(46, 19, 3.6, 2.2);
+  blob(57, 20, 2.2, 2.8);
+  // stone ruins
+  fill(g, 39, 13, 43, 13, WALL_STONE); carve(g, 41, 13);
+  fill(g, 50, 15, 50, 19, WALL_STONE); carve(g, 50, 17);
+  fill(g, 58, 5, 60, 5, WALL_STONE);
+  // metal bunker (plasma gun stashed inside)
+  hollowRect(g, 55, 4, 59, 8, WALL_METAL);
+  carve(g, 55, 6); g[5][55] = WALL_DOOR; g[7][55] = WALL_DOOR;
+  // scattered log pillars (deterministic, never on lava)
+  const rngP = makeRng(0x10975);
+  let pillars = 0;
+  for (let attempt = 0; attempt < 400 && pillars < 9; attempt++) {
+    const x = 37 + rngP.i(24), y = 3 + rngP.i(22);
+    if (g[y][x] !== 0) continue;
+    let nearLava = false;
+    for (let dy = -1; dy <= 1 && !nearLava; dy++)
+      for (let dx = -1; dx <= 1; dx++)
+        if (g[y + dy]?.[x + dx] === WALL_LAVA) { nearLava = true; break; }
+    if (nearLava) continue;
+    g[y][x] = WALL_TALL; pillars++;
+  }
+
+  // ---- SW forest (x3..26 y39..60): hedge glades + shacks ----
+  hollowRect(g, 5, 41, 11, 46, WALL_HEDGE);
+  carve(g, 7, 46); carve(g, 8, 46);
+  hollowRect(g, 15, 40, 22, 45, WALL_HEDGE);
+  carve(g, 15, 42);
+  hollowRect(g, 4, 50, 10, 56, WALL_HEDGE);
+  carve(g, 10, 53);
+  hollowRect(g, 14, 49, 21, 55, WALL_HEDGE);
+  carve(g, 17, 49); carve(g, 18, 49);
+  // loose hedge fragments
+  fill(g, 3, 47, 6, 47, WALL_HEDGE);
+  fill(g, 24, 47, 26, 47, WALL_HEDGE);
+  fill(g, 12, 58, 15, 58, WALL_HEDGE);
+  // wooden shacks
+  hollowRect(g, 17, 57, 21, 60, WALL_WOOD);
+  carve(g, 19, 57); g[57][18] = WALL_DOOR; g[57][20] = WALL_DOOR;
+  hollowRect(g, 23, 47, 26, 50, WALL_WOOD);
+  carve(g, 23, 48); g[47][23] = WALL_DOOR; g[49][23] = WALL_DOOR;
+
+  // ---- SE industrial (x37..60 y39..60) ----
+  hollowRect(g, 40, 42, 47, 47, WALL_CONCRETE);
+  carve(g, 43, 47); carve(g, 44, 47); g[47][42] = WALL_DOOR; g[47][45] = WALL_DOOR;
+  hollowRect(g, 52, 41, 58, 46, WALL_CONCRETE);
+  carve(g, 52, 43); g[42][52] = WALL_GRATE; g[44][52] = WALL_GRATE;
+  hollowRect(g, 41, 52, 46, 58, WALL_CONCRETE);
+  carve(g, 43, 52); g[52][42] = WALL_DOOR; g[52][44] = WALL_DOOR;
+  hollowRect(g, 51, 50, 58, 56, WALL_METAL);
+  carve(g, 51, 52); g[51][51] = WALL_GRATE; g[53][51] = WALL_GRATE;
+  // container stacks + dock + grate fence
+  fill(g, 38, 48, 39, 49, WALL_CRATE);
+  fill(g, 59, 58, 60, 59, WALL_CRATE);
+  fill(g, 47, 48, 48, 48, WALL_BLOCK);
+  fill(g, 54, 48, 58, 48, WALL_GRATE); carve(g, 56, 48);
+
+  // ---- central plaza (x27..36 y27..36): pillars + altar ----
+  g[28][28] = WALL_TALL; g[28][35] = WALL_TALL;
+  g[35][28] = WALL_TALL; g[35][35] = WALL_TALL;
+  fill(g, 31, 31, 32, 32, WALL_BLOCK);
+
+  return g;
+}
+
+// ---- scattered cover (crates / blocks / barricades) ---------------------------
+// Deterministic sprinkle over open cells with a flood-fill connectivity guard,
+// so no placement can ever wall off a region of the level.
+
+function scatterObstacles(g: Grid) {
+  const rng = makeRng(0x5eedc0de);
+  const sx = PLAYER_START.x | 0, sy = PLAYER_START.y | 0;
+
+  const countReachable = (): number => {
+    const seen = new Uint8Array(MAP_W * MAP_H);
+    const stack: number[] = [sy * MAP_W + sx];
+    seen[sy * MAP_W + sx] = 1;
+    let count = 1;
+    while (stack.length > 0) {
+      const idx = stack.pop() as number;
+      const cx = idx % MAP_W, cy = (idx / MAP_W) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || nx >= MAP_W || ny < 0 || ny >= MAP_H) continue;
+        const ni = ny * MAP_W + nx;
+        if (seen[ni] || g[ny][nx] > 0) continue;
+        seen[ni] = 1; count++;
+        stack.push(ni);
+      }
+    }
+    return count;
+  };
+
+  const TARGET = 120;
+  let placed = 0;
+  for (let attempt = 0; attempt < 3000 && placed < TARGET; attempt++) {
+    const cx = rng.i(MAP_W), cy = rng.i(MAP_H);
+    if (g[cy][cx] !== 0) continue;
+    // keep the player start area clear
+    if (Math.abs(cx - sx) <= 2 && Math.abs(cy - sy) <= 2) continue;
+    // never clog a gate/door
+    if (PROTECTED.some(([px, py]) => px === cx && py === cy)) continue;
+    // obstacles stay sparse: none within Chebyshev distance 1 of another
+    let near = false;
+    for (let dy = -1; dy <= 1 && !near; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx, ny = cy + dy;
+        if (nx >= 0 && nx < MAP_W && ny >= 0 && ny < MAP_H && g[ny][nx] >= WALL_CRATE) {
+          near = true; break;
+        }
+      }
+    }
+    if (near) continue;
+    const before = countReachable();
+    const type = [WALL_CRATE, WALL_BLOCK, WALL_BARRICADE][rng.i(3)];
+    g[cy][cx] = type;
+    // revert only if the placement sealed off *other* cells (a true cut vertex)
+    if (countReachable() < before - 1) g[cy][cx] = 0;
+    else placed++;
+  }
+}
+
+// ---- vegetation props (3D trees / bushes / rocks / flowers) -------------------
+// Rendered as real geometry in scene3d.ts (not grid cubes). Tree trunks are
+// solid (registered in PROP_SOLID, connectivity-checked); everything else is
+// decorative and walk-through.
+
+export interface Prop {
+  x: number; y: number;   // world position (cell centre)
+  type: number;           // 0 broadleaf tree, 1 pine, 2 bush, 3 rock, 4 flower
+  v: number;              // per-prop random 0..1 (colour/scale jitter)
+  s: number;              // scale multiplier
+  r: number;              // rotation (radians)
+}
+
+export const PROPS: Prop[] = [];
+export const PROP_SOLID = new Uint8Array(MAP_W * MAP_H); // 1 = trunk blocks movement
+
+export function solidAt(gx: number, gy: number): boolean {
+  if (gx < 0 || gx >= MAP_W || gy < 0 || gy >= MAP_H) return true;
+  return WALL_MAP[gy][gx] > 0 || PROP_SOLID[gy * MAP_W + gx] === 1;
+}
+
+function placeProps(g: Grid) {
+  const rng = makeRng(0xB5070DE);
+  const occupied = new Uint8Array(MAP_W * MAP_H);   // any prop on this cell
+  const taken = new Uint8Array(MAP_W * MAP_H);      // spawn / protected cell
+
+  const markTaken = (x: number, y: number) => {
+    if (x >= 0 && x < MAP_W && y >= 0 && y < MAP_H) taken[y * MAP_W + x] = 1;
+  };
+  for (const [x, y] of ENEMY_SPAWNS) markTaken(x, y);
+  for (const [x, y] of PICKUP_SPAWNS) markTaken(x, y);
+  for (const [x, y] of RESPAWN_POINTS) markTaken(x, y);
+  for (const [x, y] of PROTECTED) markTaken(x, y);
+  // keep the player start + immediate surroundings clear
+  const sx = PLAYER_START.x | 0, sy = PLAYER_START.y | 0;
+  for (let dy = -2; dy <= 2; dy++)
+    for (let dx = -2; dx <= 2; dx++) markTaken(sx + dx, sy + dy);
+
+  const canPlace = (x: number, y: number, solid: boolean, spacing: number): boolean => {
+    if (x < 1 || x >= MAP_W - 1 || y < 1 || y >= MAP_H - 1) return false;
+    if (g[y][x] !== 0 || occupied[y * MAP_W + x] || taken[y * MAP_W + x]) return false;
+    for (let dy = -spacing; dy <= spacing; dy++)
+      for (let dx = -spacing; dx <= spacing; dx++)
+        if (occupied[(y + dy) * MAP_W + (x + dx)]) return false;
+    return true;
+  };
+
+  const tryPlace = (zone: [number, number, number, number], type: number,
+                    solid: boolean, spacing: number, count: number,
+                    sMin: number, sMax: number) => {
+    const [x0, y0, x1, y1] = zone;
+    let placed = 0;
+    for (let attempt = 0; attempt < count * 60 && placed < count; attempt++) {
+      const x = x0 + rng.i(x1 - x0 + 1), y = y0 + rng.i(y1 - y0 + 1);
+      if (!canPlace(x, y, solid, spacing)) continue;
+      if (solid && !trunkKeepsMapConnected(g, x, y)) continue;
+      PROPS.push({
+        x: x + 0.5, y: y + 0.5, type,
+        v: rng.f(), s: sMin + rng.f() * (sMax - sMin), r: rng.f() * Math.PI * 2,
+      });
+      occupied[y * MAP_W + x] = 1;
+      if (solid) PROP_SOLID[y * MAP_W + x] = 1;
+      placed++;
+    }
+  };
+
+  // forest: dense vegetation
+  const forest: [number, number, number, number] = [3, 39, 26, 60];
+  tryPlace(forest, 0, true, 2, 16, 0.85, 1.3);   // broadleaf trees
+  tryPlace(forest, 1, true, 2, 10, 0.8, 1.25);   // pines
+  tryPlace(forest, 2, false, 1, 20, 0.7, 1.3);   // bushes
+  tryPlace(forest, 3, false, 1, 5, 0.7, 1.4);    // rocks
+  tryPlace(forest, 4, false, 1, 12, 0.8, 1.2);   // flowers
+  // lava fields: rocky, a few hardy trees
+  const lava: [number, number, number, number] = [37, 3, 60, 24];
+  tryPlace(lava, 3, false, 1, 12, 0.7, 1.5);
+  tryPlace(lava, 2, false, 1, 6, 0.7, 1.1);
+  tryPlace(lava, 4, false, 1, 3, 0.8, 1.0);
+  tryPlace(lava, 0, true, 2, 2, 0.8, 1.1);
+  // industrial: rocks + sparse greenery
+  const ind: [number, number, number, number] = [37, 39, 60, 60];
+  tryPlace(ind, 3, false, 1, 9, 0.7, 1.4);
+  tryPlace(ind, 2, false, 1, 5, 0.7, 1.1);
+  tryPlace(ind, 1, true, 2, 2, 0.8, 1.15);
+  // open fields / corridors / ring: light scatter
+  const fields: [number, number, number, number][] = [
+    [27, 3, 36, 24],    // north-central field
+    [1, 25, 26, 38],    // west corridor
+    [37, 25, 62, 38],   // east field
+    [27, 37, 36, 62],   // south-central field (around the start)
+    [1, 1, 62, 2],      // ring north
+    [1, 61, 62, 62],    // ring south
+    [1, 3, 2, 60],      // ring west
+    [61, 3, 62, 60],    // ring east
+    [3, 3, 26, 24],     // fortress grounds (inside the walls too)
+  ];
+  for (const z of fields) {
+    tryPlace(z, 0, true, 2, 2, 0.85, 1.2);
+    tryPlace(z, 2, false, 1, 4, 0.7, 1.2);
+    tryPlace(z, 3, false, 1, 2, 0.7, 1.2);
+    tryPlace(z, 4, false, 1, 3, 0.8, 1.1);
+  }
+}
+
+// Would marking (x,y) as a solid trunk keep every start-reachable cell reachable?
+// Compares against the reachable count BEFORE this trunk (like the crate
+// scatter): the trunk's own cell leaves the set, anything more is a cut.
+function trunkKeepsMapConnected(g: Grid, x: number, y: number): boolean {
+  const before = countReachableFromStart(g);
+  PROP_SOLID[y * MAP_W + x] = 1;
+  const ok = countReachableFromStart(g) >= before - 1;
+  if (!ok) PROP_SOLID[y * MAP_W + x] = 0;
+  return ok;
+}
+
+function countReachableFromStart(g: Grid): number {
+  const sx = PLAYER_START.x | 0, sy = PLAYER_START.y | 0;
+  const seen = new Uint8Array(MAP_W * MAP_H);
+  const stack: number[] = [sy * MAP_W + sx];
+  seen[sy * MAP_W + sx] = 1;
+  let count = 1;
+  while (stack.length > 0) {
+    const idx = stack.pop() as number;
+    const cx = idx % MAP_W, cy = (idx / MAP_W) | 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = cx + dx, ny = cy + dy;
+      if (nx < 0 || nx >= MAP_W || ny < 0 || ny >= MAP_H) continue;
+      const ni = ny * MAP_W + nx;
+      if (seen[ni] || g[ny][nx] > 0 || PROP_SOLID[ni]) continue;
+      seen[ni] = 1; count++;
+      stack.push(ni);
+    }
+  }
+  return count;
+}
+
+let REACH_BASELINE = 0;
+void REACH_BASELINE; // (kept for debug tooling; connectivity compares live counts)
+
+// ---- spawn tables --------------------------------------------------------------
+
+// Enemy spawn points spread over every district ([x, y, enemyType]).
 export const ENEMY_SPAWNS: [number, number, number][] = [
-  [12, 3, 0],
-  [20, 4, 0],
-  [17, 6, 2],
-  [28, 5, 5],
-  [28, 12, 6],
-  [14, 12, 0],
-  [20, 20, 2],
-  [17, 19, 3],
-  [5, 12, 6],
-  [4, 25, 5],
-  [13, 27, 3],
-  [19, 26, 4],
-  [16, 29, 7],
-  [28, 27, 4],
-  [23, 26, 2],
-  [10, 21, 0],
+  // fortress + approaches
+  [8, 8, 0], [21, 8, 2], [8, 20, 5], [21, 20, 3], [14, 14, 0],
+  [14, 26, 6], [28, 13, 2],
+  // lava fields
+  [39, 5, 0], [49, 7, 2], [52, 3, 1], [40, 16, 6], [50, 14, 3],
+  [59, 14, 2], [44, 23, 0], [53, 23, 5], [56, 7, 7], [52, 18, 4],
+  // forest
+  [8, 44, 0], [19, 43, 2], [7, 53, 3], [17, 52, 6], [19, 59, 5],
+  [10, 60, 0], [25, 48, 2], [16, 44, 4],
+  // plaza + fields + ring
+  [30, 30, 0], [34, 32, 2], [31, 20, 0], [32, 45, 0], [20, 31, 6],
+  [45, 30, 3], [61, 32, 0], [20, 2, 5],
+  // industrial
+  [43, 44, 2], [55, 43, 3], [43, 55, 6], [54, 53, 7], [48, 49, 0],
+  [39, 60, 0], [60, 40, 5],
 ];
 export const NUM_ENEMY_SPAWNS = ENEMY_SPAWNS.length;
 
+// Pickup spawn points ([x, y, pickupType]).
 export const PICKUP_SPAWNS: [number, number, number][] = [
-  [7, 2, 1],
-  [2, 6, 3],
-  [15, 5, 3],
-  [23, 4, 1],
-  [28, 2, 5],
-  [27, 5, 8],
-  [29, 5, 8],
-  [30, 22, 1],
-  [12, 11, 2],
-  [21, 11, 3],
-  [12, 21, 1],
-  [21, 21, 2],
-  [9, 21, 2],
-  [10, 22, 3],
-  [4, 21, 4],
-  [2, 24, 7],
-  [6, 28, 7],
-  [1, 30, 1],
-  [16, 28, 6],
-  [14, 27, 9],
-  [18, 29, 9],
-  [11, 30, 1],
-  [20, 30, 3],
-  [27, 27, 1],
-  [29, 27, 2],
-  [28, 29, 3],
-  [23, 25, 1],
-  [24, 29, 2],
+  // fortress
+  [5, 4, 1], [24, 4, 3], [5, 22, 2], [24, 22, 3], [15, 15, 4],
+  [16, 12, 6], [12, 8, 7], [20, 20, 8],
+  // lava fields + bunker
+  [38, 4, 3], [50, 8, 1], [58, 16, 2], [44, 21, 3], [57, 6, 5], [39, 10, 8],
+  // forest
+  [6, 44, 1], [20, 42, 3], [8, 55, 2], [16, 53, 3], [19, 58, 1],
+  [25, 49, 4], [11, 58, 7], [4, 40, 3],
+  // industrial
+  [41, 43, 3], [46, 46, 1], [53, 42, 2], [57, 45, 3], [42, 53, 4],
+  [45, 57, 7], [52, 51, 5], [57, 55, 9], [55, 52, 3], [38, 50, 3],
+  // plaza
+  [31, 28, 1], [32, 35, 2], [29, 32, 3], [34, 31, 3],
+  // fields + ring
+  [10, 32, 1], [45, 28, 1], [55, 33, 2], [31, 50, 3], [28, 57, 1],
+  [61, 20, 3], [20, 1, 3], [45, 1, 1], [62, 50, 2], [10, 62, 3], [2, 30, 2],
+  [61, 8, 1],
 ];
 export const NUM_PICKUP_SPAWNS = PICKUP_SPAWNS.length;
+
+// Respawn points (deathmatch / survival): spread across the whole world.
+export const RESPAWN_POINTS: [number, number][] = [
+  // fortress
+  [7, 7], [23, 7], [7, 21], [23, 21], [14, 12], [17, 15], [14, 26], [27, 13], [4, 26],
+  // lava fields
+  [38, 3], [60, 3], [38, 24], [60, 24], [45, 12], [52, 20], [47, 5],
+  // forest
+  [4, 39], [26, 39], [4, 60], [26, 60], [13, 47], [22, 57],
+  // industrial
+  [38, 40], [60, 40], [38, 60], [60, 60], [48, 45], [49, 55], [40, 50],
+  // plaza + fields + ring
+  [29, 29], [34, 34], [31, 34], [29, 31], [10, 30], [20, 35], [45, 32],
+  [55, 30], [31, 48], [33, 55], [28, 55], [35, 50], [15, 28], [50, 27],
+  [61, 45], [2, 45], [32, 10], [58, 30],
+];
+
+// ---- world assembly -------------------------------------------------------------
+
+function buildWorld(): Grid {
+  const g = buildBase();
+  scatterObstacles(g);
+  // never bury a spawn inside fresh cover
+  for (const list of [ENEMY_SPAWNS, PICKUP_SPAWNS, RESPAWN_POINTS]) {
+    for (const [sx, sy] of list) {
+      if (sx >= 0 && sx < MAP_W && sy >= 0 && sy < MAP_H && g[sy][sx] >= WALL_CRATE)
+        g[sy][sx] = 0;
+    }
+  }
+  // baseline reachability from the start (with trunks = none placed yet)
+  REACH_BASELINE = countReachableFromStart(g);
+  placeProps(g);
+  repairWorld(g);
+  return g;
+}
+
+// Final safety net: any spawn / respawn / start cell that ended up solid is
+// cleared (and its trunk removed) so no mode can ever trap a player or a mob.
+function repairWorld(g: Grid) {
+  const sx = PLAYER_START.x | 0, sy = PLAYER_START.y | 0;
+  const cells: [number, number][] = [[sx, sy]];
+  for (const list of [ENEMY_SPAWNS, PICKUP_SPAWNS, RESPAWN_POINTS])
+    for (const [x, y] of list) cells.push([x, y]);
+  for (const [x, y] of cells) {
+    if (x < 0 || x >= MAP_W || y < 0 || y >= MAP_H) continue;
+    if (g[y][x] > 0) g[y][x] = 0;
+    if (PROP_SOLID[y * MAP_W + x]) {
+      PROP_SOLID[y * MAP_W + x] = 0;
+      const pi = PROPS.findIndex(p => (p.x | 0) === x && (p.y | 0) === y);
+      if (pi >= 0) PROPS.splice(pi, 1);
+    }
+  }
+}
+
+export const WALL_MAP: Grid = buildWorld();
+
+// BFS reachability check used by scripts/map-check.mjs and the dev console.
+export function validateWorld(): string[] {
+  const issues: string[] = [];
+  const seen = new Uint8Array(MAP_W * MAP_H);
+  const sx = PLAYER_START.x | 0, sy = PLAYER_START.y | 0;
+  if (solidAt(sx, sy)) issues.push(`start cell (${sx},${sy}) is solid`);
+  const stack: number[] = [sy * MAP_W + sx];
+  seen[sy * MAP_W + sx] = 1;
+  while (stack.length > 0) {
+    const idx = stack.pop() as number;
+    const cx = idx % MAP_W, cy = (idx / MAP_W) | 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = cx + dx, ny = cy + dy;
+      if (nx < 0 || nx >= MAP_W || ny < 0 || ny >= MAP_H) continue;
+      const ni = ny * MAP_W + nx;
+      if (seen[ni] || solidAt(nx, ny)) continue;
+      seen[ni] = 1;
+      stack.push(ni);
+    }
+  }
+  const check = (name: string, list: readonly (readonly number[])[]) => {
+    for (const [x, y] of list) {
+      if (x < 0 || x >= MAP_W || y < 0 || y >= MAP_H) { issues.push(`${name} (${x},${y}) out of bounds`); continue; }
+      if (solidAt(x, y)) issues.push(`${name} (${x},${y}) is solid`);
+      else if (!seen[y * MAP_W + x]) issues.push(`${name} (${x},${y}) unreachable`);
+    }
+  };
+  check('enemy spawn', ENEMY_SPAWNS);
+  check('pickup spawn', PICKUP_SPAWNS);
+  check('respawn point', RESPAWN_POINTS);
+  return issues;
+}
+
+// ---- grid facade (minimap / collision users) ------------------------------------
 
 export class Map {
   wallGrid: number[][] = [];
@@ -112,73 +540,8 @@ export class Map {
   }
 }
 
-// ---- procedural obstacle scatter -------------------------------------------
-// Deterministically sprinkle crate / block / barricade cells over the open
-// map. The seed and algorithm are mirrored 1:1 in the C++ port (map.cpp), so
-// both editions play on the exact same map. A flood-fill connectivity check
-// guarantees no placement can ever wall off a region of the level.
-
-function scatterObstacles(map: number[][]): void {
-  let seed = 0x5eedc0de;
-  const rand = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0);
-  const rnd = (n: number): number => (rand() >>> 8) % n;
-
-  // Count cells reachable from the player start cell (5,5), 4-connected
-  const countReachable = (): number => {
-    const seen = new Uint8Array(MAP_W * MAP_H);
-    const stack: number[] = [5 * MAP_W + 5];
-    seen[5 * MAP_W + 5] = 1;
-    let count = 1;
-    while (stack.length > 0) {
-      const idx = stack.pop() as number;
-      const cx = idx % MAP_W, cy = (idx / MAP_W) | 0;
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
-        const nx = cx + dx, ny = cy + dy;
-        if (nx < 0 || nx >= MAP_W || ny < 0 || ny >= MAP_H) continue;
-        const ni = ny * MAP_W + nx;
-        if (seen[ni] || map[ny][nx] > 0) continue;
-        seen[ni] = 1; count++;
-        stack.push(ni);
-      }
-    }
-    return count;
-  };
-
-  const TARGET = 42;
-  let placed = 0;
-  for (let attempt = 0; attempt < 600 && placed < TARGET; attempt++) {
-    const cx = rnd(MAP_W), cy = rnd(MAP_H);
-    if (map[cy][cx] !== 0) continue;
-    // Keep the player start area clear
-    if (Math.abs(cx - 5) <= 2 && Math.abs(cy - 5) <= 2) continue;
-    // Obstacles stay sparse: none within Chebyshev distance 1 of another
-    let near = false;
-    for (let dy = -1; dy <= 1 && !near; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        const nx = cx + dx, ny = cy + dy;
-        if (nx >= 0 && nx < MAP_W && ny >= 0 && ny < MAP_H && map[ny][nx] >= WALL_CRATE) {
-          near = true; break;
-        }
-      }
-    }
-    if (near) continue;
-    const before = countReachable();
-    const type = [WALL_CRATE, WALL_BLOCK, WALL_BARRICADE][rnd(3)];
-    map[cy][cx] = type;
-    // The placed cell itself leaves the reachable set; only revert if the
-    // placement also sealed off *other* cells (a true cut vertex).
-    // Compare against the count BEFORE this placement, not the original one.
-    if (countReachable() < before - 1) map[cy][cx] = 0;
-    else placed++;
-  }
-
-  // Never bury an enemy or pickup spawn inside a new obstacle
-  for (const [sx, sy] of ENEMY_SPAWNS.concat(PICKUP_SPAWNS)) {
-    const gx = sx | 0, gy = sy | 0;
-    if (gy >= 0 && gy < MAP_H && gx >= 0 && gx < MAP_W && map[gy][gx] >= WALL_CRATE) {
-      map[gy][gx] = 0;
-    }
-  }
+// Dev aid: warn loudly if the generated world ever fails validation.
+const worldIssues = validateWorld();
+if (worldIssues.length > 0) {
+  console.warn('[map] world validation issues:', worldIssues);
 }
-
-scatterObstacles(WALL_MAP);

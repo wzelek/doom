@@ -1,23 +1,29 @@
-// Three.js world renderer — replaces the software raycaster with a real 3D
-// scene: perspective wall cubes, baked terrain floor, sky dome + sun + two
-// drifting cloud bands, billboard sprites with true depth occlusion and ground
-// shadows. Renders at the internal 512x384 resolution; the 2D HUD canvas is
-// layered on top by the page. Textures come from the same procedural pixel-art
-// generators the raycaster used.
+// Three.js world renderer — the "realistic" layer of Doomcraft.
+//
+// Real-time PBR scene: MeshStandardMaterial walls with per-type roughness /
+// metalness, image-based ambient lighting generated from the sky itself (PMREM
+// equirect -> scene.environment), warm sun with baked soft PCF shadows, linear
+// distance fog into the horizon haze, ACES filmic tone mapping and anisotropic
+// filtering. Vegetation (trees, pines, bushes, rocks, flowers) is real
+// low-poly geometry — flat-shaded icosahedron canopies, cone pines, cylinder
+// trunks — instanced in batches, NOT minecraft-style cubes. Enemies / players /
+// pickups stay chunky billboard pixel-art on top of the realistic world.
+// Renders at 2x the HUD resolution (1024x768) with MSAA.
 
 import * as THREE from 'three';
 import {
   RENDER_W, RENDER_H, TEX_SIZE, PI, FOV,
-  WALL_LAVA, TEX_WALL_BASE, TEX_ENEMY_BASE, TEX_PICKUP_BASE,
+  WALL_LAVA, WALL_METAL, WALL_GRATE, WALL_CRATE,
+  TEX_WALL_BASE, TEX_ENEMY_BASE, TEX_PICKUP_BASE,
   TEX_PROJ_BASE, TEX_FLOOR_BASE, TEX_PLAYER_BASE,
   ENEMY_SCALE, ENTITY_DYING, ENTITY_DEAD, ENTITY_WALKING, MAP_W, MAP_H,
 } from './types.js';
 import type { Player } from './player.js';
 import { Enemy, Projectile, Pickup, Particle } from './entities.js';
-import { WALL_MAP } from './map.js';
+import { WALL_MAP, PROPS } from './map.js';
 import { gTextures } from './textures.js';
 
-// Sky / fog palette (identical to the old raycaster's)
+// Sky / fog palette
 const SKY_TOP = [64, 122, 224], SKY_MID = [126, 178, 240];
 const SKY_HORIZON = [186, 218, 248], HAZE = [216, 232, 250], CLOUD = [248, 250, 254];
 const SUN_AZ = 42;    // sun azimuth, degrees (world-anchored)
@@ -56,16 +62,6 @@ function texCanvas(t: Uint32Array): HTMLCanvasElement {
   return cv;
 }
 
-// Chunky sampling: nearest mag; optional trilinear min + mipmaps (floor only)
-function mkTex(cv: HTMLCanvasElement, mips = false, repeat = false): THREE.CanvasTexture {
-  const t = new THREE.CanvasTexture(cv);
-  t.magFilter = THREE.NearestFilter;
-  t.colorSpace = THREE.SRGBColorSpace;
-  if (mips) { t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; }
-  else { t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; }
-  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-}
 // ---- sky dome texture (equirect on a sphere: row 0 = zenith, middle = horizon)
 function genSkyCanvas(): HTMLCanvasElement {
   const W = 2048, H = 1024;
@@ -76,7 +72,7 @@ function genSkyCanvas(): HTMLCanvasElement {
   const d = img.data;
   for (let y = 0; y < H; y++) {
     let r: number, g: number, b: number;
-    if (y < H / 2) {           // zenith -> horizon, same stops as the raycaster
+    if (y < H / 2) {           // zenith -> horizon
       const t = y / (H / 2);
       if (t < 0.6) {
         const k = t / 0.6;
@@ -101,13 +97,12 @@ function genSkyCanvas(): HTMLCanvasElement {
     }
   }
   ctx.putImageData(img, 0, 0);
-  // Sun: warm glow + bright disc. With map y -> +z the panorama runs backwards
-  // in u, so canvas u = 0.5 - az/360 keeps the sun at its world azimuth
-  // (sphere seam sits at -x; u=0.5 is +x = east = az 0).
+  // Sun: warm glow + bright disc (u runs backwards on the sphere seam, so
+  // canvas u = 0.5 - az/360 keeps the sun at its world azimuth)
   const sx = (0.5 - SUN_AZ / 360) * W, sy = SUN_T * (H / 2);
   ctx.save();
   ctx.translate(sx, sy);
-  ctx.scale(1, 2.2);            // stretch the glow vertically, like the raycaster did
+  ctx.scale(1, 2.2);            // stretch the glow vertically
   const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, 170);
   glow.addColorStop(0, 'rgba(255,246,214,0.55)');
   glow.addColorStop(0.35, 'rgba(255,240,190,0.22)');
@@ -148,7 +143,6 @@ function genCloudCanvas(): HTMLCanvasElement {
     const band = ty < 0.25 ? ty / 0.25 : ty > 0.7 ? Math.max(0, (1 - ty) / 0.3) : 1;
     for (let x = 0; x < W; x++) {
       // 8px quantisation keeps the clouds chunky like the rest of the art
-      // (same on-screen chunk size as the old 4px step at half resolution)
       const qx = (Math.floor(x / 8) * 8) / W, qy = (Math.floor(y / 8) * 8) / H;
       const v = noiseTile(qx * 16, qy * 6, 16, 51) * 0.62
               + noiseTile(qx * 40 + 7.3, qy * 14, 40, 52) * 0.38;
@@ -163,6 +157,13 @@ function genCloudCanvas(): HTMLCanvasElement {
   return cv;
 }
 
+// Wall material character: [roughness, metalness] per wall type (defaults 0.92/0.02)
+const WALL_PBR: Record<number, [number, number]> = {
+  [WALL_METAL]: [0.42, 0.62],
+  [WALL_GRATE]: [0.5, 0.68],
+  [WALL_CRATE]: [0.88, 0.0],
+};
+
 interface HpBar {
   sprite: THREE.Sprite;
   cv: HTMLCanvasElement;
@@ -174,8 +175,10 @@ export class World3D {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera: THREE.PerspectiveCamera;
+  private maxAniso: number;
   private lavaTex: THREE.CanvasTexture | null = null;
   private lavaMat: THREE.MeshBasicMaterial | null = null;
+  private lavaLights: THREE.PointLight[] = [];
   private cloudTex1: THREE.CanvasTexture;
   private cloudTex2: THREE.CanvasTexture;
   private muzzle: THREE.PointLight;
@@ -207,51 +210,69 @@ export class World3D {
     // Filmic response + soft sun shadows; the level is static, so the shadow
     // map is baked once instead of re-rendered every frame.
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.15;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
     this.renderer.shadowMap.needsUpdate = true;
+    this.maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
 
-    // linear fog towards the horizon haze (like the raycaster's distance fog)
+    // linear fog towards the horizon haze (depth cue across the 64x64 world)
     this.scene.fog = new THREE.Fog(
       new THREE.Color(SKY_HORIZON[0] / 255, SKY_HORIZON[1] / 255, SKY_HORIZON[2] / 255),
-      10, 44);
+      12, 52);
 
-    // vertical FOV matching the raycaster's 66 deg horizontal at 4:3
+    // vertical FOV matching the 66 deg horizontal at 4:3
     const vFov = 2 * Math.atan(Math.tan((FOV / 2) * PI / 180) * (RENDER_H / RENDER_W)) * 180 / PI;
     this.camera = new THREE.PerspectiveCamera(vFov, RENDER_W / RENDER_H, 0.05, 700);
     this.camera.rotation.order = 'YXZ';
 
-    // lights: sky/ground hemisphere + warm sun (az 42 deg, elev ~63 deg,
-    // matching the sun painted into the sky dome)
-    this.scene.add(new THREE.HemisphereLight(0xcfe4fa, 0x697a58, 1.15));
-    const sun = new THREE.DirectionalLight(0xffeecc, 2.1);
-    sun.position.set(16 + 33.7, 89.1, 16 + 30.4);
-    sun.target.position.set(16, 0, 16);
-    sun.castShadow = true;
-    sun.shadow.mapSize.set(2048, 2048);
-    const sc = sun.shadow.camera; // ortho box covering the whole 32x32 level
-    sc.left = -26; sc.right = 26; sc.top = 26; sc.bottom = -26;
-    sc.near = 40; sc.far = 180;
-    sun.shadow.bias = -0.0004;
-    sun.shadow.normalBias = 0.05;
-    this.scene.add(sun, sun.target);
-
     // sky dome (equirect canvas on a back-side sphere)
+    const skyCv = genSkyCanvas();
+    const skyTex = new THREE.CanvasTexture(skyCv);
+    skyTex.colorSpace = THREE.SRGBColorSpace;
     const sky = new THREE.Mesh(
       new THREE.SphereGeometry(500, 48, 32),
       new THREE.MeshBasicMaterial({
-        map: mkTex(genSkyCanvas()), side: THREE.BackSide, fog: false, depthWrite: false,
+        map: skyTex, side: THREE.BackSide, fog: false, depthWrite: false,
       }));
     sky.frustumCulled = false;
     sky.renderOrder = -3;
     this.scene.add(sky);
 
+    // Image-based ambient light: bake the sky itself into a PMREM environment
+    // map, so every PBR surface picks up sky-blue from above and haze from the
+    // horizon — the cheap trick that makes the world read "real" instead of
+    // flat-lit. The sun disc in the sky also feeds a soft directional kick.
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    pmrem.compileEquirectangularShader();
+    const envSrc = new THREE.CanvasTexture(skyCv);
+    envSrc.mapping = THREE.EquirectangularReflectionMapping;
+    envSrc.colorSpace = THREE.SRGBColorSpace;
+    this.scene.environment = pmrem.fromEquirectangular(envSrc).texture;
+    this.scene.environmentIntensity = 0.55;
+    envSrc.dispose();
+    pmrem.dispose();
+
+    // lights: soft sky/ground fill + warm sun (az 42 deg, elev ~63 deg,
+    // matching the sun painted into the sky dome)
+    this.scene.add(new THREE.HemisphereLight(0xcfe4fa, 0x697a58, 0.38));
+    const sun = new THREE.DirectionalLight(0xffeAC9, 2.7);
+    sun.position.set(32 + 33.7, 89.1, 32 + 30.4);
+    sun.target.position.set(32, 0, 32);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(4096, 4096);
+    const sc = sun.shadow.camera; // ortho box covering the whole 64x64 level
+    sc.left = -48; sc.right = 48; sc.top = 48; sc.bottom = -48;
+    sc.near = 30; sc.far = 220;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.05;
+    this.scene.add(sun, sun.target);
+
     // two drifting cloud bands (open cylinders around the scene, inside the dome)
     const cloudCv = genCloudCanvas();
-    this.cloudTex1 = mkTex(cloudCv, false, true);
-    this.cloudTex2 = mkTex(cloudCv, false, true);
+    this.cloudTex1 = this.mkTex(cloudCv, false, true);
+    this.cloudTex2 = this.mkTex(cloudCv, false, true);
     const band = (tex: THREE.CanvasTexture, radius: number,
                   y0: number, y1: number, opacity: number, order: number) => {
       const m = new THREE.Mesh(
@@ -269,12 +290,25 @@ export class World3D {
     band(this.cloudTex2, 235, 50, 330, 0.5, -1);
 
     this.buildWorld();
+    this.buildVegetation();
 
     // muzzle flash light (parked at the camera each frame)
     this.muzzle = new THREE.PointLight(0xffd890, 0, 9, 1.6);
     this.scene.add(this.muzzle);
 
     this.buildPools(enemyCount, pickupCount, remoteCount);
+  }
+
+  // Chunky sampling: nearest mag; optional trilinear min + mipmaps (floor only)
+  private mkTex(cv: HTMLCanvasElement, mips = false, repeat = false, aniso = 0): THREE.CanvasTexture {
+    const t = new THREE.CanvasTexture(cv);
+    t.magFilter = THREE.NearestFilter;
+    t.colorSpace = THREE.SRGBColorSpace;
+    if (mips) { t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; }
+    else { t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; }
+    if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    if (aniso > 0) t.anisotropy = Math.min(aniso, this.maxAniso);
+    return t;
   }
 
   // ---- static level geometry: wall cubes + baked terrain floor ----
@@ -289,12 +323,18 @@ export class World3D {
     const mat4 = new THREE.Matrix4();
     const col = new THREE.Color();
     for (const [type, count] of counts) {
-      // index clamp is 13: wall types 1..14 map to atlas slots 0..13
-      const tex = mkTex(texCanvas(gTextures[TEX_WALL_BASE + Math.max(0, Math.min(13, type - 1))]));
+      // wall types 1..15 map to atlas slots 0..14 (14 = hedge)
+      const tex = this.mkTex(texCanvas(gTextures[TEX_WALL_BASE + Math.max(0, Math.min(14, type - 1))]),
+        false, false, 4);
       const isLava = type === WALL_LAVA;
+      // PBR: every solid surface is a standard material; metal/grate get a
+      // metallic sheen, stone/brick/wood stay rough. Lava glows unlit.
+      const pbr = WALL_PBR[type] ?? [0.92, 0.02];
       const mat = isLava
-        ? new THREE.MeshBasicMaterial({ map: tex })   // glowing, unlit
-        : new THREE.MeshLambertMaterial({ map: tex });
+        ? new THREE.MeshBasicMaterial({ map: tex })
+        : new THREE.MeshStandardMaterial({
+            map: tex, roughness: pbr[0], metalness: pbr[1],
+          });
       if (isLava) { this.lavaTex = tex; this.lavaMat = mat as THREE.MeshBasicMaterial; }
       const im = new THREE.InstancedMesh(box, mat, count);
       let i = 0;
@@ -303,7 +343,7 @@ export class World3D {
           if (WALL_MAP[y][x] !== type) continue;
           mat4.makeTranslation(x + 0.5, 0.5, y + 0.5);
           im.setMatrixAt(i, mat4);
-          // per-cell brightness variation (same hash as the raycaster)
+          // per-cell brightness variation
           const v = 1 + (hash(x, y, 41) - 0.5) * 0.12;
           col.setRGB(v, v, v);
           im.setColorAt(i, col);
@@ -317,12 +357,24 @@ export class World3D {
       this.scene.add(im);
     }
     this.buildFloor();
+    this.buildLavaLights();
   }
 
-  // Bake the whole floor into one texture: per-cell grass tint + dirt/gravel
-  // patches + wall-contact shadow edges (same recipe as the raycaster floor).
+  // Warm flickering glow over the two biggest lava pools
+  private buildLavaLights() {
+    const spots: [number, number][] = [[46, 19], [43, 8]];
+    for (const [x, y] of spots) {
+      const l = new THREE.PointLight(0xff5a1e, 9, 13, 2);
+      l.position.set(x, 0.7, y);
+      this.scene.add(l);
+      this.lavaLights.push(l);
+    }
+  }
+
+  // Bake the whole floor into one texture: per-cell grass tint + dirt/gravel/
+  // moss patches + wall-contact shadow edges. 32 px per cell -> 2048x2048.
   private buildFloor() {
-    const CELL = 64; // px per map cell -> 2048x2048 (power of two, mipmaps OK)
+    const CELL = 32;
     const cv = document.createElement('canvas');
     cv.width = MAP_W * CELL; cv.height = MAP_H * CELL;
     const ctx = cv.getContext('2d')!;
@@ -343,10 +395,11 @@ export class World3D {
       for (let cx = 0; cx < MAP_W; cx++) {
         const px = cx * CELL, py = cy * CELL;
         ctx.drawImage(grass, 0, 0, TEX_SIZE, TEX_SIZE, px, py, CELL, CELL);
-        // terrain patch: dirt or gravel island, otherwise plain grass
+        // terrain patch: dirt / gravel / moss island, otherwise plain grass
         const h = hash(cx, cy, 77);
-        if (h < 0.10) { ctx.fillStyle = 'rgba(122,92,55,0.50)'; ctx.fillRect(px, py, CELL, CELL); }
-        else if (h < 0.16) { ctx.fillStyle = 'rgba(140,140,133,0.42)'; ctx.fillRect(px, py, CELL, CELL); }
+        if (h < 0.08) { ctx.fillStyle = 'rgba(122,92,55,0.50)'; ctx.fillRect(px, py, CELL, CELL); }
+        else if (h < 0.13) { ctx.fillStyle = 'rgba(140,140,133,0.42)'; ctx.fillRect(px, py, CELL, CELL); }
+        else if (h < 0.21) { ctx.fillStyle = 'rgba(74,116,48,0.34)'; ctx.fillRect(px, py, CELL, CELL); }
         // per-cell brightness variation so large lawns don't read as one slab
         const tv = 0.90 + hash(cx, cy, 78) * 0.20;
         if (tv < 1) {
@@ -392,26 +445,203 @@ export class World3D {
     ctx.globalAlpha = 1;
     // flipY = true (default): canvas row 0 (map north) lands at v=1, which the
     // -90 deg X rotation points at -z -> the z=0 (north) edge of the plane
-    const ftex = mkTex(cv, true);
+    const ftex = this.mkTex(cv, true, false, 8);
     const floor = new THREE.Mesh(
       new THREE.PlaneGeometry(MAP_W, MAP_H),
-      new THREE.MeshLambertMaterial({ map: ftex }));
+      new THREE.MeshStandardMaterial({ map: ftex, roughness: 0.96, metalness: 0 }));
     floor.rotation.x = -PI / 2;
     floor.position.set(MAP_W / 2, 0, MAP_H / 2);
     floor.receiveShadow = true;
     this.scene.add(floor);
   }
 
+  // ---- vegetation: instanced low-poly trees / pines / bushes / rocks / flowers
+  // Real geometry (flat-shaded), NOT grid cubes. Trunks come from map.ts props.
+  private buildVegetation() {
+    const trees = PROPS.filter(p => p.type === 0 || p.type === 1);
+    const broad = trees.filter(p => p.type === 0);
+    const pines = trees.filter(p => p.type === 1);
+    const bushes = PROPS.filter(p => p.type === 2);
+    const rocks = PROPS.filter(p => p.type === 3);
+    const flowers = PROPS.filter(p => p.type === 4);
+
+    const dummy = new THREE.Object3D();
+    const col = new THREE.Color();
+
+    const instanced = (geo: THREE.BufferGeometry, mat: THREE.Material,
+                       count: number, castShadow = true): THREE.InstancedMesh => {
+      if (count <= 0) return null as unknown as THREE.InstancedMesh;
+      const im = new THREE.InstancedMesh(geo, mat, count);
+      im.castShadow = castShadow;
+      im.receiveShadow = false;
+      im.frustumCulled = false;
+      this.scene.add(im);
+      return im;
+    };
+
+    // trunks (shared by broadleaf + pine)
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6d4c33, roughness: 0.95, metalness: 0, flatShading: true });
+    const trunks = instanced(new THREE.CylinderGeometry(0.09, 0.15, 1.15, 6), trunkMat, trees.length);
+    if (trunks) {
+      trees.forEach((p, i) => {
+        dummy.position.set(p.x, 0.575 * p.s, p.y);
+        dummy.rotation.set(0, p.r, 0);
+        dummy.scale.set(p.s, p.s, p.s);
+        dummy.updateMatrix();
+        trunks.setMatrixAt(i, dummy.matrix);
+        const v = 0.85 + p.v * 0.3;
+        col.setRGB(0.42 * v, 0.30 * v, 0.20 * v);
+        trunks.setColorAt(i, col);
+      });
+      trunks.instanceMatrix.needsUpdate = true;
+      if (trunks.instanceColor) trunks.instanceColor.needsUpdate = true;
+    }
+
+    // broadleaf canopies: two flat-shaded icosahedron blobs per tree
+    const leafMat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0, flatShading: true });
+    const canopies = instanced(new THREE.IcosahedronGeometry(0.52, 1), leafMat, broad.length * 2);
+    if (canopies) {
+      let i = 0;
+      for (const p of broad) {
+        const side = p.v > 0.5 ? 1 : -1;
+        // main crown
+        dummy.position.set(p.x, 1.52 * p.s, p.y);
+        dummy.rotation.set(p.r * 0.3, p.r, p.r * 0.2);
+        dummy.scale.set(p.s, p.s * 0.92, p.s);
+        dummy.updateMatrix();
+        canopies.setMatrixAt(i, dummy.matrix);
+        this.leafColor(col, p.v, 1);
+        canopies.setColorAt(i, col);
+        i++;
+        // side blob
+        dummy.position.set(p.x + 0.3 * side * p.s, 1.14 * p.s, p.y - 0.22 * side * p.s);
+        dummy.rotation.set(p.r, p.r * 0.7, 0);
+        dummy.scale.set(p.s * 0.62, p.s * 0.58, p.s * 0.62);
+        dummy.updateMatrix();
+        canopies.setMatrixAt(i, dummy.matrix);
+        this.leafColor(col, p.v, 0.82);
+        canopies.setColorAt(i, col);
+        i++;
+      }
+      canopies.instanceMatrix.needsUpdate = true;
+      if (canopies.instanceColor) canopies.instanceColor.needsUpdate = true;
+    }
+
+    // pines: two stacked cones
+    const pineMat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, flatShading: true });
+    const cones = instanced(new THREE.ConeGeometry(0.5, 1.25, 7), pineMat, pines.length * 2);
+    if (cones) {
+      let i = 0;
+      for (const p of pines) {
+        const shade = 0.8 + p.v * 0.4;
+        // lower skirt
+        dummy.position.set(p.x, 0.98 * p.s, p.y);
+        dummy.rotation.set(0, p.r, 0);
+        dummy.scale.set(p.s * 1.12, p.s, p.s * 1.12);
+        dummy.updateMatrix();
+        cones.setMatrixAt(i, dummy.matrix);
+        col.setRGB(0.13 * shade, 0.30 * shade, 0.14 * shade);
+        cones.setColorAt(i, col);
+        i++;
+        // upper spike
+        dummy.position.set(p.x, 1.72 * p.s, p.y);
+        dummy.rotation.set(0, p.r + 0.4, 0);
+        dummy.scale.set(p.s * 0.7, p.s * 0.82, p.s * 0.7);
+        dummy.updateMatrix();
+        cones.setMatrixAt(i, dummy.matrix);
+        col.setRGB(0.15 * shade, 0.34 * shade, 0.16 * shade);
+        cones.setColorAt(i, col);
+        i++;
+      }
+      cones.instanceMatrix.needsUpdate = true;
+      if (cones.instanceColor) cones.instanceColor.needsUpdate = true;
+    }
+
+    // bushes: squashed icosahedron, varied greens
+    const bushMat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, flatShading: true });
+    const bushMesh = instanced(new THREE.IcosahedronGeometry(0.34, 1), bushMat, bushes.length);
+    if (bushMesh) {
+      bushes.forEach((p, i) => {
+        dummy.position.set(p.x, 0.2 * p.s, p.y);
+        dummy.rotation.set(0, p.r, 0);
+        dummy.scale.set(p.s, p.s * 0.72, p.s);
+        dummy.updateMatrix();
+        bushMesh.setMatrixAt(i, dummy.matrix);
+        this.leafColor(col, p.v, 1.08);
+        bushMesh.setColorAt(i, col);
+      });
+      bushMesh.instanceMatrix.needsUpdate = true;
+      if (bushMesh.instanceColor) bushMesh.instanceColor.needsUpdate = true;
+    }
+
+    // rocks: dodecahedron slabs, grey variation, random yaw
+    const rockMat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0.02, flatShading: true });
+    const rockMesh = instanced(new THREE.DodecahedronGeometry(0.3, 0), rockMat, rocks.length);
+    if (rockMesh) {
+      rocks.forEach((p, i) => {
+        dummy.position.set(p.x, 0.14 * p.s, p.y);
+        dummy.rotation.set(p.r * 0.25, p.r, p.r * 0.15);
+        dummy.scale.set(p.s, p.s * 0.8, p.s);
+        dummy.updateMatrix();
+        rockMesh.setMatrixAt(i, dummy.matrix);
+        const v = 0.72 + p.v * 0.5;
+        col.setRGB(0.52 * v, 0.53 * v, 0.55 * v);
+        rockMesh.setColorAt(i, col);
+      });
+      rockMesh.instanceMatrix.needsUpdate = true;
+      if (rockMesh.instanceColor) rockMesh.instanceColor.needsUpdate = true;
+    }
+
+    // flowers: tiny stem cone + colored bloom icosahedron
+    const stemMat = new THREE.MeshStandardMaterial({ color: 0x4a7a34, roughness: 0.9, flatShading: true });
+    const stems = instanced(new THREE.ConeGeometry(0.055, 0.16, 5), stemMat, flowers.length, false);
+    const bloomMat = new THREE.MeshStandardMaterial({ roughness: 0.7, flatShading: true });
+    const blooms = instanced(new THREE.IcosahedronGeometry(0.05, 0), bloomMat, flowers.length, false);
+    if (stems && blooms) {
+      const BLOOM: [number, number, number][] = [
+        [0.92, 0.35, 0.30],  // red
+        [0.95, 0.82, 0.30],  // yellow
+        [0.92, 0.92, 0.95],  // white
+        [0.70, 0.45, 0.90],  // violet
+      ];
+      flowers.forEach((p, i) => {
+        dummy.position.set(p.x, 0.08 * p.s, p.y);
+        dummy.rotation.set(0, p.r, 0);
+        dummy.scale.set(p.s, p.s, p.s);
+        dummy.updateMatrix();
+        stems.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(p.x, 0.17 * p.s, p.y);
+        dummy.updateMatrix();
+        blooms.setMatrixAt(i, dummy.matrix);
+        const c = BLOOM[Math.floor(p.v * BLOOM.length) % BLOOM.length];
+        blooms.setColorAt(i, col.setRGB(c[0], c[1], c[2]));
+      });
+      stems.instanceMatrix.needsUpdate = true;
+      blooms.instanceMatrix.needsUpdate = true;
+      if (blooms.instanceColor) blooms.instanceColor.needsUpdate = true;
+    }
+  }
+
+  // Leafy green with per-prop hue jitter (some yellow-green, some deep)
+  private leafColor(col: THREE.Color, v: number, mul: number) {
+    const t = v * 2 - 1; // -1..1
+    col.setRGB(
+      (0.20 + t * 0.10) * mul,
+      (0.44 + t * 0.10) * mul,
+      (0.14 + t * 0.04) * mul,
+    );
+  }
+
   // ---- dynamic sprite pools -------------------------------------------------
   private buildPools(enemyCount: number, pickupCount: number, remoteCount: number) {
     // enemy walk textures per type (8 types x 2 frames)
     for (let t = 0; t < 8; t++) {
-      this.enemyTex[t] = [mkTex(texCanvas(gTextures[TEX_ENEMY_BASE + t * 2])),
-                          mkTex(texCanvas(gTextures[TEX_ENEMY_BASE + t * 2 + 1]))];
+      this.enemyTex[t] = [this.mkTex(texCanvas(gTextures[TEX_ENEMY_BASE + t * 2])),
+                          this.mkTex(texCanvas(gTextures[TEX_ENEMY_BASE + t * 2 + 1]))];
     }
-    for (let i = 0; i < 3; i++) this.projTex.push(mkTex(texCanvas(gTextures[TEX_PROJ_BASE + i])));
-    for (let i = 0; i < 9; i++) this.pickupTex.push(mkTex(texCanvas(gTextures[TEX_PICKUP_BASE + i])));
-    for (let i = 0; i < 2; i++) this.playerTex.push(mkTex(texCanvas(gTextures[TEX_PLAYER_BASE + i])));
+    for (let i = 0; i < 3; i++) this.projTex.push(this.mkTex(texCanvas(gTextures[TEX_PROJ_BASE + i])));
+    for (let i = 0; i < 9; i++) this.pickupTex.push(this.mkTex(texCanvas(gTextures[TEX_PICKUP_BASE + i])));
+    for (let i = 0; i < 2; i++) this.playerTex.push(this.mkTex(texCanvas(gTextures[TEX_PLAYER_BASE + i])));
 
     const mk = (): THREE.Sprite => {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -434,7 +664,7 @@ export class World3D {
     const mkBar = (): HpBar => {
       const cv = document.createElement('canvas');
       cv.width = 64; cv.height = 8;
-      const tex = mkTex(cv);
+      const tex = this.mkTex(cv);
       const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true }));
       sprite.visible = false;
       this.scene.add(sprite);
@@ -452,7 +682,7 @@ export class World3D {
     grad.addColorStop(1, 'rgba(0,0,0,0)');
     shCtx.fillStyle = grad;
     shCtx.fillRect(0, 0, 64, 64);
-    const shTex = mkTex(shCv);
+    const shTex = this.mkTex(shCv);
     shTex.magFilter = THREE.LinearFilter; // soft shadow, not chunky
     this.shadowMat = new THREE.MeshBasicMaterial({
       map: shTex, transparent: true, depthWrite: false,
@@ -498,8 +728,7 @@ export class World3D {
   // ---- per-frame update ------------------------------------------------------
   // Map (x, y) -> three (x, up, y): the y-down map lands directly on the XZ
   // plane (no mirror). Game angle 0 = +x (east), 90 deg = map +y (south) = +z,
-  // so screen-right (the old raycaster's plane vector (-sin a, cos a)) maps to
-  // the camera's +X only with a NEGATED yaw: rotation.y = -angle - 90 deg.
+  // so screen-right maps to the camera's +X with a NEGATED yaw.
   render(p: Player, enemies: Enemy[], projectiles: Projectile[], pickups: Pickup[],
          particles: Particle[], time: number, remotes: RemoteSprite[]) {
     this.camera.position.set(p.x, EYE, p.y);
@@ -516,6 +745,8 @@ export class World3D {
       const mat = this.enemyMats[i];
       const bar = this.hpBars[i];
       bar.sprite.visible = false;
+      s.visible = false;
+      if (!e.inPlay) continue;               // pool slot not spawned (waves)
       const dead = e.state === ENTITY_DEAD;
       s.visible = !dead;
       if (dead) continue;
@@ -629,7 +860,8 @@ export class World3D {
     (geo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
     (geo.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
 
-    // animated atmosphere: scrolling lava + pulsing glow, drifting clouds
+    // animated atmosphere: scrolling lava + pulsing glow + flickering lava
+    // lights, drifting clouds
     if (this.lavaTex) {
       this.lavaTex.offset.y = (time * 0.0625) % 1;   // 8 px/s over a 128 px tile
       if (this.lavaMat) {
@@ -637,6 +869,10 @@ export class World3D {
         this.lavaMat.color.setRGB(glow, glow * 0.98, glow * 0.95);
       }
     }
+    this.lavaLights.forEach((l, i) => {
+      l.intensity = 9 * (0.82 + 0.18 * Math.sin(time * 6.3 + i * 2.1)
+                        + 0.08 * Math.sin(time * 17 + i));
+    });
     this.cloudTex1.offset.x = (-time * 0.0035) % 1;
     this.cloudTex2.offset.x = (time * 0.006) % 1;
 

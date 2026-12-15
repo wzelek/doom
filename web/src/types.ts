@@ -7,13 +7,25 @@ export const RENDER_H = 384;
 export const RENDER_SCALE = 2;
 export const TEX_SIZE = 128;
 export const TEX_LOGICAL = 16; // textures are designed on a 16x16 grid (8px blocks)
-export const MAP_W = 32;
-export const MAP_H = 32;
+export const MAP_W = 64;
+export const MAP_H = 64;
 export const FOV = 66;
-export const MAX_ENEMIES = 20;
+export const MAX_ENEMIES = 40;   // enemy sprite/sim pool (waves reuse slots)
 export const MAX_PROJECTILES = 50;
-export const NUM_WALL_TYPES = 15;
+export const NUM_WALL_TYPES = 16;
 export const NUM_SPRITE_TYPES = 8;
+
+// Multiplayer limits
+export const MAX_PLAYERS = 8;        // host + 7 joiners per room
+export const FRAG_LIMIT = 15;        // deathmatch: first to this many frags wins
+export const DM_RESPAWN_DELAY = 2.5; // seconds after a deathmatch death
+export const COOP_RESPAWN_DELAY = 3.5; // seconds after a co-op/survival death
+
+// Game modes
+export const MODE_COOP = 0;      // classic: clear the level together
+export const MODE_SURVIVAL = 1; // endless monster waves, arcade respawn
+export const MODE_DM = 2;       // deathmatch: players vs players, frag limit
+export const MODE_NAMES = ['CO-OP', 'SURVIVAL', 'DEATHMATCH'];
 
 // Texture atlas indices
 export const TEX_WALL_BASE = 0;    // 14 wall textures (wall types 1..14)
@@ -68,6 +80,7 @@ export const WALL_LAVA = 11;
 export const WALL_CRATE = 12;      // scattered obstacles (see map.ts)
 export const WALL_BLOCK = 13;
 export const WALL_BARRICADE = 14;
+export const WALL_HEDGE = 15;      // leafy forest wall (see textures.ts)
 
 // Enemy types
 export const ENEMY_PINKY = 0;
@@ -133,6 +146,7 @@ export const WALL_COLORS: Record<number, string> = {
   [WALL_CRATE]: '#a87a42',
   [WALL_BLOCK]: '#90909a',
   [WALL_BARRICADE]: '#b59257',
+  [WALL_HEDGE]: '#4f8a3d',
 };
 
 // Enemy colors

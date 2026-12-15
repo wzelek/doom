@@ -99,11 +99,11 @@ async function main() {
         await p.evaluate(() => { window.game.update(1 / 60); });
       }
     };
-    const poll = async (page, fn, timeoutMs = 8000) => {
+    const poll = async (page, fn, arg, timeoutMs = 8000) => {
       const deadline = Date.now() + timeoutMs;
       while (Date.now() < deadline) {
         await tick();
-        if (await page.evaluate(fn)) return true;
+        if (await page.evaluate(fn, arg)) return true;
         await sleep(5);
       }
       return false;
@@ -190,42 +190,79 @@ async function main() {
     check('client receives 20 Hz world snapshots', snapOk);
 
     // ---- position sync: client moves, host sees it ----
+    // (map is 64x64 now — pick open cells at runtime instead of hardcoding)
     step('position sync test');
-    await client.evaluate(() => { window.game.player.x = 8.6; window.game.player.y = 5.4; });
-    const posOk = await poll(host, () => {
+    const findOpen = (page, x0, y0, rad) => page.evaluate(([x0, y0, rad]) => {
+      const g = window.game;
+      for (let r = 0; r <= rad; r++)
+        for (let dy = -r; dy <= rad; dy++)
+          for (let dx = -r; dx <= rad; dx++) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+            const x = x0 + dx + 0.5, y = y0 + dy + 0.5;
+            if (g.player.canMoveTo(x, y)) return { x, y };
+          }
+      return null;
+    }, [x0, y0, rad]);
+    const spot = await findOpen(client, 10, 8, 8);
+    check('found an open cell for the position test', !!spot, JSON.stringify(spot));
+    await client.evaluate((s) => { window.game.player.x = s.x; window.game.player.y = s.y; }, spot);
+    const posOk = await poll(host, (s) => {
       const r = window.game.remotes.find((r) => r.name === 'JOINER');
-      return r && Math.abs(r.x - 8.6) < 0.4 && Math.abs(r.y - 5.4) < 0.4;
-    });
+      return r && Math.abs(r.x - s.x) < 0.4 && Math.abs(r.y - s.y) < 0.4;
+    }, spot);
     check('position sync: host tracks client movement', posOk);
 
-    // ---- pickup sync: client grabs the ammo box at (15,5) ----
+    // ---- pickup sync: client grabs the first active non-health pickup ----
+    // (health pickups are skipped at full HP — that is correct game logic)
     step('pickup sync test');
-    await client.evaluate(() => {
-      window.game.player.x = 15.5; window.game.player.y = 5.5;
+    const pk = await host.evaluate(() => {
+      const g = window.game;
+      const i = g.pickups.findIndex((p) => p.active && p.type !== 1);
+      return i >= 0 ? { i, x: g.pickups[i].x, y: g.pickups[i].y } : null;
     });
-    const pkOk = await poll(host, () => window.game.pickups[2] && window.game.pickups[2].active === false);
+    check('an active pickup exists', !!pk, JSON.stringify(pk));
+    await client.evaluate((p) => {
+      window.game.player.x = p.x; window.game.player.y = p.y;
+    }, pk);
+    const pkOk = await poll(host, (i) => window.game.pickups[i] && window.game.pickups[i].active === false,
+      pk.i);
     const clientAmmo = await client.evaluate(() => window.game.player.ammo);
     check('pickup sync: host deactivated the taken pickup', pkOk, `client ammo=${clientAmmo}`);
 
     // ---- damage sync: host shoots enemy 0, client sees the HP drop ----
     step('damage sync test');
-    await host.evaluate(() => {
+    const lane = await host.evaluate(() => {
+      const g = window.game;
+      for (let y = 2; y < 62; y++)
+        for (let x = 2; x < 60; x++) {
+          if (g.player.canMoveTo(x + 0.5, y + 0.5) && g.player.canMoveTo(x + 2.5, y + 0.5)
+            && g.player.canMoveTo(x + 1.5, y + 0.5)) return { x, y };
+        }
+      return null;
+    });
+    check('found an open firing lane', !!lane, JSON.stringify(lane));
+    await host.evaluate((l) => {
       const g = window.game;
       const p = g.player;
-      p.x = 5.5; p.y = 5.5; p.angle = 0; p.pitch = 0;
+      p.x = l.x + 0.5; p.y = l.y + 0.5; p.angle = 0; p.pitch = 0;
       p.currentWeapon = 1; p.shootTimer = 0; p.ammo = 50;
       const e = g.enemies[0]; // pinky: 40 HP, pistol does 25
-      e.state = 0; e.x = p.x + 2.0; e.y = p.y;
+      e.state = 0; e.inPlay = true; e.x = p.x + 2.0; e.y = p.y;
       e.health = e.maxHealth; e.killCounted = false;
       g.shoot();
-    });
+    }, lane);
     const dmgOk = await poll(client, () => window.game.enemies[0].health <= 15);
     const clientHp = await client.evaluate(() => window.game.enemies[0].health);
     check('damage sync: client sees host\'s hit (40→15 HP)', dmgOk, `hp=${clientHp}`);
 
     // ---- death + respawn sync ----
     step('death + respawn sync test');
-    await client.evaluate(() => { window.game.player.health = 0; });
+    // step away from any pickup first (a health box would revive us)
+    await client.evaluate(() => {
+      const g = window.game;
+      g.player.x = 31.5; g.player.y = 52.0;
+      g.player.health = 0;
+    });
     const deadOk = await poll(host, () => {
       const r = window.game.remotes.find((r) => r.name === 'JOINER');
       return r && r.alive === false;
@@ -244,7 +281,7 @@ async function main() {
     step('victory + new round sync test');
     await host.evaluate(() => {
       const g = window.game;
-      for (let i = 0; i < g.enemies.length; i++) g.applyEnemyDamage(i, 99999, 1);
+      g.enemies.forEach((e, i) => { if (e.inPlay) g.applyEnemyDamage(i, 99999, 1); });
     });
     const vicOk = await poll(client, () => window.game.victoryScreen === true);
     check('victory sync: client got the victory screen from host', vicOk);
@@ -252,9 +289,11 @@ async function main() {
     // state <= 1: enemies that see the player right after the reset wake up
     // (IDLE -> WALKING) within the first ticks, which is correct behaviour
     const hostResetOk = await poll(host, () =>
-      window.game.enemies.every((e) => e.state <= 1 && e.health === e.maxHealth));
+      window.game.enemies.filter((e) => e.inPlay)
+        .every((e) => e.state <= 1 && e.health === e.maxHealth));
     const clientResetOk = await poll(client, () =>
-      !window.game.victoryScreen && window.game.enemies.every((e) => e.state <= 1));
+      !window.game.victoryScreen &&
+      window.game.enemies.filter((e) => e.inPlay).every((e) => e.state <= 1));
     const connStill = await host.evaluate(() => window.game.remotes.length === 1);
     check('new round: world reset on both, connection kept', hostResetOk && clientResetOk && connStill);
 
@@ -262,16 +301,16 @@ async function main() {
     step('screenshot phase');
     await host.evaluate(() => {
       const g = window.game;
-      g.player.x = 5.5; g.player.y = 5.5; g.player.angle = 0; g.player.pitch = 0;
+      g.player.x = 31.5; g.player.y = 52.0; g.player.angle = 270; g.player.pitch = 0;
       g.player.health = 100; g.player.armor = 50;
       g.player.kills = 3;
-      // keep the wounded enemy from the damage test out of the shot
+      // keep monsters out of the shot (behind the host)
       const e = g.enemies[0];
-      e.x = 27.5; e.y = 27.5; e.state = 0; e.health = e.maxHealth;
+      e.x = 31.5; e.y = 56.0; e.state = 0; e.health = e.maxHealth;
     });
     await client.evaluate(() => {
       const g = window.game;
-      g.player.x = 9.2; g.player.y = 6.1; g.player.health = 100;
+      g.player.x = 31.5; g.player.y = 47.5; g.player.health = 100;
       g.player.kills = 1;
     });
     for (let i = 0; i < 40; i++) await tick(); // let positions glide + settle

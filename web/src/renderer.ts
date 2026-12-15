@@ -7,9 +7,10 @@ import {
   RENDER_W, RENDER_H,
   PI, MAP_W, MAP_H, WALL_COLORS, WEAPON_NAMES,
   WEAPON_FIST, WEAPON_ROCKET_LAUNCHER, WEAPON_PLASMA, WEAPON_BFG,
+  MODE_NAMES, MODE_SURVIVAL, MODE_DM, FRAG_LIMIT,
 } from './types.js';
 import { Player } from './player.js';
-import { Map } from './map.js';
+import { Map, PROPS } from './map.js';
 
 // ---- bitmap pixel font (5x7 glyphs, ASCII 32..126 subset) ------------------
 
@@ -173,7 +174,9 @@ export class Renderer {
   }
 
   // HUD: health, armor (top-left), ammo/weapon (bottom-right), kills (bottom-left)
-  drawHUD(player: Player, fps = 0, hitMarker = 0) {
+  // mp (optional): { mode, wave } — multiplayer mode line + scoreboard text
+  drawHUD(player: Player, fps = 0, hitMarker = 0,
+          mp?: { mode: number; wave: number }) {
     const hp = Math.max(0, Math.ceil(player.health));
     const hpCol = hp > 60 ? 0xff50e050 : hp > 25 ? 0xff50d0e0 : 0xff4040f0;
     const hpText = 'HP ' + hp;
@@ -184,6 +187,16 @@ export class Renderer {
       const armText = 'ARM ' + Math.ceil(player.armor);
       this.drawPlate(10, ty - 5, this.textWidth(armText, 2) + 12, 19);
       this.drawTextShadow(16, ty, armText, 0xff40c0e0, 2);
+      ty += 20;
+    }
+    if (mp) {
+      // mode line: game mode + wave / frag progress
+      let modeText = MODE_NAMES[mp.mode] ?? '';
+      if (mp.mode === MODE_SURVIVAL) modeText = mp.wave > 0 ? 'WAVE ' + mp.wave : 'GET READY';
+      if (mp.mode === MODE_DM) modeText = 'FRAGS ' + player.frags + '/' + FRAG_LIMIT;
+      this.drawPlate(10, ty - 5, this.textWidth(modeText, 2) + 12, 19);
+      this.drawTextShadow(16, ty, modeText,
+        mp.mode === MODE_DM ? 0xffff8040 : 0xff60e060, 2);
       ty += 20;
     }
     if (fps > 0) {
@@ -205,7 +218,10 @@ export class Renderer {
       this.drawTextShadow(RENDER_W - 16 - this.textWidth(ammoText, 2), RENDER_H - 22,
         ammoText, 0xffe8e8e8, 2);
     }
-    const killText = 'KILLS ' + player.kills + '/' + player.totalEnemies;
+    const killText =
+      mp && mp.mode === MODE_DM ? 'FRAGS ' + player.frags + '  DEATHS ' + player.deaths :
+      mp && mp.mode === MODE_SURVIVAL ? 'WAVE ' + mp.wave + '  KILLS ' + player.kills :
+      'KILLS ' + player.kills + '/' + player.totalEnemies;
     this.drawPlate(10, RENDER_H - 28, this.textWidth(killText, 2) + 12, 19);
     this.drawTextShadow(16, RENDER_H - 22, killText, 0xffd0d0d0, 2);
     this.drawCrosshair(hitMarker);
@@ -329,6 +345,15 @@ export class Renderer {
         ctx.fillStyle = WALL_COLORS[w] ?? '#888888';
         ctx.fillRect(mx + (gx + 5) * cell, my + (gy + 5) * cell, cell, cell);
       }
+    }
+    // vegetation: trees/rocks as dots (bushes too small to read on a 3px cell)
+    for (const pr of PROPS) {
+      if (pr.type !== 0 && pr.type !== 1 && pr.type !== 3) continue;
+      const gx = pr.x - player.x, gy = pr.y - player.y;
+      if (Math.abs(gx) > 5.5 || Math.abs(gy) > 5.5) continue;
+      ctx.fillStyle = pr.type === 3 ? '#8a8a86' : '#2f6122';
+      const s = pr.type === 3 ? 2 : 3;
+      ctx.fillRect(mx + (gx + 5.5) * cell - s / 2, my + (gy + 5.5) * cell - s / 2, s, s);
     }
     // enemies as red dots
     for (const e of enemies) {

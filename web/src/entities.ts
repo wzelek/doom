@@ -1,15 +1,16 @@
 import {
   ENTITY_IDLE, ENTITY_WALKING, ENTITY_ATTACKING, ENTITY_DYING, ENTITY_DEAD,
-  PI, MAP_W, MAP_H, ENEMY_STATS, ENEMY_PINKY
+  PI, ENEMY_STATS, ENEMY_PINKY
 } from './types.js';
 import { Player } from './player.js';
-import { WALL_MAP } from './map.js';
+import { solidAt } from './map.js';
 
 export class Enemy {
   x = 0; y = 0;
   health = 100; maxHealth = 100;
   type = ENEMY_PINKY;
   state = ENTITY_IDLE;
+  inPlay = false;        // slot occupied by a live/wave monster (pool slots idle otherwise)
   damage = 8; moveSpeed = 1.5;
   sightRange = 15; attackRange = 1.5;
   attackCooldown = 0;
@@ -20,6 +21,8 @@ export class Enemy {
   windupTimer = 0;     // >0: winding up an attack (telegraph)
   fireRequest = false; // set when a ranged enemy releases a fireball
   targetX = 0; targetY = 0;
+  alerted = false;        // has spotted a player at least once this life
+  alertNotified = false;  // game.ts already propagated the alarm for this wake
 
   reset(x: number, y: number, type: number) {
     this.x = x; this.y = y; this.type = type;
@@ -31,20 +34,27 @@ export class Enemy {
     this.state = ENTITY_IDLE; this.hitFlash = 0; this.killCounted = false;
     this.animPhase = 0; this.windupTimer = 0; this.fireRequest = false;
     this.targetX = x; this.targetY = y;
+    this.inPlay = true; this.alerted = false; this.alertNotified = false;
+  }
+
+  // Return the slot to the pool (wave system recycles it)
+  release() {
+    this.inPlay = false;
+    this.state = ENTITY_DEAD;
+    this.health = 0;
   }
 
   isRanged(): boolean { return this.attackRange > 2.0; }
 
-  // Is a body of radius r centred at (x, y) free of walls? Four-corner test,
-  // same recipe as the player's canMoveTo. Enemies used to collide as bare
-  // points checking a single cell, which let them squeeze diagonally through
-  // wall corners and slip around behind the player.
+  // Is a body of radius r centred at (x, y) free of walls AND tree trunks?
+  // Four-corner test, same recipe as the player's canMoveTo. Enemies used to
+  // collide as bare points checking a single cell, which let them squeeze
+  // diagonally through wall corners and slip around behind the player.
   bodyFree(x: number, y: number, r = 0.3): boolean {
     for (const dy of [-r, r]) {
       for (const dx of [-r, r]) {
-        const gx = Math.floor(x + dx), gy = Math.floor(y + dy);
-        if (gx < 0 || gx >= MAP_W || gy < 0 || gy >= MAP_H) return false;
-        if (WALL_MAP[gy][gx] > 0) return false;
+        if (!solidAt(Math.floor(x + dx), Math.floor(y + dy))) continue;
+        return false;
       }
     }
     return true;
@@ -68,9 +78,7 @@ export class Enemy {
     const stepX = dx / steps, stepY = dy / steps;
     let cx = this.x + stepX, cy = this.y + stepY;
     for (let i = 0; i < steps; i++) {
-      const gx = Math.floor(cx), gy = Math.floor(cy);
-      if (gx < 0 || gx >= MAP_W || gy < 0 || gy >= MAP_H) return false;
-      if (WALL_MAP[gy][gx] > 0) return false;
+      if (solidAt(Math.floor(cx), Math.floor(cy))) return false;
       cx += stepX; cy += stepY;
     }
     return true;
@@ -105,6 +113,7 @@ export class Enemy {
       if (this.state === ENTITY_IDLE || this.state === ENTITY_WALKING) {
         this.state = ENTITY_WALKING;
       }
+      this.alerted = true; // game.ts propagates the alarm to nearby mobs once
 
       if (this.windupTimer > 0) {
         // Telegraphing an attack: stand still, sprite tints
@@ -131,11 +140,8 @@ export class Enemy {
         this.attackCooldown -= dt;
         const nx = -dx / dist, ny = -dy / dist;
         const speed = this.moveSpeed * 0.8 * dt;
-        const nx2 = this.x + nx * speed, ny2 = this.y + ny * speed;
-        const gx1 = Math.floor(nx2), gy1 = Math.floor(this.y);
-        const gx2 = Math.floor(this.x), gy2 = Math.floor(ny2);
-        if (gx1 >= 0 && gx1 < MAP_W && WALL_MAP[gy1][gx1] === 0) this.x = nx2;
-        if (gy2 >= 0 && gy2 < MAP_H && WALL_MAP[gy2][gx2] === 0) this.y = ny2;
+        if (this.bodyFree(this.x + nx * speed, this.y)) this.x += nx * speed;
+        if (this.bodyFree(this.x, this.y + ny * speed)) this.y += ny * speed;
       } else {
         // Move toward player; if a corner blocks both axes, sidestep
         // perpendicular so obstacles never permanently trap an enemy
@@ -155,13 +161,9 @@ export class Enemy {
       if (wdist > 0.01) {
         const nx = wdx / wdist, ny = wdy / wdist;
         const speed = this.moveSpeed * 0.5 * dt;
-        const nx2 = this.x + nx * speed;
-        const ny2 = this.y + ny * speed;
-        const gx1 = Math.floor(nx2), gy1 = Math.floor(this.y);
-        const gx2 = Math.floor(this.x), gy2 = Math.floor(ny2);
         let moved = false;
-        if (gx1 >= 0 && gx1 < MAP_W && WALL_MAP[gy1][gx1] === 0) { this.x = nx2; moved = true; }
-        if (gy2 >= 0 && gy2 < MAP_H && WALL_MAP[gy2][gx2] === 0) { this.y = ny2; moved = true; }
+        if (this.bodyFree(this.x + nx * speed, this.y)) { this.x += nx * speed; moved = true; }
+        if (this.bodyFree(this.x, this.y + ny * speed)) { this.y += ny * speed; moved = true; }
         if (moved) this.animPhase += dt * this.moveSpeed * 1.5;
       }
       if (this.state === ENTITY_ATTACKING) this.state = ENTITY_WALKING; // lost sight: cancel
@@ -183,8 +185,8 @@ export class Projectile {
     if (this.lifetime <= 0) { this.active = false; return; }
     const nx = this.x + this.dx * this.speed * dt;
     const ny = this.y + this.dy * this.speed * dt;
-    const gx = Math.floor(nx), gy = Math.floor(ny);
-    if (gx < 0 || gx >= MAP_W || gy < 0 || gy >= MAP_H || WALL_MAP[gy][gx] > 0) {
+    // walls and tree trunks both stop projectiles
+    if (solidAt(Math.floor(nx), Math.floor(ny))) {
       this.active = false; return;
     }
     this.x = nx; this.y = ny;

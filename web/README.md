@@ -1,71 +1,62 @@
-# Doomcraft - Web Edition
+# Doomcraft — Web Edition
 
-Raycasting FPS engine built with **TypeScript** and **HTML5 Canvas 2D**.
+Real-time 3D FPS built with **TypeScript + Three.js** (Vite), deployed as a
+single self-contained `dist/index.html` to GitHub Pages.
 
 ## Features
-- DDA raycasting engine (same algorithm as the original DOOM)
-- Procedural textures (walls, enemies, weapons, pickups)
-- 8 enemy types with AI (sight, pathfinding, attacks)
-- 7 weapons (fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG)
-- Projectiles (rockets, plasma bolts)
-- Pickups (health, armor, ammo)
-- Procedural audio via Web Audio API
-- Minimap overlay
-- HUD with health, armor, ammo, kills, FPS
+
+- **64×64 open world** — brick fortress, lava fields, hedge-maze forest,
+  industrial yard and a central plaza, connected by open fields and a ring
+  corridor; deterministic generation with a flood-fill connectivity guarantee
+- **Organic vegetation** — instanced low-poly 3D trees, pines, bushes, rocks
+  and flowers (flat-shaded, solid trunks, connectivity-checked)
+- **Realistic world rendering** — PBR materials, PMREM sky environment map,
+  soft PCF sun shadows (baked once), fog, ACES tone mapping, MSAA at 1024×768
+  under a chunky 512×384 pixel HUD
+- **8 enemy types, up to 40 on the map** with sight/alarm propagation and
+  smart spawn placement (far from players, out of their line of sight)
+- **7 weapons**, projectiles with splash, pickups, procedural audio
+- **Multiplayer up to 8 players** over WebRTC (room code via public PeerJS
+  broker, or manual copy-paste codes for zero-internet LAN):
+  - **CO-OP** — clear the level together
+  - **SURVIVAL** — endless co-op waves; arcade respawn; game over when the
+    whole team is down
+  - **DEATHMATCH** — players vs players; frags scoreboard; first to 15 wins;
+    deaths respawn you at a random safe spot instead of ending the game
+- **Touch controls** — virtual joystick, drag-look, FIRE/WPN/PAUSE buttons
+- 100% procedural — textures, sprites and sound are generated in code
 
 ## Controls
-| Key | Action |
-|-----|--------|
-| WASD / Arrows | Move |
-| Mouse | Look (after clicking to capture) |
-| Left Click / Space | Shoot |
-| 1-7 | Select weapon |
-| P | Pause |
-| R | Restart (after death) |
-| ESC | Quit / release mouse |
 
-## Screenshots
-
-| # | Screenshot |
-|---|------------|
-| 1 | ![Start Position](screenshots/01_start.png) |
-| 2 | ![Moving Through Map](screenshots/02_moving.png) |
-| 3 | ![Exploring the Map](screenshots/03_exploring.png) |
-| 4 | ![Combat](screenshots/04_combat.png) |
-| 5 | ![Rocket Launcher](screenshots/05_rocket_launcher.png) |
-| 6 | ![Shotgun](screenshots/06_shotgun.png) |
-| 7 | ![Different Angle](screenshots/07_different_angle.png) |
-| 8 | ![Chaingun](screenshots/08_chaingun.png) |
-| 9 | ![Deep in Map](screenshots/09_deep_map.png) |
-| 10 | ![BFG](screenshots/10_bfg.png) |
+| Input | Action |
+|-------|--------|
+| WASD / arrows | Move / turn |
+| Mouse (after click) | Look |
+| Click / Space | Shoot |
+| 1–7 | Weapons |
+| Shift | Sprint |
+| P / Esc | Pause |
+| R | Restart / respawn / new round |
 
 ## Run Locally
 
-### Requirements
-- Node.js 18+
-- npm
-
-### Setup
 ```bash
 cd web
 npm install
+npm run dev        # http://localhost:5173
+npm run build      # single-file dist/index.html
 ```
 
-### Development
-```bash
-npm run dev
-```
-Opens a dev server at `http://localhost:5173`
+The build inlines the bundle, so `dist/index.html` also works from `file://`.
 
-### Production Build
+## Tests (headless Chrome + real WebRTC)
+
 ```bash
 npm run build
-```
-Outputs to `dist/`
-
-### Preview
-```bash
-npm run preview
+node scripts/mp-test.mjs        # co-op sync E2E
+node scripts/dm-test.mjs        # deathmatch E2E (PvP, frags, respawn, winner)
+node scripts/survival-test.mjs  # wave loop E2E
+node scripts/smoke.mjs          # visual smoke screenshots
 ```
 
 ## Architecture
@@ -73,32 +64,23 @@ npm run preview
 ```
 web/
 ├── src/
-│   ├── main.ts       # Entry point, input handling
-│   ├── game.ts       # Game loop, state management
-│   ├── types.ts      # Constants, enums, shared types
-│   ├── map.ts        # Map data, collision detection
-│   ├── player.ts     # Player movement, state
-│   ├── entities.ts   # Enemies, projectiles, pickups
-│   ├── raycaster.ts  # DDA raycasting + sprite rendering
-│   ├── textures.ts   # Procedural texture generation
-│   ├── renderer.ts   # Canvas 2D drawing, HUD
-│   └── sound.ts      # Web Audio API procedural sounds
-├── index.html        # HTML page
-├── package.json      # Dependencies (typescript, vite)
-└── tsconfig.json     # TypeScript configuration
+│   ├── main.ts        # entry, menus, mode picker, input wiring
+│   ├── game.ts        # game loop, combat, modes, MP host/client
+│   ├── types.ts       # constants, atlas layout, mode/limit definitions
+│   ├── map.ts         # 64x64 world generation, props, spawns, validation
+│   ├── player.ts      # movement physics, collision
+│   ├── entities.ts    # enemies, projectiles, pickups, particles
+│   ├── scene3d.ts     # three.js world: PBR walls, sky, floor, vegetation
+│   ├── textures.ts    # procedural texture atlas
+│   ├── renderer.ts    # 2D HUD overlay: pixel font, weapon, minimap
+│   ├── net.ts         # WebRTC data-channel transport (manual + room modes)
+│   ├── sound.ts       # Web Audio API procedural sounds
+│   └── touch.ts       # mobile touch controls
+├── scripts/           # E2E tests (mp/dm/survival), smoke
+├── screenshot.ts      # README screenshot generator
+└── index.html         # page shell + menus
 ```
 
-## Comparison: Native vs Web
-
-| Feature | Native (C++/SDL2) | Web (TypeScript/Canvas) |
-|---------|-------------------|------------------------|
-| Engine | DDA raycasting | DDA raycasting |
-| Rendering | SDL2 Renderer | Canvas 2D |
-| Audio | SDL2_mixer | Web Audio API |
-| Input | SDL2 events | DOM events + Pointer Lock |
-| Textures | Procedural (in-memory) | Procedural (in-memory) |
-| Build | CMake + vcpkg | Vite + TypeScript |
-| Deploy | Windows zip release | Static hosting (GitHub Pages) |
-
 ## License
+
 MIT

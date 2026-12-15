@@ -2,6 +2,7 @@ import { Game, keys } from './game.js';
 import { isTouchDevice, initTouchControls } from './touch.js';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { Net } from './net.js';
+import { MODE_COOP, MODE_SURVIVAL, MODE_DM, MODE_NAMES } from './types.js';
 
 // Two layered canvases in #stage: the 3D world (WebGL/three.js) below and the
 // transparent 2D HUD canvas on top. Both are 512x384 internally and upscaled
@@ -92,6 +93,25 @@ const copyTa = async (id: string) => {
 
 let net: Net | null = null;
 
+// ---- game mode picker (the HOST chooses; joiners inherit it via welcome) ----
+let mpModeSel = MODE_COOP;
+const modeButtons: Record<number, HTMLElement> = {
+  [MODE_COOP]: $('mode-coop'), [MODE_SURVIVAL]: $('mode-survival'), [MODE_DM]: $('mode-dm'),
+};
+const setMode = (m: number) => {
+  mpModeSel = m;
+  for (const k of Object.keys(modeButtons))
+    modeButtons[+k].classList.toggle('sel', +k === m);
+};
+modeButtons[MODE_COOP].addEventListener('click', () => setMode(MODE_COOP));
+modeButtons[MODE_SURVIVAL].addEventListener('click', () => setMode(MODE_SURVIVAL));
+modeButtons[MODE_DM].addEventListener('click', () => setMode(MODE_DM));
+// ?mode=dm / ?mode=survival preselect (handy for testing / direct links)
+const urlMode = new URLSearchParams(window.location.search).get('mode');
+if (urlMode === 'dm') setMode(MODE_DM);
+else if (urlMode === 'survival') setMode(MODE_SURVIVAL);
+setMode(mpModeSel);
+
 $('btn-sp').addEventListener('click', startGame);
 $('btn-mp').addEventListener('click', () => showView('mp'));
 $('btn-mp-back').addEventListener('click', () => showView('main'));
@@ -103,7 +123,7 @@ $('btn-join-back').addEventListener('click', () => showView('mp'));
 $('btn-host').addEventListener('click', async () => {
   showView('host');
   net = new Net();
-  game.attachNet(net, true, mpName());
+  game.attachNet(net, true, mpName(), mpModeSel);
   game.onHostStatus = (s) => {
     setStatus('host-status', s);
     if (s === 'PLAYER CONNECTED') startGame(); // auto-start on first player
@@ -163,12 +183,14 @@ $('btn-create-room').addEventListener('click', async () => {
   showView('room-host');
   setStatus('room-host-status', 'CONNECTING TO BROKER…');
   ($('room-code') as HTMLElement).textContent = '······';
+  ($('room-mode') as HTMLElement).textContent =
+    'MODE: ' + (MODE_NAMES[mpModeSel] ?? 'CO-OP') + ' — UP TO 8 PLAYERS';
   // A taken room code is the only expected failure: retry with a fresh code
   for (let attempt = 0; attempt < 4; attempt++) {
     const code = genRoomCode();
     const n = new Net();
     net = n;
-    game.attachNet(n, true, mpName());
+    game.attachNet(n, true, mpName(), mpModeSel);
     game.onHostStatus = (s) => {
       setStatus('room-host-status', s);
       if (s === 'PLAYER CONNECTED') startGame(); // auto-start on first player

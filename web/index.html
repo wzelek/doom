@@ -135,6 +135,13 @@
     .mpbtn:active { transform: translateY(1px); border-bottom-width: 1px; }
     .mpbtn.primary { color: #ffd94a; border-color: #8a6d3a; }
     .mpbtn.small { font-size: 12px; padding: 6px 10px; margin: 0 0 10px; }
+    /* game-mode picker (host side) */
+    .mode-pick { margin: 2px 0 10px; }
+    .mpbtn.mode { font-size: 13px; padding: 7px 12px; letter-spacing: 1px; }
+    .mpbtn.mode.sel {
+      color: #ffd24a; border-color: #ffd24a; background: #3a2f14;
+      box-shadow: 0 0 10px rgba(255, 210, 74, 0.25);
+    }
     .mplabel { font-size: 12px; letter-spacing: 1px; color: #c9b89a; margin: 12px 0 4px; text-align: left; }
     #view-host textarea, #view-join textarea {
       width: 100%;
@@ -303,6 +310,12 @@
       </div>
       <div id="view-mp" style="display:none">
         <p class="mplabel">YOUR NAME: <input id="mp-name" value="PLAYER" maxlength="8" spellcheck="false"></p>
+        <p class="mplabel">GAME MODE (HOST CHOOSES):</p>
+        <div class="mp-buttons mode-pick">
+          <button id="mode-coop" class="mpbtn mode sel">CO-OP</button>
+          <button id="mode-survival" class="mpbtn mode">SURVIVAL</button>
+          <button id="mode-dm" class="mpbtn mode">DEATHMATCH</button>
+        </div>
         <div class="mp-buttons">
           <button id="btn-create-room" class="mpbtn primary">CREATE ROOM</button>
           <button id="btn-join-code" class="mpbtn">JOIN BY CODE</button>
@@ -312,14 +325,16 @@
           <button id="btn-host" class="mpbtn small">MANUAL HOST (LAN)</button>
           <button id="btn-join" class="mpbtn small">MANUAL JOIN (LAN)</button>
         </div>
-        <p class="foot">Quick match: the host gets a short room code to share — a public
-          broker pairs the players, then everything runs peer-to-peer.<br>
-          Manual mode needs zero internet (phones on a hotspot): long codes, copy-paste.</p>
+        <p class="foot">CO-OP: clear the level together &middot; SURVIVAL: endless monster
+          waves &middot; DEATHMATCH: players vs players (first to 15 frags).<br>
+          Up to 8 players. Quick match: the host gets a short room code to share —
+          a public broker pairs the players, then everything runs peer-to-peer.</p>
       </div>
       <div id="view-room-host" style="display:none">
         <button id="btn-room-host-back" class="mpbtn small">&#9664; BACK</button>
         <p class="mplabel">SHARE THIS ROOM CODE:</p>
         <p id="room-code" class="roomcode">······</p>
+        <p id="room-mode" class="mplabel" style="text-align:center"></p>
         <button id="btn-room-copy" class="mpbtn">COPY CODE</button>
         <p class="mplabel">They press MULTIPLAYER &rarr; JOIN BY CODE and type it.<br>Anyone with the code can join.</p>
         <p id="room-host-status" class="mpstatus"></p>

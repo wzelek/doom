@@ -61,25 +61,33 @@ const pose = async (x, y, angle, pitch, arm) => {
 };
 
 const out = process.argv[2] || '/tmp/opencode/smoke';
-// 1: spawn view down the main corridor
-await pose(5.5, 5.5, 0, 0, 1);
+// 1: spawn view — south field facing the central plaza (north)
+await pose(31.5, 58.5, 270, 0, 1);
 await new Promise(r => setTimeout(r, 200));
 await page.evaluate(() => window.game.render());
 await page.screenshot({ path: out + '-spawn.png' });
-// 2: facing the lava pool (rows 14/16, cols 15-20)
-await pose(17.5, 12.4, 90, 0, undefined);
+// 2: facing the lava pool south of the lava fields (blob at 46,19)
+await pose(46.0, 13.5, 90, 0, undefined);
 await page.evaluate(() => window.game.render());
 await page.screenshot({ path: out + '-lava.png' });
-// 3: open field, horizon + clouds
-await pose(16.5, 20.5, 270, 10, undefined);
+// 3: forest glade — hedge maze + 3D vegetation
+await pose(14.5, 47.2, 90, 0, undefined);
 await page.evaluate(() => window.game.render());
-await page.screenshot({ path: out + '-sky.png' });
-// 4: towards the sun (az 42 deg, high elevation)
-await pose(16.5, 20.5, 42, 40, undefined);
+await page.screenshot({ path: out + '-forest.png' });
+// 4: central plaza approach — pillars + altar
+await pose(31.5, 38.5, 270, 10, undefined);
+await page.evaluate(() => window.game.render());
+await page.screenshot({ path: out + '-plaza.png' });
+// 5: towards the sun (az 42 deg, high elevation)
+await pose(31.5, 45.5, 42, 40, undefined);
 await page.evaluate(() => window.game.render());
 await page.screenshot({ path: out + '-sun.png' });
+// 6: industrial yard close-up
+await pose(44.5, 49.8, 90, 0, undefined);
+await page.evaluate(() => window.game.render());
+await page.screenshot({ path: out + '-industrial.png' });
 
 await browser.close();
 server.close();
-console.log('saved', out + '-{spawn,lava,sky}.png');
+console.log('saved', out + '-{spawn,lava,forest,plaza,sun,industrial}.png');
 process.exit(0);

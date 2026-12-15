@@ -22,20 +22,21 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 ## 🎮 Features
 
 - **Three.js 3D rendering** — perspective wall cubes, sky dome with sun and drifting clouds, billboard sprites with true depth occlusion and ground shadows (the C++ build keeps the classic DDA raycaster)
-- **Minecraft-style visuals** — chunky 512×384 HUD over a crisp 1024×768 3D layer, blocky 16×16-grid procedural textures with embossed relief, sun shadows, ACES tone mapping
-- **14 wall types** — stone, brick, metal, planks, sandstone, bars, door, cobble, mossy cobble, log, animated lava, plus **procedurally scattered obstacles** (crates, chiselled blocks, barricades) placed deterministically with a connectivity guarantee
-- **8 enemy types** — zombie, creeper, imp, demon, baron, skeleton, berserk, cyborg
+- **Realistic world lighting** — PBR materials (roughness/metalness per surface), image-based ambient light baked from the sky itself (PMREM environment map), warm sun with baked soft PCF shadows, distance fog, ACES filmic tone mapping, anisotropic filtering
+- **64×64 open world** — four districts around a central plaza: brick fortress, lava fields, hedge-maze forest, industrial yard; ring corridor along the border; ~3100 walkable cells (4× the old arena)
+- **Organic vegetation** — real low-poly 3D trees, pines, bushes, rocks and flowers (flat-shaded instanced geometry, solid trunks with connectivity-checked placement) — no Minecraft-style cube bushes
+- **15 wall types** — stone, brick, metal, planks, sandstone, bars, door, cobble, mossy cobble, log, animated lava, hedges, plus **procedurally scattered obstacles** (crates, chiselled blocks, barricades) placed deterministically with a connectivity guarantee
+- **8 enemy types, 40 at once** — zombie, creeper, imp, demon, baron, skeleton, berserk, cyborg; smarter spawning (far from players, out of their sight) and an alarm system: a spotting monster wakes the neighbourhood
 - **7 weapons** — fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG
 - **Basic character physics (web)** — momentum movement (acceleration + friction glide instead of instant stop/strafe), solid-body collision with mobs (you and enemies push each other apart), knockback when hit and a blast shove from rocket explosions
 - **Enemy AI** — detection, tracking, attacking, wall sidestep so obstacles never trap them
-- **Projectiles** — rockets and plasma bolts with collision
-- **Pickups** — health, armor, ammo (rendered as bobbing sprites)
-- **Baked terrain floor** — per-cell grass tint, dirt/gravel patches, wall-contact shadow ramps; distance fog towards the horizon haze
+- **Projectiles** — rockets and plasma bolts with collision; rockets splash players in deathmatch
+- **Pickups** — health, armor, ammo (rendered as bobbing sprites); deathmatch respawns taken pickups so the map stays contested
+- **Baked terrain floor** — per-cell grass tint, dirt/gravel/moss patches, wall-contact shadow ramps; distance fog towards the horizon haze
 - **Procedural audio** — gunshots, hits, deaths, pickups
-- **HUD** — HP, armor, ammo, kills, FPS, pixel-font bitmap text
-- **Minimap** — map overview with player and enemy positions
+- **HUD** — HP, armor, ammo, kills/frags, wave counter, FPS, pixel-font bitmap text; minimap shows vegetation and monsters
 - **Robust controls** — auto-pause on focus loss, no stuck keys, Esc pauses via pointer-lock loss
-- **Multiplayer (web only)** — co-op over WebRTC data channels: quick match with a short room code (public broker pairs players, gameplay stays P2P), or manual copy-paste codes for zero-internet LAN. See [Multiplayer](#multiplayer-web-only)
+- **Multiplayer for up to 8 players (web only)** — three modes over WebRTC data channels: **CO-OP** (clear the level together), **SURVIVAL** (endless monster waves, arcade respawn, game over when the whole team is down) and **DEATHMATCH** (players vs players, first to 15 frags wins; a kill never ends the game — the dead player respawns at a random safe spot). Quick match with a short room code (public broker pairs players, gameplay stays P2P), or manual copy-paste codes for zero-internet LAN. See [Multiplayer](#multiplayer-web-only)
 - **Android app** — Capacitor shell around the web build; debug APK built by CI
 - **Single-file web build** — `dist/index.html` is fully self-contained and runs straight from disk (`file://`), no server needed
 
@@ -89,8 +90,22 @@ CORS setup needed.
 
 ### Multiplayer (web only)
 
-Co-op multiplayer for the web build — **the C++ version stays single player**
-(WebRTC is a browser API). Two ways to connect:
+Multiplayer for up to **8 players** in the web build — **the C++ version stays
+single player** (WebRTC is a browser API). The host picks the game mode in the
+menu before creating a room; joiners inherit it automatically:
+
+- **CO-OP** — the classic shared run: clear all 40 monsters together.
+- **SURVIVAL** — endless co-op waves: bigger monster mixes each wave, spawned
+  far from the players and out of their sight; clearing a wave refills part of
+  the pickup stash. Death never ends the run (3.5 s auto-respawn); the game is
+  over only when the whole team is down at the same time.
+- **DEATHMATCH** — players vs players on the same map (no monsters): hitscan
+  and splash damage each other, frag scoreboard in the HUD, first to **15
+  frags** wins the match. A kill does **not** end the game — the dead player
+  respawns after 2.5 s at a random safe spot of the world (far from monsters
+  and other players when possible).
+
+Two ways to connect:
 
 **Quick match (room code):**
 
@@ -126,12 +141,16 @@ peer-to-peer over the local network.
   use two data channels (`reliable` for game events, `fast`
   unordered/unreliable for 20 Hz snapshots).
 - **Host-authoritative simulation**: the host runs enemy AI, projectiles,
-  pickup state and hit validation; clients send transforms (20 Hz) and shot
-  requests, and render snapshots with position smoothing. Remote players are
-  interpolated billboards with their own sprite and health bar; the HUD lists
-  everyone with HP.
-- Death → **respawn** (tap / `R`) keeps your weapons; when all enemies are
-  down the host declares the round over and any player can start a new round.
+  pickup state, wave scheduling and hit validation (including PvP in
+  deathmatch); clients send transforms (20 Hz) and shot requests, and render
+  snapshots with position smoothing. Remote players are interpolated
+  billboards with their own sprite and health bar; the HUD lists everyone
+  with HP (co-op) or frags (deathmatch).
+- Death → **auto-respawn** (2.5–3.5 s countdown, tap / `R` skips it) at a
+  random safe spot keeps your weapons; deathmatch awards the frag to the
+  killer and ends the match at the frag limit, survival ends only when the
+  whole team is down. When all enemies are down (co-op) the host declares the
+  round over and any player can start a new round.
 
 ### Android app (Capacitor)
 
@@ -184,7 +203,7 @@ web/               # Web version (TypeScript + Vite + Three.js)
 │   ├── game.ts        # game loop, input, combat, MP host/client
 │   ├── net.ts         # WebRTC data-channel transport
 │   └── main.ts        # canvas wiring, menus, keyboard/mouse
-├── scripts/       # mp-test.mjs (multiplayer E2E), smoke.mjs
+├── scripts/       # mp-test / dm-test / survival-test (E2E), smoke, map check
 ├── screenshot.ts  # Puppeteer screenshot generator
 └── screenshots/   # README screenshots
 CMakeLists.txt     # Build configuration
@@ -195,18 +214,27 @@ CMakeLists.txt     # Build configuration
 ### Web: Three.js scene
 The whole map lives in a real 3D scene (`web/src/scene3d.ts`):
 1. **Walls** — one `InstancedMesh` of 1×1×1 textured cubes per wall type, with
-   per-cell brightness variation baked into instance colors
-2. **Sky** — equirectangular canvas gradient (sun + horizon haze) on a
+   per-cell brightness variation baked into instance colors; PBR materials
+   (metal/grate get metallic sheen, stone/wood stay rough)
+2. **Lighting** — the sky canvas is baked into a PMREM environment map
+   (`scene.environment`), so every PBR surface picks up sky-blue ambient;
+   warm directional sun + hemisphere fill on top
+3. **Sky** — equirectangular canvas gradient (sun + horizon haze) on a
    back-side sphere, plus two scrolling cloud-band cylinders
-3. **Floor** — a single baked 2048² terrain texture (grass tints, dirt patches,
-   wall-contact AO, two-octave grain pass), linear fog towards the horizon haze
-4. **Sprites** — pooled `THREE.Sprite` billboards (enemies, projectiles,
+4. **Floor** — a single baked 2048² terrain texture (grass tints, dirt/gravel/
+   moss patches, wall-contact AO, two-octave grain pass), anisotropic
+   filtering, linear fog towards the horizon haze
+5. **Vegetation** — instanced low-poly flora: cylinder trunks, icosahedron
+   broadleaf crowns, cone pines, squashed bushes, dodecahedron rocks, flower
+   tufts; all flat-shaded with per-instance color jitter, trunk shadows baked
+6. **Sprites** — pooled `THREE.Sprite` billboards (enemies, projectiles,
    pickups, remote players) with alpha cutout, per-entity HP bars and blob
    shadows; particles in one `THREE.Points` cloud
-5. Lava faces are unlit and pulse; the muzzle flash adds a brief point light
-6. **HD pass** — the 3D layer renders at 1024×768 (2× the HUD) with MSAA,
+7. Lava faces are unlit and pulse over flickering point lights; the muzzle
+   flash adds a brief point light
+8. **HD pass** — the 3D layer renders at 1024×768 (2× the HUD) with MSAA,
    ACES filmic tone mapping and soft PCF sun shadows; the level is static so
-   the 2048² shadow map is baked once. Wall/floor textures get a luminance
+   the 4096² shadow map is baked once. Wall/floor textures get a luminance
    emboss pass ("chiselled" block relief) on top of the pixel art
 
 The camera matches the classic 4:3 raycaster FOV, so gameplay feel is unchanged.
@@ -267,11 +295,15 @@ This project uses GitHub Actions to automatically build on every push to `main`:
   [https://wzelek.github.io/doom/](https://wzelek.github.io/doom/)
   (one-time setup: Settings → Pages → Source: **GitHub Actions**)
 
-The multiplayer layer has an end-to-end test (`web/scripts/mp-test.mjs`,
-headless Chrome, two pages connected over real WebRTC data channels):
+The multiplayer layer has end-to-end tests (`web/scripts/`, headless Chrome,
+pages connected over real WebRTC data channels):
 
 ```bash
-cd web && npm run build && node scripts/mp-test.mjs
+cd web && npm run build
+node scripts/mp-test.mjs        # co-op sync: rosters, pickups, damage, death, rounds
+node scripts/dm-test.mjs        # deathmatch: PvP damage, frags, auto-respawn, winner
+node scripts/survival-test.mjs  # survival: wave loop, spawn distance, wave scaling
+node scripts/smoke.mjs          # visual smoke test (screenshots to /tmp)
 ```
 
 Artifacts are available for 14 days in the [Actions → Artifacts](https://github.com/wzelek/doom/actions) section.

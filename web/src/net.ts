@@ -263,6 +263,12 @@ export class Net {
     return p.reliable?.readyState === 'open';
   }
 
+  // Host: drop a peer (room-full kick). Fires onPeerClose like any disconnect.
+  kick(id: number) {
+    const peer = this.peers.find(p => p.id === id);
+    if (peer) this.dropPeer(peer);
+  }
+
   close() {
     for (const peer of [...this.peers]) this.dropPeer(peer);
     try { this.brokerPeer?.destroy(); } catch { /* */ }
