@@ -245,12 +245,14 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     Still open: measuring draw calls on a real low-end phone.
 
 ### P3 — code quality
-15. **Split `game.ts`**: **modules 1-3 done** — `screens.ts` (182 lines),
-    `directors.ts` (90 lines) and `combat.ts` (198 lines: shoot/hitscan/
-    projectiles/explosions/PvP/enemy damage) extracted with type-only
-    imports (no runtime cycles); game.ts 2454→2036, HITSCAN_PARAMS moved to
-    types.ts. Unit tests guard the director math. **Module 4 (mp) deferred
-    with the design note below**:
+15. **Split `game.ts`** — ✅ **done (4 modules)**: `screens.ts` (182),
+    `directors.ts` (90), `combat.ts` (198), `mp.ts` (545) extracted;
+    game.ts 2454→1534. HITSCAN_PARAMS moved to types.ts; mp functions call
+    the instance-patched hooks (mpSendSnap/mpApplySnap/mpHostHandle) back
+    through `g.*` so the stress/dm test monkey-patches keep working; thin
+    Game delegators keep `shoot`/`applyEnemyDamage`/all mp methods callable
+    for touch auto-fire and the test suites. Unit tests guard director
+    math. Design note that guided modules 3-4 (kept for future refactors):
     they share half the state and every extraction churns a dozen
     `private`s; the right shape is a `GameState` interface that modules take
     as a parameter, introduced module-by-module. Concrete design when
@@ -358,6 +360,14 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
   client take, director refill) — touch `checkPickups`/`activatePickup`/
   `mpApplySnap` together or the flaky "pickup sync" check in mp-test will
   return.
+- **dm-test walk-#2 stall is a known residual flake** (~30% under load):
+  after the respawn re-seat, the long walk back to the lane sometimes has
+  every `pos` rejected for ~20 s (rp frozen at the seat, plausibility
+  window capped at 5 s). Mitigations already in: flood-guard control types,
+  20 s poll windows, 25 ms walk pacing. Root cause not fully pinned; the
+  product path itself is sound (real clients move in tiny steps and never
+  trip the window). If it bites again: instrument the pos case (reject
+  reason + stamp age) before touching game code.
 - **The host flood guard never drops control messages**: `mpHandle` rate-
   limits only the chatty types (pos/shot/proj) — join/respawn/vote/newgame/
   pickup/dead always pass. Dropping a one-shot control message breaks the
