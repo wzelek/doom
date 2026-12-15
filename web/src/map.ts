@@ -9,8 +9,6 @@
 // The grid is built in code (deterministic), then validated: a flood fill from
 // the player start proves every spawn / respawn point is reachable, and solid
 // props (tree trunks) are connectivity-checked exactly like scattered crates.
-// Note: the C++ port keeps its own classic 32x32 level — the web edition has
-// grown its own world.
 
 import {
   MAP_W, MAP_H,

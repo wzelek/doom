@@ -10,127 +10,58 @@ permissions:
   contents: write
 
 jobs:
-  build-linux:
+  test:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Install dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libsdl2-dev libsdl2-mixer-dev
-
-      - name: Build
-        run: |
-          cmake -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --parallel
-
-      - name: Package
-        run: |
-          mkdir -p dist/doom-linux
-          cp build/doom dist/doom-linux/
-          cat > dist/doom-linux/README.txt << 'EOF'
-          DOOM - Raycasting Engine (Linux x86_64)
-
-          To play: ./doom
-
-          Requires: libsdl2-2.0-0, libsdl2-mixer-2.0-0
-            sudo apt install libsdl2-2.0-0 libsdl2-mixer-2.0-0
-
-          Controls:
-            W/S: Forward/Backward
-            A/D: Strafe
-            Arrows / Mouse: Turn
-            Space / LMB: Shoot
-            1-7: Weapons
-            P / ESC: Pause
-            R: Restart
-          EOF
-          cd dist && zip -r doom-linux.zip doom-linux/
-
-      - name: Upload Linux binary
-        uses: actions/upload-artifact@v7
+      - name: Setup Node
+        uses: actions/setup-node@v7
         with:
-          name: doom-linux
-          path: dist/doom-linux.zip
-          retention-days: 14
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
 
-  build-windows:
-    runs-on: windows-2025
+      - name: Install + typecheck + build
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npm run build
+
+  e2e:
+    needs: test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Bootstrap vcpkg
-        run: |
-          cd ${{ github.workspace }}
-          git clone https://github.com/microsoft/vcpkg
-          cd vcpkg
-          .\bootstrap-vcpkg.bat
-          git checkout d07e37a8b507a250a09696253b41e1a82df0240e
-
-      - name: Install dependencies via vcpkg
-        run: |
-          cd ${{ github.workspace }}/vcpkg
-          .\vcpkg.exe install sdl2 sdl2-mixer --triplet x64-windows
-
-      - name: Configure
-        run: >
-          cmake -B ${{ github.workspace }}/build
-          -DCMAKE_TOOLCHAIN_FILE=${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake
-          -DCMAKE_BUILD_TYPE=Release
-          -DVCPKG_TARGET_TRIPLET=x64-windows
-
-      - name: Build
-        shell: pwsh
-        run: |
-          cmake --build ${{ github.workspace }}/build --config Release --parallel --verbose | Tee-Object -FilePath ${{ github.workspace }}/build/build.log
-          if (-not $?) { exit 1 }
-
-      - name: Upload build log on failure
-        if: failure()
-        uses: actions/upload-artifact@v7
+      - name: Setup Node
+        uses: actions/setup-node@v7
         with:
-          name: windows-build-log
-          path: ${{ github.workspace }}/build/build.log
-          retention-days: 7
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
 
-      - name: Package
+      - name: Install + build
         run: |
-          $dist = "${{ github.workspace }}/dist"
-          New-Item -ItemType Directory -Path $dist -Force
-          Copy-Item "${{ github.workspace }}/build/Release/doom.exe" "$dist/"
+          npm ci
+          npm run build
 
-          $bins = "${{ github.workspace }}/vcpkg/installed/x64-windows/bin"
+      - name: Multiplayer E2E (co-op, deathmatch, survival)
+        run: |
+          node scripts/mp-test.mjs
+          node scripts/dm-test.mjs
+          node scripts/survival-test.mjs
 
-          # Copy ALL DLLs from vcpkg bin
-          Get-ChildItem $bins -Filter "*.dll" | Copy-Item -Destination $dist -ErrorAction SilentlyContinue
-
-          # Create readme
-          @"
-          DOOM - Raycasting Engine
-
-          To play: .\doom.exe
-
-          Controls:
-            W/S: Forward/Backward
-            A/D: Strafe
-            Arrows / Mouse: Turn
-            Space / LMB: Shoot
-            1-7: Weapons
-            P / ESC: Pause
-            R: Restart
-          "@ | Out-File -FilePath "$dist/README.txt" -Encoding ascii
-
-          Compress-Archive -Path "$dist\*" -DestinationPath "${{ github.workspace }}/doom-windows.zip" -Force
-
-      - name: Upload Windows binary
-        uses: actions/upload-artifact@v7
-        with:
-          name: doom-windows
-          path: "${{ github.workspace }}/doom-windows.zip"
-          retention-days: 14
+      - name: Single-player smoke
+        run: node scripts/smoke.mjs /tmp/smoke
 
   build-web:
     runs-on: ubuntu-latest
@@ -201,22 +132,12 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [build-linux, build-windows, build-web, build-apk]
+    needs: [build-web, build-apk]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-
-      - name: Download Windows package
-        uses: actions/download-artifact@v8
-        with:
-          name: doom-windows
-
-      - name: Download Linux package
-        uses: actions/download-artifact@v8
-        with:
-          name: doom-linux
 
       - name: Download Web package
         uses: actions/download-artifact@v8
@@ -239,11 +160,9 @@ jobs:
           ls -la
           TAG_NAME="v${{ github.run_number }}"
           RELEASE_NAME="DOOM $TAG_NAME"
-          NOTES="Windows, Linux, Web and Android builds #${{ github.run_number }}
+          NOTES="Web and Android builds #${{ github.run_number }}
 
-          - doom-windows.zip: run doom.exe (SDL2 DLLs included)
-          - doom-linux.zip: run ./doom (needs libsdl2, libsdl2-mixer)
-          - doom-web.zip: serve with any static server, e.g. npx serve
+          - doom-web.zip: serve with any static server, e.g. npx serve (or open index.html directly)
           - doom-android.apk: sideload on Android (debug build, enable unknown sources)
 
           Controls: W/S forward-back, A/D strafe, arrows/mouse turn, Space/LMB shoot, 1-7 weapons, P/ESC pause, R restart."
@@ -257,7 +176,7 @@ jobs:
           echo "Create release response: $RESPONSE"
 
           UPLOAD_URL=$(echo "$RESPONSE" | jq -r '.upload_url | sub("\\{.*$";"")')
-          for ZIP in doom-windows.zip doom-linux.zip doom-web.zip; do
+          for ZIP in doom-web.zip; do
             curl -s -H "Authorization: token $GH_TOKEN" \
               -H "Accept: application/vnd.github.v3+json" \
               -H "Content-Type: application/zip" \

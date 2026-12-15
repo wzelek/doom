@@ -1,11 +1,11 @@
-# Doomcraft — 3D FPS (Three.js web + C++ raycaster)
+# Doomcraft — 3D FPS (Three.js web + Android)
 
-A classic Doom-style FPS with a **Minecraft-like chunky-pixel look**, built from scratch in two versions:
+A classic Doom-style FPS with a **Minecraft-like chunky-pixel look**, built from scratch in TypeScript:
 
 - **Web / TypeScript + Three.js** (Vite) — real-time 3D: perspective walls, sky dome, billboard sprites. **Play in the browser: https://wzelek.github.io/doom/**
-- **C++ / SDL2** (Windows + Linux) — classic software raycaster, back-buffer upscaled with nearest-neighbour
+- **Android** — the same build wrapped in Capacitor; debug APK produced by CI on every push
 
-No external asset libraries — textures, mobs and sounds are all generated procedurally in code; the web renderer is three.js, the only rendering dependency.
+No external asset libraries — textures, mobs and sounds are all generated procedurally in code; three.js is the only rendering dependency.
 
 ## 📸 Screenshots
 
@@ -21,22 +21,22 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 
 ## 🎮 Features
 
-- **Three.js 3D rendering** — perspective wall cubes, sky dome with sun and drifting clouds, billboard sprites with true depth occlusion and ground shadows (the C++ build keeps the classic DDA raycaster)
+- **Three.js 3D rendering** — perspective wall cubes, sky dome with sun and drifting clouds, billboard sprites with true depth occlusion and ground shadows
 - **Realistic world lighting** — PBR materials (roughness/metalness per surface), image-based ambient light baked from the sky itself (PMREM environment map), warm sun with baked soft PCF shadows, distance fog, ACES filmic tone mapping, anisotropic filtering
-- **64×64 open world** — four districts around a central plaza: brick fortress, lava fields, hedge-maze forest, industrial yard; ring corridor along the border; ~3100 walkable cells (4× the old arena)
+- **64×64 open world** — four districts around a central plaza: brick fortress, lava fields, hedge-maze forest, industrial yard; ring corridor along the border; ~3100 walkable cells
 - **Organic vegetation** — real low-poly 3D trees, pines, bushes, rocks and flowers (flat-shaded instanced geometry, solid trunks with connectivity-checked placement) — no Minecraft-style cube bushes
 - **15 wall types** — stone, brick, metal, planks, sandstone, bars, door, cobble, mossy cobble, log, animated lava, hedges, plus **procedurally scattered obstacles** (crates, chiselled blocks, barricades) placed deterministically with a connectivity guarantee
 - **10 cute critters, endless horde** — bunny, kitty, puppy, chick, piglet, hamster, panda, koala, penguin, fennec fox; **continuous spawn director**: monsters trickle in forever (no fixed roster to clear) and the pace ramps up the longer you survive; weapons/meds/ammo flow in the same way. Spawns land far from players and out of their sight, a spotting critter wakes the neighbourhood, and every kill pops into a fountain of blood + fur
 - **7 weapons** — fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG
-- **Basic character physics (web)** — momentum movement (acceleration + friction glide instead of instant stop/strafe), solid-body collision with mobs (you and enemies push each other apart), knockback when hit and a blast shove from rocket explosions
-- **Enemy AI** — detection, tracking, attacking, wall sidestep so obstacles never trap them
+- **Basic character physics** — momentum movement (acceleration + friction glide instead of instant stop/strafe), solid-body collision with mobs (you and enemies push each other apart), knockback when hit and a blast shove from rocket explosions
+- **Enemy AI** — detection, tracking, attacking, wall sidestep so obstacles never trap them, idle drift toward the player (no monsters standing around) and an unstick hop when wedged
 - **Projectiles** — rockets and plasma bolts with collision; rockets splash players in deathmatch
 - **Pickups** — health, armor, ammo, guns (bobbing sprites); a director keeps the stash flowing: taken items are replaced over time, faster as the game runs
 - **Baked terrain floor** — per-cell grass tint, dirt/gravel/moss patches, wall-contact shadow ramps; distance fog towards the horizon haze
 - **Procedural audio** — gunshots, hits, deaths, pickups
 - **HUD** — HP, armor, ammo, kills/frags, wave counter, FPS, pixel-font bitmap text; minimap shows vegetation and monsters
-- **Robust controls** — auto-pause on focus loss, no stuck keys, Esc pauses via pointer-lock loss
-- **Multiplayer for up to 8 players (web only)** — three modes over WebRTC data channels: **CO-OP** (clear the level together), **SURVIVAL** (endless monster waves, arcade respawn, game over when the whole team is down) and **DEATHMATCH** (players vs players, first to 15 frags wins; a kill never ends the game — the dead player respawns at a random safe spot). Quick match with a short room code (public broker pairs players, gameplay stays P2P), or manual copy-paste codes for zero-internet LAN. See [Multiplayer](#multiplayer-web-only)
+- **Robust controls** — auto-pause on focus loss, no stuck keys, Esc pauses via pointer-lock loss; touch controls + fullscreen aspect handling on phones (portrait and landscape, no letterboxing)
+- **Multiplayer for up to 8 players** — three modes over WebRTC data channels: **CO-OP** (endless shared horde), **SURVIVAL** (endless monster waves, arcade respawn, game over when the whole team is down) and **DEATHMATCH** (players vs players, first to 15 frags wins; a kill never ends the game — the dead player respawns at a random safe spot). Quick match with a short room code (public broker pairs players, gameplay stays P2P), or manual copy-paste codes for zero-internet LAN. See [Multiplayer](#multiplayer)
 - **Android app** — Capacitor shell around the web build; debug APK built by CI
 - **Single-file web build** — `dist/index.html` is fully self-contained and runs straight from disk (`file://`), no server needed
 
@@ -44,36 +44,7 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 
 ### Requirements
 
-- C++17 compiler (g++ 9+, clang 10+, MSVC 2019+)
-- [SDL2](https://www.libsdl.org/) + SDL2_mixer
-
-### Building on Linux (Ubuntu/Debian)
-
-```bash
-sudo apt install -y libsdl2-dev libsdl2-mixer-dev g++ cmake
-
-cmake -B build
-cmake --build build
-./build/doom
-```
-
-### Building on macOS (Homebrew)
-
-```bash
-brew install sdl2 sdl2_mixer cmake
-
-cmake -B build
-cmake --build build
-```
-
-### Building on Windows (MSVC)
-
-```powershell
-vcpkg install sdl2 sdl2-mixer
-
-cmake -B build -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake
-cmake --build build --config Release
-```
+- Node.js 18+ (22 in CI)
 
 ### Web version
 
@@ -88,10 +59,9 @@ The build inlines the JS/CSS bundle into `dist/index.html`, so you can open
 that file directly (double-click, `file://`, USB stick) — no HTTP server or
 CORS setup needed.
 
-### Multiplayer (web only)
+### Multiplayer
 
-Multiplayer for up to **8 players** in the web build — **the C++ version stays
-single player** (WebRTC is a browser API). The host picks the game mode in the
+Multiplayer for up to **8 players**. The host picks the game mode in the
 menu before creating a room; joiners inherit it automatically:
 
 - **CO-OP** — shared endless horde run: the spawn director trickles monsters
@@ -143,7 +113,7 @@ peer-to-peer over the local network.
   use two data channels (`reliable` for game events, `fast`
   unordered/unreliable for 20 Hz snapshots).
 - **Host-authoritative simulation**: the host runs enemy AI, projectiles,
-  pickup state, wave scheduling and hit validation (including PvP in
+  pickup state, spawn directors and hit validation (including PvP in
   deathmatch); clients send transforms (20 Hz) and shot requests, and render
   snapshots with position smoothing. Remote players are interpolated
   billboards with their own sprite and health bar; the HUD lists everyone
@@ -151,8 +121,7 @@ peer-to-peer over the local network.
 - Death → **auto-respawn** (2.5–3.5 s countdown, tap / `R` skips it) at a
   random safe spot keeps your weapons; deathmatch awards the frag to the
   killer and ends the match at the frag limit, survival ends only when the
-  whole team is down. When all enemies are down (co-op) the host declares the
-  round over and any player can start a new round.
+  whole team is down.
 
 ### Android app (Capacitor)
 
@@ -191,29 +160,36 @@ textures, sprites and sounds are all generated in code.
 | **P / ESC** | Pause |
 | **R** | Restart |
 
+On phones: left thumb virtual stick to move, right side drag to look, tap to
+shoot; weapon/pause buttons on the HUD.
+
 ## 📁 Project Structure
 
 ```
-include/           # C++ headers (defines, player, map, renderer, raycaster, entities, textures, sound, game)
-src/               # C++ sources
-web/               # Web version (TypeScript + Vite + Three.js)
+web/               # The game (TypeScript + Vite + Three.js) + Capacitor Android app
 ├── src/
-│   ├── types.ts       # constants, atlas layout
-│   ├── textures.ts    # procedural texture atlas
-│   ├── scene3d.ts     # three.js world: walls, sky, floor, sprites, particles
-│   ├── renderer.ts    # 2D HUD overlay: pixel font, weapon, minimap
-│   ├── game.ts        # game loop, input, combat, MP host/client
+│   ├── types.ts       # constants, weapon/critter stats, render resolution
+│   ├── textures.ts    # procedural texture atlas + 10 critter sprites
+│   ├── map.ts         # 64×64 world generator, props, spawn tables, validation
+│   ├── scene3d.ts     # three.js world: PBR walls, sky, floor, vegetation, sprites
+│   ├── renderer.ts    # 2D HUD overlay: pixel font, bars, minimap
+│   ├── entities.ts    # enemy/critter AI, projectiles, pickups
+│   ├── game.ts        # game loop, combat, spawn/pickup directors, MP host/client
 │   ├── net.ts         # WebRTC data-channel transport
-│   └── main.ts        # canvas wiring, menus, keyboard/mouse
-├── scripts/       # mp-test / dm-test / survival-test (E2E), smoke, map check
-├── screenshot.ts  # Puppeteer screenshot generator
-└── screenshots/   # README screenshots
-CMakeLists.txt     # Build configuration
+│   ├── player.ts      # player state
+│   ├── sound.ts       # procedural WebAudio SFX
+│   ├── touch.ts       # mobile controls
+│   └── main.ts        # canvas wiring, menus, mode picker, aspect handling
+├── scripts/         # mp-test / dm-test / survival-test (E2E), smoke
+├── android/         # Capacitor Android project
+├── screenshot.ts    # Puppeteer screenshot generator
+└── screenshots/     # README screenshots
+.github/workflows/   # CI: web+APK build & release, GitHub Pages deploy
 ```
 
 ## 🔧 Architecture
 
-### Web: Three.js scene
+### Three.js scene
 The whole map lives in a real 3D scene (`web/src/scene3d.ts`):
 1. **Walls** — one `InstancedMesh` of 1×1×1 textured cubes per wall type, with
    per-cell brightness variation baked into instance colors; PBR materials
@@ -239,36 +215,37 @@ The whole map lives in a real 3D scene (`web/src/scene3d.ts`):
    the 4096² shadow map is baked once. Wall/floor textures get a luminance
    emboss pass ("chiselled" block relief) on top of the pixel art
 
-The camera matches the classic 4:3 raycaster FOV, so gameplay feel is unchanged.
-
-### C++: Raycasting (DDA)
-Each screen column is rendered independently:
-1. Cast a ray in the camera's direction (Lodev-style dir/plane formulation)
-2. DDA (Digital Differential Analyzer) algorithm finds the first wall
-3. Compute perpendicular distance and texture coordinate
-4. Draw textured column with distance shading and fog
-5. Textured floor casting below the horizon; sky gradient with blocky clouds above
-6. Sprite casting: enemies, projectiles and pickups sorted far→near with a float z-buffer
-
 ### Retro pipeline
-Both versions keep the chunky Minecraft-style look: the C++ build renders at a
-fixed 512×384 into a software back-buffer (`SDL_HINT_RENDER_SCALE_QUALITY = 0`);
-the web build stacks a WebGL canvas under a transparent 2D HUD canvas, both
+The game stacks a WebGL canvas under a transparent 2D HUD canvas, both
 CSS-upscaled with `image-rendering: pixelated`. The HUD stays 512×384 (pixel
 font, chunky plates), while the 3D world renders at 1024×768 for a crisp HD
-scene inside the same retro frame.
+scene inside the same retro frame. On phones the internal resolution follows
+the device aspect ratio (`setRenderAspect` + `relayout`), so nothing is
+stretched or letterboxed.
 
 ### Procedural Textures
 All textures are generated mathematically in code on a 16×16 logical grid (8px blocks):
 - **Walls**: stone noise, brick patterns, riveted metal, planks, cobble, animated lava
-- **Enemies**: blocky Minecraft-style mobs (head/body/arms/legs, type-specific palettes)
-- **Pickups**: heart, chestplate, ammo box; projectiles: rocket, plasma ball
+- **Critters**: 10 chunky pixel animals (bunny, kitty, puppy, chick, piglet,
+  hamster, panda, koala, penguin, fennec) with 2-frame walk cycles and
+  species-colored fluff for the death pop
+- **Pickups**: heart, chestplate, ammo box, guns; projectiles: rocket, plasma ball
 
 ### Enemy AI
-- **Detection**: raycast check from enemy to player
+- **Detection**: raycast check from enemy to player; a spotting critter wakes
+  the neighbourhood (alarm propagation)
 - **State machine**: IDLE → WALKING → ATTACKING → DYING → DEAD
-- **Pathfinding**: simple steering toward player with wall avoidance
-- **Types**: each has unique HP, damage, speed, range
+- **Movement**: steering toward the player with wall sidestep; idle drift
+  converges on the player's neighbourhood and unstick-hops when wedged
+- **Types**: 10 species with unique HP, damage, speed, range
+
+### Continuous spawning
+No fixed monster/pickup counts — two directors run on game time:
+- **Horde** (SP + co-op): spawn interval shrinks from 4.5 s to 0.8 s, the
+  concurrent cap grows from 18 with time and player count (up to 60 slots),
+  burst size grows every minute; spawns land far from players, out of sight
+- **Pickups** (all modes): taken slots rest 6 s then refill, active cap grows
+  over time, interval tightens from 6.5 s to 2 s
 
 ## 📝 License
 
@@ -278,21 +255,19 @@ Public Domain — do whatever you want.
 
 **Play in the browser** — no download needed: [https://wzelek.github.io/doom/](https://wzelek.github.io/doom/)
 
-Download pre-built binaries from GitHub [Releases](https://github.com/wzelek/doom/releases):
+Download pre-built packages from GitHub [Releases](https://github.com/wzelek/doom/releases):
 
-- `doom-windows.zip` — run `doom.exe` (SDL2 DLLs included)
-- `doom-linux.zip` — run `./doom` (needs `libsdl2`, `libsdl2-mixer`)
 - `doom-web.zip` — serve with any static server, e.g. `npx serve`
 - `doom-android.apk` — sideload on Android (debug build, allow unknown sources)
 
-Or build everything from source (see [Building](#-building) above).
+Or build from source (see [Building](#-building) above).
 
 ## 🏗 Continuous Integration
 
-This project uses GitHub Actions to automatically build on every push to `main`:
+GitHub Actions runs on every push to `main`:
 
-- **Windows** (Windows 2025) — builds with vcpkg → uploads `.zip` with executable + DLLs
-- **Android** (Ubuntu) — web bundle + Capacitor → uploads `doom-android.apk`
+- **Build** — typecheck + web bundle (`doom-web.zip` artifact), debug Android
+  APK (`doom-android.apk` artifact), and a GitHub Release with both packages
 - **GitHub Pages** — builds the web bundle and deploys it to
   [https://wzelek.github.io/doom/](https://wzelek.github.io/doom/)
   (one-time setup: Settings → Pages → Source: **GitHub Actions**)
@@ -302,7 +277,7 @@ pages connected over real WebRTC data channels):
 
 ```bash
 cd web && npm run build
-node scripts/mp-test.mjs        # co-op sync: rosters, pickups, damage, death, rounds
+node scripts/mp-test.mjs        # co-op sync: rosters, pickups, director, rounds
 node scripts/dm-test.mjs        # deathmatch: PvP damage, frags, auto-respawn, winner
 node scripts/survival-test.mjs  # survival: wave loop, spawn distance, wave scaling
 node scripts/smoke.mjs          # visual smoke test (screenshots to /tmp)

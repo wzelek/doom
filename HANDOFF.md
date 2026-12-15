@@ -1,0 +1,218 @@
+# Doomcraft — agent handoff
+
+Last updated: 2026-12-15, commit `607595e` (all green, pushed, live on GitHub Pages).
+
+This document is a starting point for another agent continuing development.
+Read it before touching the code.
+
+---
+
+## 1. What this is
+
+One project in this repo:
+
+- **`web/`** — "Doomcraft", a 3D FPS in TypeScript (Three.js + WebRTC
+  multiplayer), built to a **single self-contained `dist/index.html`** and
+  deployed to GitHub Pages (<https://wzelek.github.io/doom/>). The same build
+  ships as an Android app via Capacitor (`web/android/`, APK built by CI).
+- The former native C++/SDL2 build (`src/`, `include/`, `CMakeLists.txt`,
+  native CI jobs) was **deleted on purpose** — the user only wants JS + the
+  Android port. Do not resurrect it; Releases now carry only `doom-web.zip`
+  and `doom-android.apk`.
+
+User communicates in short Polish messages and expects autonomous completion:
+implement → verify → commit → push to `main` (that auto-deploys Pages) without
+check-ins.
+
+## 2. Build, run, test
+
+```bash
+cd web
+npm ci                  # once
+npm run build           # tsc && vite build && inline → dist/index.html
+npm run dev             # vite dev server (not used for verification)
+```
+
+E2E suites (all need a fresh `npm run build` first; headless Chromium via
+puppeteer, each spins its own HTTP server):
+
+```bash
+node scripts/mp-test.mjs         # port 8933 — co-op MP: sync, pickups, director  (~40 s)
+node scripts/dm-test.mjs         # port 8934 — deathmatch: frags, respawn, win
+node scripts/survival-test.mjs   # port 8935 — waves, wave sync
+node scripts/smoke.mjs /tmp/out  # port 8940 — single-player smoke + biome screenshots
+npx tsc --noEmit                 # typecheck (also runs inside npm run build)
+```
+
+Screenshots for READMEs:
+
+```bash
+npx esbuild screenshot.ts --bundle --platform=node --format=esm \
+  --external:puppeteer --outfile=screenshot.bundle.mjs
+node screenshot.bundle.mjs && rm screenshot.bundle.mjs
+# → web/screenshots/*.png (regenerate whenever visuals change)
+```
+
+**There are no unit tests** — only the puppeteer E2E suites above. CI runs
+`tsc --noEmit` + build on every push (`.github/workflows/build.yml`, job
+`test`) but does **not** run the E2E suites — they are local-only, so run
+them before pushing. Workflows: `build.yml` (typecheck, web zip, debug APK,
+release), `pages.yml` (deploy on push to `main`), `android.yml` (manual APK).
+
+## 3. Architecture (web/)
+
+| File | ~LOC | Role |
+|---|---|---|
+| `src/game.ts` | 1950 | **The god object.** Game loop, SP logic, MP host/client sync (`mpSendSnap`/`mpApplySnap`/`mpClientHandle`), spawn + pickup directors, hitscan/projectile combat, pickups, waves, death/victory screens. Split this first if you touch it heavily. |
+| `src/scene3d.ts` | 894 | Three.js layer: PBR walls/floor/props, PMREM env from sky canvas, baked 4096px PCF shadows, instanced vegetation, sprite enemy pool, `relayout()` for aspect changes. |
+| `src/textures.ts` | 913 | All procedural pixel art: `genCritter()` + `CRITTERS[10]` (10 cute species, 2 walk frames), walls/floor/sky/weapons. |
+| `src/map.ts` | 546 | 64×64 open-world generator (fortress/lava/forest/industrial/plaza + ring corridor), `PROP_SOLID`/`solidAt()`, spawn tables, flood-fill `validateWorld()`. |
+| `src/renderer.ts` | 387 | 2D HUD canvas (minimap, bars, kill text) + `relayout()`. |
+| `src/entities.ts` | 255 | `Enemy` (critter AI: sight/alarm, drift-toward-player idle, unstick hop), `Projectile`, `Pickup`. |
+| `src/net.ts` | 276 | WebRTC wrapper (PeerJS broker for room codes, manual copy-paste fallback). |
+| `src/main.ts` | 308 | Menu/mode picker (`?mode=dm\|survival` URL params), input, `applyAspect`. |
+| `src/types.ts` | 215 | Constants: `MAP_W/H=64`, `MAX_ENEMIES=60`, weapons/damage, critter stats/fluff, `RENDER_W/H` + `setRenderAspect()`. |
+| `src/player.ts`, `sound.ts`, `touch.ts` | — | Player state, WebAudio SFX, touch controls. |
+
+### Game modes (`mpMode`, set by host, propagated in `welcome`)
+
+- `MODE_COOP=0` — endless horde co-op; run ends only on team wipe.
+- `MODE_SURVIVAL=1` — wave attacks (`spawnWave`, `wv` in snapshots).
+- `MODE_DM=2` — PvP, `FRAG_LIMIT=15`, auto-respawn 2.5 s at
+  `pickRespawnPoint()`; no monsters.
+
+### Continuous spawning (no fixed counts)
+
+- **Horde director** (SP + co-op): `updateSpawnDirector` /
+  `spawnInterval()` = `max(0.8, 4.5 − gameTime·0.035)` /
+  `hordeCap()` = `min(60, 18 + 3·(players−1) + gameTime/30)` /
+  `hordeType()`. Bursts `2 + gameTime/75`. Spawns must be ≥12 cells from
+  players and out of sight (`pickSpawnPoints`).
+- **Pickup director** (all modes): `updatePickupDirector` /
+  `pickupInterval()` = `max(2.0, 6.5 − gameTime·0.02)`, cap
+  `14 + gameTime/30`; taken slots rest 6 s (`pkCooldown[i]`) before refill.
+- **Survival** keeps waves; **DM** has neither director.
+
+### MP sync model (host-authoritative, 20 Hz)
+
+Snapshot `{t:'snap', ps, es, pr, wv, pk}`:
+- `ps` rows `[id,x,y,ang,hp,alive,name,frags]` (includes deaths for DM),
+- `es` rows `[x,y,state,hp,hidden]` for all `MAX_ENEMIES` slots,
+- `pr` projectile rows, `wv` wave number,
+- `pk` rows `[index, type]` = active pickups **and their rolled type**
+  (clients previously applied the table type instead of the host's roll — bug
+  fixed, keep this).
+Client guards: `pkPending` (locally taken stays hidden until host confirms via
+`{t:'pkup', i}`), enemy position lerp via `enTgtX/Y`.
+Other messages: `welcome`, `shoot`, `hit`, `pickup`, `pkup`, `dead`, `respawn`,
+`newgame`, `mode`, `chat`-style roster updates — see `mpClientHandle`.
+
+## 4. Current feature state (all implemented, tested, deployed)
+
+- 64×64 multi-biome map with solid props, connectivity validation.
+- 3 MP modes, up to 8 players, quick-match room codes (PeerJS broker).
+- 10 cute critter species that pop into blood + species-colored fluff on death.
+- Continuous escalating spawn directors for monsters AND pickups.
+- Idle monsters always converge on the player (drift + unstick hop — no more
+  "standing doing nothing").
+- Long-range hitscan rebalanced for the 64×64 world (pistol 36, chaingun 32,
+  shotgun 14, BFG 48 cells; projectile lifetimes raised).
+- PBR/PMREM graphics, baked soft shadows, fog, instanced vegetation
+  (pmndrs threejs-journey look).
+- Phone fullscreen aspect fix (stage fills viewport, internal resolution
+  follows device aspect — no 4:3 letterbox, no stretch).
+- Menu cleaned of Three.js/procedural-marketing text.
+
+## 5. Backlog — what to add / improve / test
+
+Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
+
+### P0 — gameplay depth (most likely next user request)
+1. **More weapons & enemies variety**: weapon pickups exist for all 7 weapons
+   but ammo economy is thin — tune `pickupType()` weights; add weapon upgrades
+   (damage tiers), a boss/elite critter variant (bigger sprite, more HP,
+   unique drop), and 2–3 new critter species (the `CRITTERS` table + atlas
+   slots make this cheap).
+2. **Difficulty settings** (menu toggle: easy/normal/nightmare → multiplies
+   `hordeCap`, spawn interval, enemy speed). Currently difficulty is purely
+   time-driven.
+3. **Feedback when hit from off-screen** (damage direction indicator) — hits
+   from behind are currently hard to localize.
+4. **Persistence**: high scores / best survival time in `localStorage`
+   (nothing persists today), shown on the menu.
+
+### P1 — multiplayer robustness
+5. **Run the E2E suites in CI** — ✅ **done**: the `e2e` job in `build.yml`
+   runs mp/dm/survival suites + smoke after the typecheck job on every push.
+   (Still worth extending: mobile-viewport and 8-player suites below.)
+6. **Host migration / reconnect**: if the host drops, the room dies. At minimum
+   detect it and show a clear "host disconnected" screen instead of a frozen
+   game.
+7. **Snapshot bandwidth**: `es` sends all 60 slots every tick. Delta-encode or
+   send only `inPlay` slots with explicit indices (matters for 8 players on
+   mobile networks).
+8. **Input validation**: the host trusts client `shoot`/`pickup` messages —
+   add cheap sanity checks (rate limit, position plausibility) to stop trivial
+   cheating; also validate message shape to avoid crashes on malformed data.
+9. **DM polish**: scoreboard overlay on `Tab`, map/mode vote between rounds,
+   spectate after death instead of static cam.
+
+### P2 — graphics/perf/audio
+10. **Performance on low-end phones**: measure FPS in the smoke test (add an
+    FPS assertion); add dynamic resolution scaling (drop `RENDER_W/H` when fps
+    < 30) — the plumbing (`setRenderAspect`/`relayout`) already exists.
+11. **Post-processing**: bloom for lava/plasma/BFG, SSAO or GTAO pass — the
+    pmndrs journey look has these; currently only tone mapping + fog.
+12. **Day/night or weather cycle** in the sky canvas + fog color (cheap,
+    big mood win), animated lava shader (currently static texture).
+13. **Audio**: positional (panned) monster sounds, ambient biome loops,
+    music; sound is currently 2D beeps + one-shots in `sound.ts`.
+14. **Vegetation instancing perf audit**: instanced meshes are rebuilt on
+    world regen — verify no leaks across `mpNewGame` (add a check to smoke).
+
+### P3 — code quality
+15. **Split `game.ts`** (1950 lines): suggested modules — `directors.ts`
+    (horde + pickup), `combat.ts` (hitscan/projectiles), `mp.ts`
+    (snap/apply/handlers), `screens.ts` (death/victory/HUD text). Mechanical
+    move, do it in its own commit with tests green after.
+16. **Unit tests** (vitest, no browser): map generator invariants (connectivity,
+    spawn reachability), `spawnInterval`/`hordeCap`/`pickupInterval` curves,
+    hitscan cone math, pickup roll distribution. The E2E suites are too slow
+    (≈2 min total) to guard these.
+17. ~~Native C++ build~~ — **removed** (user decision: JS + Android only).
+    Keep it that way; no C++ files, no native CI jobs, no SDL references.
+
+### Testing gaps (do these even without new features)
+18. **8-player stress test**: script 1 host + 7 joiners, assert snapshot
+    throughput, no dropped messages, framerate — current suites only cover
+    2 players.
+19. **Mobile viewport e2e**: puppeteer with a phone viewport + touch events —
+   verify the aspect fix (`setRenderAspect`) in portrait AND landscape, and
+    that touch controls don't cover the HUD.
+20. **Long-run stability**: 10-minute headless co-op session asserting no
+    memory growth (enemy/pickup/particle pool reuse), no NaN positions, spawn
+    director still pacing correctly at `gameTime > 600`.
+21. **Visual regression**: the README screenshots are regenerated manually —
+    consider diffing them against committed baselines in CI to catch broken
+    art early.
+
+## 6. Conventions & gotchas
+
+- **Push to `main` = deploy.** Verify live with
+  `curl -s https://wzelek.github.io/doom/ | grep <marker>` (the `gh` CLI is not
+  authenticated). Note: minification mangles most markers — grep for numeric
+  literals (e.g. `[4,36,`) or byte size (`wc -c` vs local `dist/index.html`).
+- **`Map` is shadowed**: `src/game.ts` imports the grid facade `Map` from
+  `./map.js` — the global `Map`/`Set` builtins are unusable there (use plain
+  arrays). This caused a real build break before.
+- **Build before every test run** — suites read `dist/index.html`, stale dist
+  gives confusing failures (a failed `tsc` silently leaves old dist in place;
+  check the build exit code).
+- **Enemy pool = 60 slots** with an `inPlay` flag; snapshots iterate all of
+  them. New spawn logic must reuse slots (`!inPlay || state === ENTITY_DEAD`).
+- **`pkPending` + `pkCooldown`**: pickup sync has three actors (host roll,
+  client take, director refill) — touch `checkPickups`/`activatePickup`/
+  `mpApplySnap` together or the flaky "pickup sync" check in mp-test will
+  return.
+- Style: TypeScript strict, no frameworks, comments explain *why*, commit
+  messages are detailed multi-paragraph summaries (follow that style).
