@@ -28,6 +28,7 @@ export class Enemy {
   wanderT = 0;             // idle drift: seconds until the next wander pick
   wanderX = 0; wanderY = 0; // idle drift target (near the player, never in a wall)
   stuckT = 0;              // how long we've been trying to move without moving
+  knX = 0; knY = 0; knT = 0; // hit knockback: velocity + remaining time
 
   reset(x: number, y: number, type: number) {
     this.x = x; this.y = y; this.type = type;
@@ -86,9 +87,21 @@ export class Enemy {
     return true;
   }
 
-  takeDamage(amount: number) {
+  takeDamage(amount: number, fx?: number, fy?: number) {
     this.health -= amount;
     this.hitFlash = 0.15;
+    // hit knockback: shove away from the damage source (elites barely budge;
+    // the killing blow skips the shove so death animations play clean)
+    if (fx !== undefined && fy !== undefined && this.health > 0) {
+      const kx = this.x - fx, ky = this.y - fy;
+      const d = Math.hypot(kx, ky);
+      if (d > 0.01) {
+        const power = Math.min(1, amount / 40) * (this.elite ? 0.35 : 1);
+        this.knX = kx / d * 3.2 * power;
+        this.knY = ky / d * 3.2 * power;
+        this.knT = 0.18;
+      }
+    }
     if (this.health <= 0) {
       this.state = ENTITY_DYING;
       this.deathTimer = 0;
@@ -105,6 +118,16 @@ export class Enemy {
       this.deathTimer -= dt;
       if (this.deathTimer <= 0) this.state = ENTITY_DEAD;
       return;
+    }
+
+    // hit knockback: axis-separated shove that decays over ~0.18 s
+    if (this.knT > 0) {
+      this.knT -= dt;
+      const nx = this.x + this.knX * dt, ny = this.y + this.knY * dt;
+      if (this.bodyFree(nx, this.y)) this.x = nx;
+      if (this.bodyFree(this.x, ny)) this.y = ny;
+      const f = Math.max(0, 1 - 8 * dt);
+      this.knX *= f; this.knY *= f;
     }
 
     const dx = player.x - this.x, dy = player.y - this.y;
@@ -224,14 +247,40 @@ export class Pickup {
   x = 0; y = 0;
   active = false; type = 0;
   bobPhase = 0;
+  popT = 0;               // spawn pop: grows in over a quarter second
 
   reset(x: number, y: number, t: number) {
-    this.x = x; this.y = y; this.type = t; this.active = true; this.bobPhase = 0;
+    this.x = x; this.y = y; this.type = t; this.active = true;
+    this.bobPhase = 0; this.popT = 0.25;
   }
 
   update(dt: number) {
     if (!this.active) return;
     this.bobPhase += dt * 3;
+    if (this.popT > 0) this.popT -= dt;
+  }
+}
+
+// Crowd physics: push overlapping enemy bodies apart so the horde reads as a
+// crowd instead of a stack. Half the overlap each, wall-checked; one pass per
+// frame is plenty at pool scale (<= 60).
+export function separateEnemies(enemies: Enemy[]) {
+  const MIN_D = 0.6; // two mob radii, a touch tighter than 0.7 to keep it lively
+  for (let i = 0; i < enemies.length; i++) {
+    const a = enemies[i];
+    if (!a.inPlay || a.state === ENTITY_DEAD || a.state === ENTITY_DYING) continue;
+    for (let j = i + 1; j < enemies.length; j++) {
+      const b = enemies[j];
+      if (!b.inPlay || b.state === ENTITY_DEAD || b.state === ENTITY_DYING) continue;
+      const dx = b.x - a.x, dy = b.y - a.y;
+      const d2 = dx * dx + dy * dy;
+      if (d2 >= MIN_D * MIN_D || d2 < 1e-6) continue;
+      const d = Math.sqrt(d2);
+      const push = (MIN_D - d) * 0.5;
+      const nx = dx / d, ny = dy / d;
+      if (a.bodyFree(a.x - nx * push, a.y - ny * push)) { a.x -= nx * push; a.y -= ny * push; }
+      if (b.bodyFree(b.x + nx * push, b.y + ny * push)) { b.x += nx * push; b.y += ny * push; }
+    }
   }
 }
 

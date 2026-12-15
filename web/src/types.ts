@@ -70,13 +70,14 @@ export const TEX_WALL_BASE = 0;    // 15 wall textures (wall types 1..15)
 export const TEX_ENEMY_BASE = 16;  // 13 critter types x 2 walk frames (16..41)
 export const TEX_PICKUP_BASE = 42; // health=42, armor=43, ammo=44, rocketGun=45,
                                    // plasmaGun=46, bfg=47, rocketAmmo=48, plasmaAmmo=49,
-                                   // bfgAmmo=50, shells=51, belts=52
-export const TEX_PROJ_BASE = 53;   // rocket=53, plasma=54, fireball=55
-export const TEX_FLOOR_BASE = 56;  // grass floor=56
-export const TEX_FLOOR_MIP1 = 57;  // box-filtered grass 8x8 (kills far shimmer)
-export const TEX_FLOOR_MIP2 = 58;  // box-filtered grass 4x4 (far rows)
-export const TEX_PLAYER_BASE = 59; // remote players: 2 walk frames (59..60)
-export const TEX_ATLAS_COUNT = 61;
+                                   // bfgAmmo=50, shells=51, belts=52, coin=53,
+                                   // crystal=54, diamond=55
+export const TEX_PROJ_BASE = 56;   // rocket=56, plasma=57, fireball=58
+export const TEX_FLOOR_BASE = 59;  // grass floor=59
+export const TEX_FLOOR_MIP1 = 60;  // box-filtered grass 8x8 (kills far shimmer)
+export const TEX_FLOOR_MIP2 = 61;  // box-filtered grass 4x4 (far rows)
+export const TEX_PLAYER_BASE = 62; // remote players: 2 walk frames (62..63)
+export const TEX_ATLAS_COUNT = 64;
 
 // Pickup types
 export const PICKUP_HEALTH = 1;

@@ -88,7 +88,7 @@ export function hitscanFrom(g: Game, ox: number, oy: number, angleDeg: number,
     const dot = (edx * cosA + edy * sinA) / edist;
     const angDiff = Math.acos(Math.max(-1, Math.min(1, dot))) * 180 / PI;
     if (angDiff <= halfAngleDeg && g.lineOfSight(ox, oy, e.x, e.y)) {
-      applyEnemyDamage(g, i, damage, shooterId);
+      applyEnemyDamage(g, i, damage, shooterId, ox, oy);
       if (local) {
         g.player.shotsHit++;
         g.hitMarker = 0.18;
@@ -138,7 +138,7 @@ export function explodeRocket(g: Game, x: number, y: number, byId: number) {
     if (!e.inPlay || e.state === ENTITY_DEAD) continue;
     const d = Math.hypot(e.x - x, e.y - y);
     if (d < 1.6) {
-      applyEnemyDamage(g, i, 50 * (1 - d / 1.6 * 0.6), byId);
+      applyEnemyDamage(g, i, 50 * (1 - d / 1.6 * 0.6), byId, x, y);
       if (byId === g.myId) { g.hitMarker = 0.18; g.player.shotsHit++; }
     }
   }
@@ -173,9 +173,10 @@ export function pvpDamage(g: Game, tgt: Player | RemotePlayer, dmg: number,
 // Apply damage to enemy `idx` from shooter `byId`, with kill bookkeeping
 // (attribution: only the actual killer's client counts the kill) and, in
 // multiplayer, a damage event broadcast so every peer sees the same HP.
-export function applyEnemyDamage(g: Game, idx: number, dmg: number, byId: number) {
+export function applyEnemyDamage(g: Game, idx: number, dmg: number, byId: number,
+                                fx?: number, fy?: number) {
   const e = g.enemies[idx];
-  e.takeDamage(dmg);
+  e.takeDamage(dmg, fx, fy);
   if (e.state >= ENTITY_DYING && !e.killCounted) {
     e.killCounted = true;
     g.soundManager.playEnemyDeathAt(e.x, e.y);

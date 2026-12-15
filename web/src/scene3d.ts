@@ -929,7 +929,9 @@ export class World3D {
       mat.map = this.pickupTex[Math.max(0, Math.min(13, pk.type - 1))];
       const bob = Math.sin(pk.bobPhase) * 0.05;
       s.position.set(pk.x, 0.16 + bob, pk.y);
-      s.scale.set(0.32, 0.32, 1);
+      // spawn pop: pickups grow in over a quarter second when they appear
+      const k = pk.popT > 0 ? 0.3 + 0.7 * (1 - pk.popT / 0.25) : 1;
+      s.scale.set(0.32 * k, 0.32 * k, 1);
       const sh = this.shadows[shI++];
       sh.visible = true;
       sh.position.set(pk.x, 0.02, pk.y);

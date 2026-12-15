@@ -13,7 +13,7 @@ import { RENDER_W, RENDER_H, PI, MAP_W, MAP_H, MAX_ENEMIES, MAX_PLAYERS, MOUSE_S
   DM_RESPAWN_DELAY, COOP_RESPAWN_DELAY, ENEMY_FLUFF, DAY_LENGTH,
   DIFF_NORMAL, DIFFICULTY_MUL } from './types.js';
 import { Player } from './player.js';
-import { Enemy, Projectile, Pickup, Particle } from './entities.js';
+import { Enemy, Projectile, Pickup, Particle, separateEnemies } from './entities.js';
 import { Map, WALL_MAP, PLAYER_START, ENEMY_SPAWNS,
   PICKUP_SPAWNS, RESPAWN_POINTS, solidAt, zoneAt } from './map.js';
 import { World3D, RemoteSprite } from './scene3d.js';
@@ -609,7 +609,7 @@ export class Game {
     for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
       if (!e.inPlay || e.state === ENTITY_DEAD) continue;
-      if (Math.hypot(e.x - x, e.y - y) <= NOVA_RADIUS) applyEnemyDamage(this, i, 999, byId);
+      if (Math.hypot(e.x - x, e.y - y) <= NOVA_RADIUS) applyEnemyDamage(this, i, 999, byId, x, y);
     }
     if (this.mpActive && this.mpMode === MODE_DM) {
       for (const tgt of pvpTargets(this, byId)) {
@@ -1005,6 +1005,8 @@ export class Game {
         this.propagateAlert(e);
       }
     }
+    // crowd physics: push overlapping mob bodies apart (one pass per frame)
+    separateEnemies(this.enemies);
 
     // Ranged monsters release fireballs toward their last known target
     for (const e of this.enemies) {
@@ -1101,7 +1103,7 @@ export class Game {
               p.active = false;
               explodeRocket(this, p.x, p.y, p.owner);
             } else {
-              applyEnemyDamage(this, i, p.damage, p.owner);
+              applyEnemyDamage(this, i, p.damage, p.owner, p.x - p.dx, p.y - p.dy);
               this.spawnBlood(e.x, e.y, 4);
               if (p.owner === this.myId) {
                 this.player.shotsHit++;
@@ -1476,8 +1478,8 @@ export class Game {
 
   // thin delegators: the test suites call these game methods directly
   shoot() { shoot(this); }
-  applyEnemyDamage(idx: number, dmg: number, byId: number) {
-    applyEnemyDamage(this, idx, dmg, byId);
+  applyEnemyDamage(idx: number, dmg: number, byId: number, fx?: number, fy?: number) {
+    applyEnemyDamage(this, idx, dmg, byId, fx, fy);
   }
 
   // ---- multiplayer -----------------------------------------------------------

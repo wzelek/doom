@@ -153,6 +153,11 @@ Other messages: `welcome`, `shoot`, `hit`, `pickup`, `pkup`, `dead`, `respawn`,
   cloud wisps), light keycaps/buttons; tagline "Chunky pixels. Big guns."
 - **Auto-fullscreen on rotation**: touch devices request fullscreen +
   `screen.orientation.lock('landscape')` when rotated to landscape.
+- **Object physics**: crowd separation (`separateEnemies` — overlapping mob
+  bodies push apart, wall-checked), directional hit knockback on enemies
+  (elites resist, the killing blow skips the shove), pickup spawn pop.
+  Atlas re-laid out for 14 pickup slots (coin/crystal/diamond had been
+  overlapping the projectile tiles).
 
 ## 5. Backlog — what to add / improve / test
 
@@ -383,6 +388,9 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
   the client and pushes one hop on relined-poll failure; CI green on the
   fix commit. Earlier mitigations kept: flood-guard control types, 20 s
   poll windows, 25 ms walk pacing.
+- **`map.bodyFree(x, y, r)` takes a REQUIRED radius** — a two-arg call passes
+  `undefined` and the wall test silently misbehaves (the physics unit test
+  caught exactly that). Always pass 0.3 for mob-sized bodies.
 - **The host flood guard never drops control messages**: `mpHandle` rate-
   limits only the chatty types (pos/shot/proj) — join/respawn/vote/newgame/
   pickup/dead always pass. Dropping a one-shot control message breaks the

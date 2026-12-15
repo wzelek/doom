@@ -15,7 +15,7 @@ import {
 import { Player } from '../src/player.js';
 import { spawnInterval, hordeCap, applyElite } from '../src/directors.js';
 import type { Enemy } from '../src/entities.js';
-import { Enemy as EnemyCls } from '../src/entities.js';
+import { Enemy as EnemyCls, separateEnemies } from '../src/entities.js';
 
 let failures = 0;
 const ok = (name: string, cond: boolean, extra = '') => {
@@ -26,8 +26,8 @@ const ok = (name: string, cond: boolean, extra = '') => {
 // ---- texture atlas layout stays contiguous (no overlaps after adds) ----
 ok('atlas: enemies fit before pickups',
   TEX_ENEMY_BASE + NUM_SPRITE_TYPES * 2 <= TEX_PICKUP_BASE);
-ok('atlas: 11 pickup slots fit before projectiles',
-  TEX_PICKUP_BASE + 11 <= TEX_PROJ_BASE);
+ok('atlas: 14 pickup slots fit before projectiles',
+  TEX_PICKUP_BASE + 14 <= TEX_PROJ_BASE);
 ok('atlas: 3 projectiles fit before floor', TEX_PROJ_BASE + 3 <= TEX_FLOOR_BASE);
 ok('atlas: floor+mips fit before players', TEX_FLOOR_BASE + 3 <= TEX_PLAYER_BASE);
 ok('atlas: players fit inside atlas', TEX_PLAYER_BASE + 2 <= TEX_ATLAS_COUNT);
@@ -142,6 +142,38 @@ ok('RES_STEPS descend within (0,1]',
   applyElite(e as Enemy);
   ok('applyElite quadruples HP and flags elite',
     e.elite && e.maxHealth === baseHp * 4 && e.health === e.maxHealth);
+}
+
+// ---- object physics: crowd separation + hit knockback ----
+{
+  // find a horizontal stretch open enough for both mobs and their push:
+  // every sample from ax-0.25 to ax+0.55 (step 0.05) must be body-free
+  let ax = 0, ay = 0, found = false;
+  outer: for (let y = 2; y < MAP_H - 2; y++) {
+    for (let x = 2; x < MAP_W - 4; x++) {
+      let open = true;
+      for (let o = -0.25; o <= 0.551; o += 0.05) {
+        if (!bodyFree(x + 0.5 + o, y + 0.5, 0.3)) { open = false; break; }
+      }
+      if (open) { ax = x + 0.5; ay = y + 0.5; found = true; break outer; }
+    }
+  }
+  ok('physics: open test spot found', found);
+  const a = new EnemyCls(), b = new EnemyCls();
+  a.reset(ax, ay, 0); b.reset(ax + 0.3, ay, 0);
+  separateEnemies([a, b]);
+  ok('physics: overlapping mob bodies push apart',
+    Math.hypot(b.x - a.x, b.y - a.y) >= 0.59,
+    `d=${Math.hypot(b.x - a.x, b.y - a.y).toFixed(2)}`);
+  const c = new EnemyCls();
+  c.reset(ax, ay, 0);
+  c.takeDamage(10, ax - 1, ay); // small hit from the left: shove to the right
+  ok('physics: hits knock mobs away from the source', c.knX > 0 && c.knT > 0,
+    `knX=${c.knX.toFixed(2)} hp=${c.health}`);
+  const d = new EnemyCls();
+  d.reset(ax, ay, 0);
+  d.takeDamage(999, ax - 1, ay); // lethal: no knockback on the killing blow
+  ok('physics: killing blow skips knockback', d.knT === 0 && d.knX === 0);
 }
 
 if (failures > 0) {
