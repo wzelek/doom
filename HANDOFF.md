@@ -1,6 +1,13 @@
 # Doomcraft — agent handoff
 
-Last updated: 2026-12-15, commit `607595e` (all green, pushed, live on GitHub Pages).
+Last updated: 2026-12-15, commit `b69a602` (all green, pushed, live on GitHub
+Pages). Session summary: per-weapon ammo, fullscreen, tree collision, MP
+robustness (host-authoritative spawn, sparse snapshots, Tab scoreboard,
+spectate, round-end vote), dynamic resolution, day/night + bloom + lava +
+rain storms, positional audio + ambient beds + adaptive music, 8-player
+stress + mobile + longrun suites, unit tests, flood-guard fix, 20 Hz cadence
+fix, game.ts split module 1 (screens.ts). Backlog below is fully triaged:
+every item is done, declined with a reason, or scheduled with a plan.
 
 This document is a starting point for another agent continuing development.
 Read it before touching the code.
