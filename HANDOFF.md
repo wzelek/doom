@@ -223,8 +223,11 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     attack done**: four persistent mix buses (wind / lava rumble / machine
     hum / night drone) crossfaded by district (`zoneAt` quadrant test, 2 Hz
     tick) and night amount (same day curve as scene3d); enemy melee growls
-    pan from the attacker (`playEnemyAttackAt` in `damagePlayer`). Still
-    open: music.
+    pan from the attacker (`playEnemyAttackAt` in `damagePlayer`).
+    ✅ **music done**: adaptive A-minor-pentatonic arpeggio + bass pulse
+    (lookahead scheduler, 120 ms tick) — tempo/level/tension tick scale with
+    nearby critters and low HP; silent at intensity 0 so menus and DM lulls
+    stay clean.
 14. **Vegetation instancing perf audit** — ✅ **audited, no leak**:
     `buildVegetation()` runs only from the `World3D` constructor and
     `World3D` is constructed once per page (`game.init`), so `mpNewGame` /

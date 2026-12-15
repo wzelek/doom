@@ -190,6 +190,7 @@ export class Game {
     this.renderer = new Renderer(hudCanvas);
     this.soundManager.init();
     this.soundManager.startAmbient(); // buses built now; audible after first gesture
+    this.soundManager.startMusic();   // adaptive arpeggio, silent at intensity 0
     this.world = new World3D(glCanvas, this.enemies.length, this.pickups.length,
       MAX_PLAYERS);
     // lightning flash -> thunder boom a moment later (distance feel)
@@ -1110,6 +1111,14 @@ export class Game {
       const phase = (this.gameTime / DAY_LENGTH) % 1;
       const day = 0.5 + 0.5 * Math.cos(phase * PI * 2); // same curve as scene3d
       this.soundManager.setNightAmount(1 - day);
+      // music intensity: critters closing in + your own fragile state
+      let near = 0;
+      for (const e of this.enemies) {
+        if (!e.inPlay || e.state >= 3) continue;
+        if (Math.hypot(e.x - this.player.x, e.y - this.player.y) < 14) near++;
+      }
+      const hpLow = this.player.health < 35 ? 0.4 : 0;
+      this.soundManager.setMusicIntensity(Math.min(1, near / 8 + hpLow));
     }
 
     // Weather cycle (P2 #12): a 5-minute day with a rain window at 70-95%.

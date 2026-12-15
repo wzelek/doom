@@ -251,6 +251,77 @@ export class SoundManager {
       0.05 * Math.max(0, Math.min(1, n)), this.ctx.currentTime, 2.5);
   }
 
+  // ---- adaptive music (P2 #13) ------------------------------------------------
+  // A minor-pentatonic arpeggio + bass pulse scheduled a half-beat ahead by a
+  // 120 ms lookahead loop; tempo, note level and a tension tick scale with
+  // `intensity` (nearby critters / low HP). Silent at intensity 0 (menus,
+  // deathmatch lulls) so it never fights the ambient beds.
+  private musicGain: GainNode | null = null;
+  private musicTimer: number | null = null;
+  private musicNext = 0;
+  private musicStep = 0;
+  private musicIntensity = 0;
+  private musicCur = 0;
+
+  startMusic() {
+    if (!this.ctx || this.musicGain) return;
+    this.musicGain = this.ctx.createGain();
+    this.musicGain.gain.value = 0.55;
+    this.musicGain.connect(this.ctx.destination);
+    this.musicNext = this.ctx.currentTime + 0.5;
+    this.musicTimer = window.setInterval(() => this.scheduleMusic(), 120);
+  }
+
+  setMusicIntensity(x: number) {
+    this.musicIntensity = Math.max(0, Math.min(1, x));
+  }
+
+  private scheduleMusic() {
+    const ctx = this.ctx;
+    if (!ctx || !this.musicGain) return;
+    this.musicCur += (this.musicIntensity - this.musicCur) * 0.08;
+    if (this.musicCur < 0.01 && this.musicIntensity < 0.01) {
+      this.musicCur = 0;
+      this.musicNext = Math.max(this.musicNext, ctx.currentTime + 0.2);
+      return;
+    }
+    // resync after a suspended-context stall (autoplay policy, tab sleep)
+    if (this.musicNext < ctx.currentTime - 0.5) this.musicNext = ctx.currentTime + 0.1;
+    const ahead = ctx.currentTime + 0.4;
+    const bpm = 84 + 40 * this.musicCur;      // tempo rises with the fight
+    const beat = 60 / bpm;
+    const scale = [220, 261.63, 293.66, 329.63, 392.0];  // A minor pentatonic
+    while (this.musicNext < ahead) {
+      const t = this.musicNext;
+      const step = this.musicStep++;
+      const n = scale[step % 5] * (step % 16 >= 8 ? 2 : 1);
+      this.musicNote(n, t, beat * 0.9, 0.05 + 0.10 * this.musicCur, 'triangle');
+      if (step % 4 === 0) {
+        this.musicNote(110, t, beat * 1.6, 0.07 + 0.12 * this.musicCur, 'sine');
+      }
+      if (step % 8 === 4 && this.musicCur > 0.5) {
+        this.musicNote(880, t, 0.08, 0.035, 'square');   // tension tick
+      }
+      this.musicNext += beat / 2;
+    }
+  }
+
+  private musicNote(freq: number, t: number, dur: number, vol: number,
+                    type: OscillatorType) {
+    const ctx = this.ctx!;
+    const o = ctx.createOscillator();
+    o.type = type;
+    o.frequency.value = freq;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g);
+    g.connect(this.musicGain!);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
   // Distant thunder: a long noise crack over two low sine rumbles (the game
   // delays it behind the lightning flash for the distance feel)
   playThunder() {
