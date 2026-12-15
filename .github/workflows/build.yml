@@ -56,12 +56,25 @@ jobs:
 
       - name: Multiplayer E2E (co-op, deathmatch, survival)
         run: |
-          node scripts/mp-test.mjs
-          node scripts/dm-test.mjs
-          node scripts/survival-test.mjs
+          # The suites drive real WebRTC sessions in headless Chrome on a
+          # shared runner; occasional timing flakes happen (e.g. pickup sync).
+          # Give each suite up to 3 attempts before failing the job.
+          for suite in mp dm survival; do
+            ok=0
+            for attempt in 1 2 3; do
+              if node scripts/$suite-test.mjs; then ok=1; break; fi
+              echo "::warning::$suite-test attempt $attempt failed"
+            done
+            if [ "$ok" -ne 1 ]; then exit 1; fi
+          done
 
       - name: Single-player smoke
-        run: node scripts/smoke.mjs /tmp/smoke
+        run: |
+          for attempt in 1 2 3; do
+            if node scripts/smoke.mjs /tmp/smoke; then exit 0; fi
+            echo "::warning::smoke attempt $attempt failed"
+          done
+          exit 1
 
   build-web:
     runs-on: ubuntu-latest

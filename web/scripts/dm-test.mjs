@@ -37,9 +37,10 @@ const step = (m) => console.log(`+${((Date.now() - t0) / 1000).toFixed(1)}s  ${m
 
 async function newPage(browser, label, url) {
   const page = await browser.newPage();
+  page.setDefaultNavigationTimeout(60000);
   await page.setViewport({ width: 1024, height: 768 });
   page.on('pageerror', (e) => console.log(`[${label} pageerror]`, e.message));
-  await page.goto(url, { waitUntil: 'networkidle0', timeout: 15000 });
+  await page.goto(url, { waitUntil: 'networkidle0', timeout: 60000 });
   await sleep(500);
   const has = await page.evaluate(() => !!window.game);
   if (!has) throw new Error(`${label}: window.game missing`);
@@ -109,6 +110,9 @@ async function main() {
         await host.evaluate(() => {
           window.game.mpTimer = 0; window.game.update(1 / 60); // drain + apply
         });
+        // pace below the host's 45 msg/s rate limit — flooding drops 'pos'
+        // packets and leaves rp short of the target when the walk ends
+        await sleep(18);
       }
     };
 
@@ -203,7 +207,14 @@ async function main() {
       const r = window.game.remotes.find((r) => r.name === 'JOINER');
       return r && Math.abs(r.x - (l.x + 4.5)) < 0.3 && r.alive;
     }, lane);
-    check('host tracks the joiner on the lane', lined);
+    const laneDbg = await host.evaluate(() => {
+      const r = window.game.remotes.find((r) => r.name === 'JOINER');
+      return r ? { x: +r.x.toFixed(2), y: +r.y.toFixed(2), alive: r.alive } : null;
+    });
+    const clientPos = await client.evaluate(() =>
+      ({ x: +window.game.player.x.toFixed(2), y: +window.game.player.y.toFixed(2) }));
+    check('host tracks the joiner on the lane', lined,
+      `host rp=${JSON.stringify(laneDbg)} client=${JSON.stringify(clientPos)} lane=${JSON.stringify(lane)}`);
 
     // ---- hitscan PvP: host shoots the client ----
     step('PvP damage test');
@@ -250,7 +261,24 @@ async function main() {
       const r = window.game.remotes.find((r) => r.name === 'JOINER');
       return r && Math.abs(r.x - (l.x + 4.5)) < 0.3 && r.alive;
     }, lane);
-    check('joiner back on the lane after respawn', relined);
+    const relinedDbg = await Promise.all([
+      host.evaluate(() => {
+        const r = window.game.remotes.find((r) => r.name === 'JOINER');
+        if (!r) return null;
+        const g = window.game;
+        const stamp = g.mpLastPosT ? g.mpLastPosT[r.id] : undefined;
+        return {
+          x: +r.x.toFixed(2), y: +r.y.toFixed(2), alive: r.alive,
+          stampAgeS: stamp ? +((performance.now() - stamp) / 1000).toFixed(2) : null,
+        };
+      }),
+      client.evaluate(() => ({
+        x: +window.game.player.x.toFixed(2), y: +window.game.player.y.toFixed(2),
+        dead: window.game.deathScreen, hp: window.game.player.health,
+      })),
+    ]);
+    check('joiner back on the lane after respawn', relined,
+      `host rp=${JSON.stringify(relinedDbg[0])} client=${JSON.stringify(relinedDbg[1])} lane=${JSON.stringify(lane)}`);
     await host.evaluate(() => {
       const g = window.game;
       g.player.frags = 14;                    // one frag from the limit

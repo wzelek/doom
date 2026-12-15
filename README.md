@@ -17,11 +17,11 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 | ![Shotgun](web/screenshots/07_shotgun.png) | ![Rocket explosion](web/screenshots/08_rocket_explosion.png) |
 | ![Plasma gun](web/screenshots/09_plasma.png) | ![BFG](web/screenshots/10_bfg.png) |
 | ![Victory screen with stats](web/screenshots/11_victory.png) | ![Lava field](web/screenshots/12_lava.png) |
-| ![Multiplayer: host watching a joiner](web/screenshots/13_multiplayer.png) | |
+| ![Multiplayer: host watching a joiner](web/screenshots/13_multiplayer.png) | ![Night: the day/night cycle at midnight](web/screenshots/14_night.png) |
 
 ## 🎮 Features
 
-- **Three.js 3D rendering** — perspective wall cubes, sky dome with sun and drifting clouds, billboard sprites with true depth occlusion and ground shadows
+- **Three.js 3D rendering** — perspective wall cubes, sky dome with sun and drifting clouds, billboard sprites with true depth occlusion and ground shadows, **day/night cycle** (240 s: warm noon → deep blue night with dim moonlight and glowing lava; cheap per-frame grading, no re-bake)
 - **Realistic world lighting** — PBR materials (roughness/metalness per surface), image-based ambient light baked from the sky itself (PMREM environment map), warm sun with baked soft PCF shadows, distance fog, ACES filmic tone mapping, anisotropic filtering
 - **64×64 open world** — four districts around a central plaza: brick fortress, lava fields, hedge-maze forest, industrial yard; ring corridor along the border; ~3100 walkable cells
 - **Organic vegetation** — real low-poly 3D trees, pines, bushes, rocks and flowers (flat-shaded instanced geometry, solid trunks with connectivity-checked placement; collision hugs the visible bark instead of the whole grid cell) — no Minecraft-style cube bushes
@@ -35,7 +35,7 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 - **Baked terrain floor** — per-cell grass tint, dirt/gravel/moss patches, wall-contact shadow ramps; distance fog towards the horizon haze
 - **Procedural audio** — gunshots, hits, deaths, pickups
 - **HUD** — HP, armor, ammo, kills/frags, wave counter, FPS, pixel-font bitmap text; minimap shows vegetation and monsters
-- **Robust controls** — auto-pause on focus loss, no stuck keys, Esc pauses via pointer-lock loss; **fullscreen mode** (menu button or `F` — drops the browser bar; phones auto-enter on game start); touch controls + fullscreen aspect handling on phones (portrait and landscape, no letterboxing)
+- **Robust controls** — auto-pause on focus loss, no stuck keys, Esc pauses via pointer-lock loss; **fullscreen mode** (menu button or `F` — drops the browser bar; phones auto-enter on game start); touch controls + fullscreen aspect handling on phones (portrait and landscape, no letterboxing); **dynamic resolution** — struggling phones trade internal pixels for a smooth frame rate automatically
 - **Difficulty picker** — EASY / NORMAL / NIGHTMARE in the menu (persisted): scales the horde cap, spawn pace, monster speed and monster damage; NORMAL keeps the classic tuning
 - **Best records** — kills/time (co-op), wave+kills (survival) and frags (deathmatch) persist in `localStorage` and show up on the menu
 - **Hit-direction arrow** — a red arrow around the crosshair points at whatever just hurt you (works through the multiplayer damage channel too)

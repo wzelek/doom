@@ -1,4 +1,5 @@
 import { RENDER_W, RENDER_H, PI, MAP_W, MAP_H, MAX_ENEMIES, MAX_PLAYERS, MOUSE_SENS,
+  RES_STEPS, setRenderScale,
   ENTITY_IDLE, ENTITY_DEAD, ENTITY_DYING, ENTITY_WALKING, ENTITY_ATTACKING,
   WEAPON_FIST, WEAPON_PISTOL, WEAPON_SHOTGUN, WEAPON_CHAINGUN,
   WEAPON_ROCKET_LAUNCHER, WEAPON_PLASMA, WEAPON_BFG,
@@ -87,6 +88,9 @@ export class Game {
   private frameCount = 0;
   private fps = 0;
   private fpsTimer = 0;
+  // dynamic resolution (phones): step down when fps sags, back up with headroom
+  private dynResTimer = 0;
+  private resScaleIdx = 0;
   private paused = false;
   public gameActive = true;
   public deathScreen = false;
@@ -111,6 +115,7 @@ export class Game {
   // client-side enemy interpolation targets (parallel to this.enemies)
   private enTgtX: number[] = [];
   private enTgtY: number[] = [];
+  private enSeen = new Uint8Array(MAX_ENEMIES); // scratch: slots in this snapshot
   // Host-side anti-abuse: per-peer message budget, position plausibility and
   // fire-rate caps (cheap sanity checks against cheats / malformed data)
   private mpRateN: number[] = [];   // messages in the current 1s window, by peer id
@@ -1702,6 +1707,12 @@ export class Game {
   private mpHandleWelcome(msg: any) {
     this.myId = msg.id;
     if (typeof msg.mode === 'number') this.mpMode = msg.mode;
+    // seat ourselves where the host put us (host-authoritative spawn)
+    if (typeof msg.x === 'number' && typeof msg.y === 'number' &&
+        Number.isFinite(msg.x) && Number.isFinite(msg.y)) {
+      this.player.x = msg.x;
+      this.player.y = msg.y;
+    }
     this.addMessage('PLAYER ' + this.myId + ' — ' + (MODE_NAMES[this.mpMode] ?? 'CO-OP'),
       0xff60e060);
     this.onClientReady?.();
@@ -1752,11 +1763,15 @@ export class Game {
         Math.round(hp), alive ? 1 : 0,
         isLocal ? this.myName : (t as RemotePlayer).name, frags]);
     }
-    const es: number[][] = this.enemies.map(e =>
-      e.inPlay
-        ? [+e.x.toFixed(2), +e.y.toFixed(2), e.state, Math.round(e.health), 0,
-           e.type, e.elite ? 1 : 0]
-        : [0, 0, ENTITY_DEAD, 0, 1, 0, 0]);
+    // Sparse enemy rows: [slot, x, y, state, hp, type, elite] for live slots
+    // only — the old format sent all 60 slots every tick (mostly dead), which
+    // dominated the bandwidth on mobile networks.
+    const es: number[][] = [];
+    this.enemies.forEach((e, i) => {
+      if (!e.inPlay) return;
+      es.push([i, +e.x.toFixed(2), +e.y.toFixed(2), e.state, Math.round(e.health),
+        e.type, e.elite ? 1 : 0]);
+    });
     const pr: number[][] = this.projectiles.filter(p => p.active).map(p =>
       [+p.x.toFixed(2), +p.y.toFixed(2), +p.dx.toFixed(2), +p.dy.toFixed(2), p.type, p.owner]);
     const pk: number[][] = [];
@@ -1788,14 +1803,15 @@ export class Game {
   private mpHostHandle(id: number, msg: any) {
     switch (msg.t) {
       case 'join': {
-        if (!this.remotes.some(r => r.id === id)) {
+        let rp = this.remotes.find(r => r.id === id);
+        if (!rp) {
           // room full? tell them and drop the connection
           if (this.remotes.length >= MAX_PLAYERS - 1) {
             this.net!.send({ t: 'full' }, id);
             setTimeout(() => this.net?.kick(id), 200);
             break;
           }
-          const rp = new RemotePlayer(id, String(msg.name || ('P' + (id - 1))).slice(0, 8));
+          rp = new RemotePlayer(id, String(msg.name || ('P' + (id - 1))).slice(0, 8));
           if (this.mpMode === MODE_DM) {
             // spread deathmatch players over the whole map
             const pt = this.pickRespawnPoint();
@@ -1809,7 +1825,12 @@ export class Game {
           this.addMessage(rp.name + ' JOINED (' + (this.remotes.length + 1) + '/' + MAX_PLAYERS + ')',
             0xff60e060);
         }
-        this.net!.send({ t: 'welcome', id, mode: this.mpMode, fragLimit: FRAG_LIMIT }, id);
+        // host-authoritative spawn seat: the client seats itself here on
+        // welcome, so its first 'pos' packets are small steps — the position
+        // plausibility check can never lock out a joiner whose local start
+        // point disagreed with the host's placement
+        this.net!.send({ t: 'welcome', id, mode: this.mpMode, fragLimit: FRAG_LIMIT,
+          x: +rp.x.toFixed(2), y: +rp.y.toFixed(2) }, id);
         break;
       }
       case 'pos': {
@@ -2076,12 +2097,27 @@ export class Game {
         rm.tx = x; rm.ty = y;
       }
     }
-    for (let i = 0; i < msg.es.length && i < this.enemies.length; i++) {
-      const [x, y, st, hp, hidden, tp, el] = msg.es[i];
+    // Sparse enemy rows [slot, x, y, state, hp, type, elite]: slots missing
+    // from the list are dead/unused this tick. Mark "seen" first so a still
+    // DYING enemy keeps its local death animation (the state gate below only
+    // overwrites states below ENTITY_DYING).
+    const seen = this.enSeen;
+    seen.fill(0);
+    for (const row of msg.es as number[][]) {
+      const i = row[0];
+      if (i >= 0 && i < this.enemies.length) seen[i] = 1;
+    }
+    for (let i = 0; i < this.enemies.length; i++) {
       const e = this.enemies[i];
-      e.inPlay = !hidden;
-      if (hidden) { e.state = ENTITY_DEAD; continue; }
-      if (tp !== undefined) e.type = tp;       // species + elite size sync
+      if (e.inPlay && !seen[i]) { e.inPlay = false; e.state = ENTITY_DEAD; }
+    }
+    for (const row of msg.es as number[][]) {
+      const i = row[0];
+      if (i < 0 || i >= this.enemies.length) continue;
+      const [, x, y, st, hp, tp, el] = row;
+      const e = this.enemies[i];
+      e.inPlay = true;
+      e.type = tp;                              // species + elite size sync
       e.elite = !!el;
       if (first) { e.x = x; e.y = y; }
       this.enTgtX[i] = x; this.enTgtY[i] = y;
@@ -2153,6 +2189,21 @@ export class Game {
         this.fps = this.frameCount / this.fpsTimer;
         this.frameCount = 0;
         this.fpsTimer = 0;
+      }
+      // Dynamic resolution: on struggling phones trade pixels for smoothness
+      // (the 28/58 fps gap keeps it from oscillating). Desktop and CI stay at
+      // full resolution — the retro look is the point there.
+      if (this.touchDevice) {
+        this.dynResTimer += this.frameTime;
+        if (this.dynResTimer >= 4 && this.fps > 0) {
+          this.dynResTimer = 0;
+          const prev = this.resScaleIdx;
+          if (this.fps < 28 && this.resScaleIdx < RES_STEPS.length - 1) this.resScaleIdx++;
+          else if (this.fps > 58 && this.resScaleIdx > 0) this.resScaleIdx--;
+          if (this.resScaleIdx !== prev && setRenderScale(RES_STEPS[this.resScaleIdx])) {
+            this.resizeRender();
+          }
+        }
       }
 
       requestAnimationFrame(loop);

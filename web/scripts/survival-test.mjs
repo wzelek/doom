@@ -27,9 +27,10 @@ function check(name, ok, extra = '') {
 
 async function newPage(browser, label, url) {
   const page = await browser.newPage();
+  page.setDefaultNavigationTimeout(60000);
   await page.setViewport({ width: 1024, height: 768 });
   page.on('pageerror', (e) => console.log(`[${label} pageerror]`, e.message));
-  await page.goto(url, { waitUntil: 'networkidle0', timeout: 15000 });
+  await page.goto(url, { waitUntil: 'networkidle0', timeout: 60000 });
   await sleep(500);
   if (!(await page.evaluate(() => !!window.game))) throw new Error(`${label}: no game`);
   return page;

@@ -10,19 +10,37 @@ export let RENDER_H = 384;
 export const RENDER_SCALE = 2;
 
 // Recompute the internal resolution from the stage's pixel aspect.
-// Returns true when the value actually changed.
-export function setRenderAspect(stageW: number, stageH: number): boolean {
-  if (stageW <= 0 || stageH <= 0) return false;
+// Returns true when the value actually changed. The stage size is remembered
+// so setRenderScale() can recompute without another resize event.
+let stageW = 0, stageH = 0;
+let renderScale = 1;
+export function setRenderAspect(sw: number, sh: number): boolean {
+  if (sw <= 0 || sh <= 0) return false;
+  stageW = sw; stageH = sh;
   const aspect = stageW / stageH;
+  const base = 384 * renderScale;
   let w: number, h: number;
-  if (aspect >= 1) { h = 384; w = Math.round(384 * aspect); }   // landscape
-  else { w = 384; h = Math.round(384 / aspect); }               // portrait
-  w = Math.max(320, Math.min(960, w));
-  h = Math.max(320, Math.min(960, h));
+  if (aspect >= 1) { h = base; w = Math.round(base * aspect); } // landscape
+  else { w = base; h = Math.round(base / aspect); }             // portrait
+  w = Math.max(240, Math.min(960, w));
+  h = Math.max(240, Math.min(960, h));
   if (w === RENDER_W && h === RENDER_H) return false;
   RENDER_W = w;
   RENDER_H = h;
   return true;
+}
+
+// Dynamic resolution (perf on low-end phones): trade internal pixels for a
+// smooth frame rate. game.ts steps through RES_STEPS while fps sags.
+export const RES_STEPS = [1, 0.85, 0.7, 0.55];
+export function setRenderScale(scale: number): boolean {
+  const s = Math.max(0.5, Math.min(1, scale));
+  if (s === renderScale) return false;
+  renderScale = s;
+  return stageW > 0 && setRenderAspect(stageW, stageH);
+}
+export function getRenderSize(): { w: number; h: number } {
+  return { w: RENDER_W, h: RENDER_H };
 }
 export const TEX_SIZE = 128;
 export const TEX_LOGICAL = 16; // textures are designed on a 16x16 grid (8px blocks)
@@ -30,6 +48,7 @@ export const MAP_W = 64;
 export const MAP_H = 64;
 export const FOV = 66;
 export const MAX_ENEMIES = 60;   // enemy sprite/sim pool (waves reuse slots)
+export const DAY_LENGTH = 240;   // seconds per full day/night cycle (scene3d)
 export const MAX_PROJECTILES = 50;
 export const NUM_WALL_TYPES = 16;
 export const NUM_SPRITE_TYPES = 13;

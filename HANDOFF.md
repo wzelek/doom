@@ -169,26 +169,39 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
    a clear **HOST DISCONNECTED** countdown screen (`Game.hostLost`, frozen sim
    + overlay, `onHostLost` → menu) instead of a frozen game. Still open: real
    migration (elect a new host and continue the room).
-7. **Snapshot bandwidth**: `es` sends all 60 slots every tick. Delta-encode or
-   send only `inPlay` slots with explicit indices (matters for 8 players on
-   mobile networks).
+7. **Snapshot bandwidth** — ✅ **mostly done**: `es` is now sparse
+   (`[slot, x, y, state, hp, type, elite]` rows for live slots only; absent
+   slots read as dead) — ~⅓ of the old byte count with a full horde. Still
+   open: delta-encode unchanged fields (hp/state) and adaptive snapshot rate.
 8. **Input validation** — ✅ **done**: host-side `mpAllow()` rate limit
    (45 msgs/s per peer), position plausibility with a self-healing window,
    fire-rate caps on `shot`/`proj`, shape/bounds checks on `pickup`/`respawn`
-   and finite-number guards everywhere. Still open: walkability checks on the
-   claimed position (currently stops teleports, not wall-clipping).
+   and finite-number guards everywhere. Plus **host-authoritative spawn**:
+   `welcome` carries the seat x/y and the client seats itself there —
+   otherwise a joiner whose local start disagreed with the host's DM placement
+   had every `pos` packet rejected as a permanent "teleport" (dm-test flake
+   root cause). Still open: walkability checks on the claimed position
+   (currently stops teleports, not wall-clipping).
 9. **DM polish** — scoreboard overlay on `Tab` ✅ **done** (`drawScoreboard`,
    Tab held). Still open: map/mode vote between rounds, spectate after death
    instead of static cam.
 
 ### P2 — graphics/perf/audio
-10. **Performance on low-end phones**: measure FPS in the smoke test (add an
-    FPS assertion); add dynamic resolution scaling (drop `RENDER_W/H` when fps
-    < 30) — the plumbing (`setRenderAspect`/`relayout`) already exists.
+10. **Performance on low-end phones** — ✅ **dynamic resolution done**:
+    `RES_STEPS`/`setRenderScale()` in types.ts + a loop-side controller in
+    game.ts (touch devices only; steps down under 28 fps, back up over 58,
+    4 s window). Smoke covers the scale/restore round-trip. Skipped: a hard
+    FPS assertion (headless swiftshader fps is meaningless in CI). Still
+    open: measuring on a real low-end phone.
 11. **Post-processing**: bloom for lava/plasma/BFG, SSAO or GTAO pass — the
     pmndrs journey look has these; currently only tone mapping + fog.
-12. **Day/night or weather cycle** in the sky canvas + fog color (cheap,
-    big mood win), animated lava shader (currently static texture).
+12. **Day/night cycle** — ✅ **done** (tint grading): `World3D.setDayNight(phase)`
+    lerps sky-dome/cloud tint, fog color, sun intensity+color, hemisphere and
+    `environmentIntensity` over a 240 s cycle (`DAY_LENGTH`, hooked in
+    `World3D.render` from `gameTime`). No sky re-bake / no shadow re-render —
+    the light direction stays fixed so the baked shadows stay coherent; the
+    painted sun disc dims into a moon at night. Screenshot `14_night`.
+    Still open: animated lava shader (static texture), weather.
 13. **Audio**: positional (panned) monster sounds, ambient biome loops,
     music; sound is currently 2D beeps + one-shots in `sound.ts`.
 14. **Vegetation instancing perf audit**: instanced meshes are rebuilt on

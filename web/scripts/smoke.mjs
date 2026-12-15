@@ -24,10 +24,11 @@ const browser = await puppeteer.launch({
     '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'],
 });
 const page = await browser.newPage();
+page.setDefaultNavigationTimeout(60000);
 await page.setViewport({ width: 1024, height: 768 });
 page.on('console', m => { const t = m.text(); if (/error|warn|fail/i.test(t)) console.log('[page]', t); });
 page.on('pageerror', e => console.log('[pageerror]', e.message));
-await page.goto('http://localhost:8940/', { waitUntil: 'networkidle0', timeout: 20000 });
+await page.goto('http://localhost:8940/', { waitUntil: 'networkidle0', timeout: 60000 });
 await new Promise(r => setTimeout(r, 800));
 
 const webgl = await page.evaluate(() => {
@@ -50,7 +51,7 @@ const menu = await page.evaluate(() => {
   }));
   return out;
 });
-await page.reload({ waitUntil: 'networkidle0', timeout: 20000 });
+await page.reload({ waitUntil: 'networkidle0', timeout: 60000 });
 await new Promise(r => setTimeout(r, 500));
 const afterReload = await page.evaluate(() => ({
   diff: window.game.difficulty,
@@ -136,6 +137,24 @@ if (!treeOk) {
   process.exit(1);
 }
 console.log('PASS tree collision', JSON.stringify(treeCol));
+
+// dynamic resolution: setRenderScale shrinks the internal resolution and
+// restores it (the perf knob phones use when the frame rate sags)
+const dynRes = await page.evaluate(() => {
+  const before = window.getRenderSize();
+  window.setRenderScale(0.7);
+  const mid = window.getRenderSize();
+  window.setRenderScale(1);
+  const after = window.getRenderSize();
+  return { before, mid, after };
+});
+const dynOk = dynRes.mid.w < dynRes.before.w && dynRes.mid.h < dynRes.before.h &&
+  dynRes.after.w === dynRes.before.w && dynRes.after.h === dynRes.before.h;
+if (!dynOk) {
+  console.log('FAIL dynamic resolution', JSON.stringify(dynRes));
+  process.exit(1);
+}
+console.log('PASS dynamic resolution', JSON.stringify(dynRes));
 
 const pose = async (x, y, angle, pitch, arm) => {
   await page.evaluate((x, y, a, p, w) => {

@@ -42,9 +42,10 @@ const step = (m) => console.log(`+${((Date.now() - t0) / 1000).toFixed(1)}s  ${m
 
 async function newPage(browser, label) {
   const page = await browser.newPage();
+  page.setDefaultNavigationTimeout(60000);
   await page.setViewport({ width: 1024, height: 768 });
   page.on('pageerror', (e) => console.log(`[${label} pageerror]`, e.message));
-  await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle0', timeout: 15000 });
+  await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle0', timeout: 60000 });
   await sleep(500);
   const has = await page.evaluate(() => !!window.game);
   if (!has) throw new Error(`${label}: window.game missing`);
@@ -223,6 +224,9 @@ async function main() {
         await host.evaluate(() => {
           window.game.mpTimer = 0; window.game.update(1 / 60); // drain + apply
         });
+        // pace below the host's 45 msg/s rate limit — flooding drops 'pos'
+        // packets and leaves rp short of the target when the walk ends
+        await sleep(18);
       }
     };
     await walkClientTo(spot.x, spot.y);

@@ -17,7 +17,7 @@ import {
   TEX_WALL_BASE, TEX_ENEMY_BASE, TEX_PICKUP_BASE,
   TEX_PROJ_BASE, TEX_FLOOR_BASE, TEX_PLAYER_BASE,
   ENEMY_SCALE, ENTITY_DYING, ENTITY_DEAD, ENTITY_WALKING, MAP_W, MAP_H,
-  NUM_SPRITE_TYPES,
+  NUM_SPRITE_TYPES, DAY_LENGTH,
 } from './types.js';
 import type { Player } from './player.js';
 import { Enemy, Projectile, Pickup, Particle } from './entities.js';
@@ -182,6 +182,11 @@ export class World3D {
   private lavaLights: THREE.PointLight[] = [];
   private cloudTex1: THREE.CanvasTexture;
   private cloudTex2: THREE.CanvasTexture;
+  // day/night grading handles (setDayNight tints these per frame)
+  private skyMat: THREE.MeshBasicMaterial;
+  private cloudMats: THREE.MeshBasicMaterial[] = [];
+  private sun: THREE.DirectionalLight;
+  private hemi: THREE.HemisphereLight;
   private muzzle: THREE.PointLight;
 
   private enemySprites: THREE.Sprite[] = [];
@@ -240,6 +245,7 @@ export class World3D {
     sky.frustumCulled = false;
     sky.renderOrder = -3;
     this.scene.add(sky);
+    this.skyMat = sky.material as THREE.MeshBasicMaterial;
 
     // Image-based ambient light: bake the sky itself into a PMREM environment
     // map, so every PBR surface picks up sky-blue from above and haze from the
@@ -257,8 +263,10 @@ export class World3D {
 
     // lights: soft sky/ground fill + warm sun (az 42 deg, elev ~63 deg,
     // matching the sun painted into the sky dome)
-    this.scene.add(new THREE.HemisphereLight(0xcfe4fa, 0x697a58, 0.38));
+    this.hemi = new THREE.HemisphereLight(0xcfe4fa, 0x697a58, 0.38);
+    this.scene.add(this.hemi);
     const sun = new THREE.DirectionalLight(0xffeAC9, 2.7);
+    this.sun = sun;
     sun.position.set(32 + 33.7, 89.1, 32 + 30.4);
     sun.target.position.set(32, 0, 32);
     sun.castShadow = true;
@@ -286,6 +294,7 @@ export class World3D {
       m.frustumCulled = false;
       m.renderOrder = order;
       this.scene.add(m);
+      this.cloudMats.push(m.material as THREE.MeshBasicMaterial);
     };
     band(this.cloudTex1, 250, 35, 360, 0.85, -2);
     band(this.cloudTex2, 235, 50, 330, 0.5, -1);
@@ -738,8 +747,32 @@ export class World3D {
     this.renderer.setSize(RENDER_W * 2, RENDER_H * 2, false);
   }
 
+  // Day/night grading (P2 #12): cheap per-frame tint of sky dome, clouds, fog,
+  // sun and ambient — no sky re-bake, no shadow re-render (the shadow map is
+  // baked once, so the light direction stays fixed and shadows stay coherent).
+  // phase 0 = noon, 0.5 = midnight; the painted sun disc dims into a moon.
+  setDayNight(phase: number) {
+    const day = 0.5 + 0.5 * Math.cos(phase * PI * 2);   // 1 noon .. 0 midnight
+    // sky dome + cloud bands: white day -> deep blue night
+    const r = 0.07 + 0.93 * day, g = 0.09 + 0.91 * day, b = 0.24 + 0.76 * day;
+    this.skyMat.color.setRGB(r, g, b);
+    for (const m of this.cloudMats) m.color.setRGB(r, g, b);
+    // fog: day horizon haze (SKY_HORIZON) -> night blue-black
+    const f = this.scene.fog as THREE.Fog;
+    f.color.setRGB(
+      (SKY_HORIZON[0] / 255) * day + 0.01 * (1 - day),
+      (SKY_HORIZON[1] / 255) * day + 0.02 * (1 - day),
+      (SKY_HORIZON[2] / 255) * day + 0.06 * (1 - day));
+    // sun: warm daylight -> dim cool moonlight (direction fixed: baked shadows)
+    this.sun.intensity = 0.04 + 2.66 * day;
+    this.sun.color.setRGB(0.55 + 0.45 * day, 0.65 + 0.27 * day, 1.0 - 0.21 * day);
+    this.hemi.intensity = 0.05 + 0.33 * day;
+    this.scene.environmentIntensity = 0.08 + 0.47 * day;
+  }
+
   render(p: Player, enemies: Enemy[], projectiles: Projectile[], pickups: Pickup[],
          particles: Particle[], time: number, remotes: RemoteSprite[]) {
+    this.setDayNight((time / DAY_LENGTH) % 1);
     this.camera.position.set(p.x, EYE, p.y);
     this.camera.rotation.y = -p.angle * PI / 180 - PI / 2;
     // pitch is a screen-pixel horizon shift; convert to a look angle

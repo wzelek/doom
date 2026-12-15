@@ -87,6 +87,7 @@ async function main() {
   });
 
   const page = await browser.newPage();
+  page.setDefaultNavigationTimeout(60000);
   await page.setViewport({ width: 1024, height: 768 });
   await page.setCacheEnabled(false);
   page.on('console', (m) => console.log('[page]', m.text()));
@@ -94,7 +95,7 @@ async function main() {
   page.on('requestfailed', (r) => console.log('[reqfail]', r.url()));
 
   console.log('Loading game...');
-  await page.goto('http://localhost:8932/?t=' + Date.now(), { waitUntil: 'networkidle0', timeout: 30000 });
+  await page.goto('http://localhost:8932/?t=' + Date.now(), { waitUntil: 'networkidle0', timeout: 60000 });
   await sleep(1500);
   console.log('HTML head:', (await page.content()).slice(0, 300));
 
@@ -275,6 +276,17 @@ async function main() {
     g.render();
   });
   await ss(page, '11_victory');
+
+  // 14: night — day/night grading mid-cycle (phase 0.5 = midnight)
+  console.log('14: night');
+  await page.evaluate(() => {
+    const g = (window as any).game;
+    g.victoryScreen = false;
+    g.gameTime = 120; // midnight of the 240 s cycle
+    g.player.x = 31.5; g.player.y = 52.0; g.player.angle = 270; g.player.pitch = 0;
+    g.render();
+  });
+  await ss(page, '14_night');
 
   await browser.close();
   server.close();
