@@ -88,6 +88,7 @@ function css(color: number): string {
 export class Renderer {
   ctx!: CanvasRenderingContext2D;
   private canvas: HTMLCanvasElement;
+  lastAmmoRect = { x: 0, y: 0, w: 0, h: 0 }; // render-space ammo plate rect
   private vignette!: HTMLCanvasElement;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -187,7 +188,7 @@ export class Renderer {
   // HUD: health, armor (top-left), ammo/weapon (bottom-right), kills (bottom-left)
   // mp (optional): { mode, wave } — multiplayer mode line + scoreboard text
   drawHUD(player: Player, fps = 0, hitMarker = 0,
-          mp?: { mode: number; wave: number }) {
+          mp?: { mode: number; wave: number }, touch = false) {
     const hp = Math.max(0, Math.ceil(player.health));
     const hpCol = hp > 60 ? 0xff50e050 : hp > 25 ? 0xff50d0e0 : 0xff4040f0;
     const hpText = 'HP ' + hp;
@@ -226,11 +227,19 @@ export class Renderer {
     const ammoText = player.currentWeapon !== WEAPON_FIST ? ammoLabel + ' ' + ammo : '';
     const wW = Math.max(this.textWidth(wn, 2), this.textWidth(ammoText, 2)) + 12;
     const wH = ammoText ? 42 : 22;
-    this.drawPlate(RENDER_W - 16 - wW, RENDER_H - 46, wW, wH);
-    this.drawTextShadow(RENDER_W - 16 - this.textWidth(wn, 2), RENDER_H - 40, wn, 0xff30a0f0, 2);
+    // Touch devices: the FIRE button owns the bottom-right corner, so the
+    // ammo plate centers at the bottom instead of overlapping it.
+    const wx = touch ? (RENDER_W - wW) / 2 : RENDER_W - 16 - wW;
+    // remembered for the mobile test's "controls don't cover the HUD" check
+    this.lastAmmoRect = { x: wx, y: RENDER_H - 46, w: wW, h: wH };
+    this.drawPlate(wx, RENDER_H - 46, wW, wH);
+    const wnX = touch ? wx + (wW - this.textWidth(wn, 2)) / 2
+      : RENDER_W - 16 - this.textWidth(wn, 2);
+    this.drawTextShadow(wnX, RENDER_H - 40, wn, 0xff30a0f0, 2);
     if (ammoText) {
-      this.drawTextShadow(RENDER_W - 16 - this.textWidth(ammoText, 2), RENDER_H - 22,
-        ammoText, 0xffe8e8e8, 2);
+      const amX = touch ? wx + (wW - this.textWidth(ammoText, 2)) / 2
+        : RENDER_W - 16 - this.textWidth(ammoText, 2);
+      this.drawTextShadow(amX, RENDER_H - 22, ammoText, 0xffe8e8e8, 2);
     }
     const killText =
       mp && mp.mode === MODE_DM ? 'FRAGS ' + player.frags + '  DEATHS ' + player.deaths :

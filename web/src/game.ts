@@ -1380,7 +1380,8 @@ export class Game {
       r.drawDamageFlash(Math.min(1, this.player.hurtTimer / 0.45) * 0.4);
     }
     r.drawHUD(this.player, this.fps, this.hitMarker,
-      this.mpActive ? { mode: this.mpMode, wave: this.wave } : undefined);
+      this.mpActive ? { mode: this.mpMode, wave: this.wave } : undefined,
+      this.touchDevice);
     if (this.mpActive) drawPlayerList(this, r);
     drawMessages(this, r);
 

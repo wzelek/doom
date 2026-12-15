@@ -35,6 +35,8 @@ game.init(glCanvas, canvas);
 // director math for the smoke test's difficulty-scaling check
 (window as any).hordeCap = () => hordeCap(game);
 (window as any).spawnInterval = () => spawnInterval(game);
+// HUD ammo plate rect (render space) for the mobile test's overlap check
+(window as any).getHudAmmoRect = () => (game as any).renderer?.lastAmmoRect;
 
 // Smartphones: virtual joystick + drag look + buttons instead of mouse/keys
 const isTouch = isTouchDevice();

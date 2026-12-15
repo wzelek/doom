@@ -102,6 +102,27 @@ async function main() {
     check('touch-ui visible while playing', uiVisible.ui);
     check('rotate hint shown in portrait', uiVisible.hint);
 
+    // HUD-vs-controls overlap: the ammo plate (render space, remembered by
+    // the renderer) must not intersect any touch button rect
+    const hudOverlap = () => page.evaluate(() => {
+      const cv = document.getElementById('game-canvas').getBoundingClientRect();
+      const rs = window.getRenderSize();
+      const r = window.getHudAmmoRect();
+      const sx = cv.width / rs.w, sy = cv.height / rs.h;
+      const plate = { x: cv.x + r.x * sx, y: cv.y + r.y * sy,
+                      w: r.w * sx, h: r.h * sy };
+      const hits = {};
+      for (const id of ['btn-fire', 'btn-weapon', 'btn-pause']) {
+        const b = document.getElementById(id).getBoundingClientRect();
+        hits[id] = !(b.right <= plate.x || b.left >= plate.x + plate.w ||
+                     b.bottom <= plate.y || b.top >= plate.y + plate.h);
+      }
+      return hits;
+    });
+    let ov = await hudOverlap();
+    check('ammo plate clear of touch buttons (portrait)',
+      !ov['btn-fire'] && !ov['btn-weapon'] && !ov['btn-pause'], JSON.stringify(ov));
+
     // ---- aspect fix: internal resolution follows the stage shape ----
     const aspectOk = async (vw, vh, label) => {
       const s = await page.evaluate(() => window.getRenderSize());
@@ -170,6 +191,10 @@ async function main() {
     const hintGone = await page.evaluate(() =>
       getComputedStyle(document.getElementById('rotate-hint')).display === 'none');
     check('rotate hint hidden in landscape', hintGone);
+    await page.evaluate(() => window.game.render()); // refresh HUD rects for the new aspect
+    ov = await hudOverlap();
+    check('ammo plate clear of touch buttons (landscape)',
+      !ov['btn-fire'] && !ov['btn-weapon'] && !ov['btn-pause'], JSON.stringify(ov));
     // the sim we drive manually must still tick cleanly after the rotation
     const gt0 = await page.evaluate(() => window.game.gameTime);
     await tick(10);

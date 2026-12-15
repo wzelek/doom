@@ -326,8 +326,10 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
    before app scripts) — real taps start the game, FIRE shoots, floating
    joystick moves, drag-look turns; render output matches the stage shape in
    both orientations (±3%), rotate hint follows orientation, zero page
-   errors across the rotation. Still open: pixel-level "controls don't
-   cover the HUD" diff.
+   errors across the rotation, and the ammo plate (renderer remembers its
+   rect) must clear every touch-button rect in both orientations — which
+   caught a real bug: the FIRE button used to cover the ammo plate on
+   phones, now centered at the bottom on touch devices.
 20. **Long-run stability** — ✅ **done** (`web/scripts/longrun-test.mjs`):
     10-minute co-op soak driven by chunked manual ticks (300 ticks/evaluate,
     ~45 s wall). Harness keeps both players immortal so a simultaneous wipe
