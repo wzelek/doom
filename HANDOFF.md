@@ -252,9 +252,49 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     director math (interval ramp, cap growth with time/players/pool bound,
     elite buff). **Modules 3-4 (combat, mp) deferred with a design note**:
     they share half the state and every extraction churns a dozen
-    `private`s; the right shape is a `GameState` interface (world arrays +
-    timers + messages/sound handles) that modules take as a parameter,
-    introduced module-by-module. Full suite (unit + smoke + mp + dm +
+    `private`s; the right shape is a `GameState` interface that modules take
+    as a parameter, introduced module-by-module. Concrete design when
+    tackling modules 3-4:
+
+    ```ts
+    // modules 3-4 design note (combat.ts / mp.ts)
+    interface GameState {
+      // world pools (arrays + the scratch arrays snapshots write into)
+      enemies: Enemy[]; projectiles: Projectile[]; pickups: Pickup[];
+      particles: Particle[]; remotes: RemotePlayer[];
+      player: Player;
+      enTgtX: number[]; enTgtY: number[]; enSeen: Uint8Array;
+      // clocks / modes
+      gameTime: number; dt?: number;
+      mpActive: boolean; mpHost: boolean; mpMode: number; myId: number;
+      difficulty: number; wave: number; waveState: WaveState;
+      // screens / feedback
+      deathScreen: boolean; victoryScreen: boolean; gameOverScreen: boolean;
+      hitMarker: number; shakeTimer: number; shakeMag: number;
+      // handles the modules call back through
+      addMessage(text: string, color: number): void;
+      sound: SoundManager; net: Net | null;
+      spawnExplosion(x: number, y: number): void;
+      spawnBlood(x: number, y: number, n: number): void;
+      pickRespawnPoint(): { x: number; y: number };
+      // combat-only
+      applyEnemyDamage(i: number, dmg: number, byId: number): void;
+      explodeRocket(x: number, y: number, byId: number): void;
+      // mp-only
+      sendEnemyDmg(i: number, byId: number): void;
+      mpSendSnap(): void;
+    }
+    ```
+
+    combat.ts = `shoot(g)`, `fireWeapon(g, w, id, x, y, a)`,
+    `updateProjectiles(g, dt)`, `explodeRocket(g, x, y, byId)`,
+    `blastShove(g, x, y)`, `pvpDamage(g, tgt, dmg, byId, fx, fy)`,
+    `applyEnemyDamage(g, i, dmg, byId)`; mp.ts = `mpProcess(g, dt)`,
+    `mpSendSnap(g)`, `mpApplySnap(g, msg)`, `mpHostHandle(g, id, msg)`,
+    `mpClientHandle(g, msg)`, `mpHandleWelcome(g, msg)`, `mpClientReset(g)`,
+    `mpTickRemotes(g, dt)`. Game keeps thin delegators so existing call
+    sites and the test hooks keep working. Land one module per commit with
+    the full suite green after each. Full suite (unit + smoke + mp + dm +
     survival + stress + mobile + longrun) is the safety net for each step.
 16. **Unit tests** — ✅ **first layer done** (`web/test/unit.ts`,
     `npm run test:unit` → esbuild bundle → node, zero new deps — vitest hit
