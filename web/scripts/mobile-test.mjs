@@ -1,8 +1,8 @@
 // Mobile viewport e2e (HANDOFF #19): phone emulation, portrait AND landscape.
 // Verifies the aspect fix (setRenderAspect follows the stage shape — no
 // letterbox, no stretch), the touch layer (floating joystick moves the
-// player, drag-look turns, FIRE button shoots), the rotate hint, and that
-// nothing crashes across the rotation. Usage:
+// player, drag-look turns, FIRE button shoots), that the in-game menu fits
+// the landscape viewport, and that nothing crashes across the rotation. Usage:
 //   cd web && npm run build && node scripts/mobile-test.mjs
 import puppeteer from 'puppeteer';
 import { createServer } from 'http';
@@ -59,8 +59,7 @@ async function main() {
     page.on('pageerror', (e) => errors.push(e.message));
 
     // Phones report a coarse pointer; emulate it BEFORE the app scripts run
-    // (isTouchDevice() gates the whole touch layer + the rotate-hint media
-    // query needs pointer:coarse too).
+    // (isTouchDevice() gates the whole touch layer).
     await page.evaluateOnNewDocument(() => {
       const orig = window.matchMedia.bind(window);
       window.matchMedia = (q) => (/pointer:\s*coarse/.test(q)
@@ -93,14 +92,11 @@ async function main() {
 
     const uiVisible = await page.evaluate(() => {
       const ui = document.getElementById('touch-ui');
-      const hint = document.getElementById('rotate-hint');
       return {
         ui: getComputedStyle(ui).display !== 'none',
-        hint: getComputedStyle(hint).display !== 'none',
       };
     });
     check('touch-ui visible while playing', uiVisible.ui);
-    check('rotate hint shown in portrait', uiVisible.hint);
 
     // HUD-vs-controls overlap: the ammo plate (render space, remembered by
     // the renderer) must not intersect any touch button rect
@@ -188,9 +184,30 @@ async function main() {
     await page.evaluate(() => window.dispatchEvent(new Event('resize')));
     await sleep(300);
     await aspectOk(LANDSCAPE.width, LANDSCAPE.height, 'landscape');
-    const hintGone = await page.evaluate(() =>
-      getComputedStyle(document.getElementById('rotate-hint')).display === 'none');
-    check('rotate hint hidden in landscape', hintGone);
+    // The in-game menu must fit on screen in landscape (short viewport):
+    // open it, measure the panel and the settings pop, then resume the run
+    const menuFits = await page.evaluate(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const g = window.game;
+      g.togglePause();
+      await sleep(120);
+      const pm = document.querySelector('#pause-menu > .menu').getBoundingClientRect();
+      const vh = window.innerHeight, vw = window.innerWidth;
+      const pauseOk = pm.top >= -1 && pm.bottom <= vh + 1 &&
+        pm.left >= -1 && pm.right <= vw + 1;
+      document.getElementById('btn-pause-settings').click();
+      await sleep(120);
+      const sp = document.querySelector('#settings-pop > .menu').getBoundingClientRect();
+      const settingsOk = sp.top >= -1 && sp.bottom <= vh + 1 &&
+        sp.left >= -1 && sp.right <= vw + 1;
+      document.getElementById('btn-settings-back').click();
+      g.togglePause();
+      await sleep(80);
+      return { pauseOk, settingsOk, paused: g.isPaused };
+    });
+    check('in-game menu fits landscape viewport',
+      menuFits.pauseOk && menuFits.settingsOk, JSON.stringify(menuFits));
+    check('menu resumes the run', !menuFits.paused);
     await page.evaluate(() => window.game.render()); // refresh HUD rects for the new aspect
     ov = await hudOverlap();
     check('ammo plate clear of touch buttons (landscape)',

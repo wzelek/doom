@@ -1547,12 +1547,11 @@ export class Game {
     // Portrait phones: the DOM rotate banner owns the top strip — push the
     // canvas HUD below it and stack the columns so nothing overlaps.
     const hudPort = this.touchDevice && RENDER_W < 480;
-    r.hudInset = hudPort ? 34 : 0;
     const hudStory = this.story.active && !this.mpActive;
     // Story plates first: the left column stacks below them (portrait) or
     // keeps the classic top-left spot (landscape).
     if (hudStory) drawStoryHud(this, r);
-    const hudColY = hudPort ? (hudStory ? r.storyBottom + 6 : 34) : 10;
+    const hudColY = hudPort && hudStory ? r.storyBottom + 6 : 10;
     if (this.player.weaponTimer > 0.08) {
       r.drawMuzzleFlash(Math.min(1, (this.player.weaponTimer - 0.08) / 0.07) * 0.16);
     }

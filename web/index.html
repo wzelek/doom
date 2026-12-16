@@ -244,6 +244,13 @@
       kbd { font-size: 9px; padding: 0 4px; border-bottom-width: 2px; }
       #overlay .start { margin: 10px 0 0; font-size: 15px; letter-spacing: 2px; }
       #overlay .foot { display: none; }
+      #pause-menu h1 { font-size: 20px; letter-spacing: 4px; margin-bottom: 8px; }
+      #pause-menu .foot, #settings-pop .foot { display: none; }
+      /* long panels scroll inside themselves on short screens */
+      #pause-menu > .menu, #settings-pop > .menu {
+        max-height: calc(100vh - 24px);
+        overflow: auto;
+      }
     }
 
     /* --- touch controls (shown on touch devices via body.touch) --- */
@@ -312,7 +319,9 @@
     }
     body.touch.playing.has-nova #btn-nova { display: flex; }
     /* In-game menu (MENU button / P / gamepad Start): dimmed overlay above
-       the running game; the settings pop sits on top of it */
+       the running game; the settings pop sits on top of it. `margin: auto`
+       on the panel keeps flex centring overflow-safe: on short landscape
+       viewports the panel scrolls from its top edge instead of clipping. */
     #pause-menu, #settings-pop {
       position: fixed;
       top: 0; left: 0; right: 0; bottom: 0;
@@ -324,28 +333,13 @@
       overflow: auto;
       background: rgba(6, 10, 18, 0.55);
     }
+    #pause-menu > .menu, #settings-pop > .menu { margin: auto; }
     #settings-pop { z-index: 50; }
     #pause-menu h1 {
       font-size: 30px;
       letter-spacing: 6px;
       color: #17324a;
       margin: 0 0 12px;
-    }
-    /* "rotate your phone" banner in portrait on touch devices */
-    #rotate-hint {
-      display: none;
-      position: fixed;
-      top: 0; left: 0; right: 0;
-      z-index: 30;
-      justify-content: center;
-      padding: 8px;
-      background: rgba(0,0,0,0.75);
-      color: #ff0;
-      font-size: 14px;
-      pointer-events: none;
-    }
-    @media (orientation: portrait) and (pointer: coarse) {
-      #rotate-hint { display: flex; }
     }
   </style>
 </head>
@@ -509,7 +503,6 @@
     <div id="btn-fire" class="tbtn">FIRE</div>
     <div id="btn-nova" class="tbtn">NVA</div>
   </div>
-  <div id="rotate-hint">⟳ Rotate your phone to landscape</div>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

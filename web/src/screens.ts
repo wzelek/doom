@@ -133,11 +133,12 @@ export function drawStoryHud(g: Game, r: Renderer) {
   if (!ch) return;
   const title = 'CHAPTER ' + (s.chapter + 1) + '/' + CHAPTERS.length + ': ' + ch.title;
   const tw = r.textWidth(title, 2);
-  // Portrait phones: the DOM rotate banner owns the top strip (renderer
-  // hudInset), so the story plates start below it. Narrow landscape: if the
-  // centred title would run into the HP column, drop it below instead.
-  let top = r.hudInset > 0 ? r.hudInset : 3;
-  if (top === 3) {
+  // Portrait phones stack the left HP column below the story plates (game
+  // .ts); landscape keeps them at the top, but a narrow landscape drops
+  // them below the HP column when the centred title would run into it.
+  const port = g.touchDevice && RENDER_W < 480;
+  let top = 3;
+  if (!port) {
     const x0 = (RENDER_W - tw) / 2 - 5;
     const hpRight = 10 + r.textWidth('HP ' + Math.max(0, Math.ceil(g.player.health)), 4) + 12;
     if (x0 < hpRight + 6) top = 48;

@@ -89,10 +89,6 @@ export class Renderer {
   ctx!: CanvasRenderingContext2D;
   private canvas: HTMLCanvasElement;
   lastAmmoRect = { x: 0, y: 0, w: 0, h: 0 }; // render-space ammo plate rect
-  // Vertical inset for the top HUD row on portrait phones: the DOM
-  // "rotate your phone" banner owns the top strip there, so the canvas HUD
-  // (story plates, HP column, minimap) starts below it instead of under it.
-  hudInset = 0;
   // Bottom edge of the last drawn HUD block (story plates / left column),
   // so the message feed can stack below it instead of on top of it.
   storyBottom = 0;
@@ -415,7 +411,7 @@ export class Renderer {
     const ctx = this.ctx;
     const cell = 3;
     const size = 11 * cell;
-    const mx = RENDER_W - size - 12, my = 12 + this.hudInset;
+    const mx = RENDER_W - size - 12, my = 12;
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     ctx.globalAlpha = 0.75;
