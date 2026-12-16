@@ -448,6 +448,26 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     (manual `g.update` ticks — headless rAF is throttled), renders, and
     asserts `visibleProjectiles() === projectiles.length`; verified to fail
     with the fix disabled and pass with it enabled.
+27. **PL/EN localization** — ✅ done. `src/i18n.ts` holds one `[en, pl]`
+    dictionary + `t(key)`; language persists under `doomcraft:lang` and the
+    menu/pause/settings carry EN⇄PL toggles. DOM re-labels via `data-i18n`
+    in `main.ts applyLang()`; canvas strings route through `t()` and the
+    pixel font folds diacritics per char (renderer `glyph()`), so HUD text
+    stays ASCII while the DOM keeps proper Polish. Keybind labels, HUD,
+    end screens, story chapters/goals/radio lines and feed messages included.
+28. **No more R-reset; quit-to-menu** — ✅ done (user request). The `restart`
+    keybind/action is gone (R used to wipe a run mid-game); end screens
+    confirm with click / tap / gamepad A (`screenAction`), and the pause
+    menu gained **END GAME / MENU** — `game.quitToMenu()` tears the session
+    down (net close, flags, loop idle) and `main.ts` shows the main menu
+    again for a fresh mode pick; ESC on an end screen takes the same path
+    (`onQuitToMenu`). A second single-player start resets the world
+    (`startGame` → `resetGame`).
+29. **Android v1.1 + new icon** — ✅ done. `scripts/make-icons.sh`
+    regenerates every density from a 16×16 pixel-art pistol (square, round
+    and adaptive foreground in the 66% safe zone; slate `#1E2634`
+    background color). `versionCode 2 / versionName 1.1`; the CI release
+    notes describe the new controls + language toggle.
 
 ## 6. Conventions & gotchas
 

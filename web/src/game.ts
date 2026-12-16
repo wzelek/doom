@@ -28,6 +28,7 @@ import {
   mpHostHandle, mpClientHandle, mpApplySnap, mpClientReset,
 } from './mp.js';
 import { generateAllTextures } from './textures.js';
+import { t } from './i18n.js';
 import { touch } from './touch.js';
 import { Net } from './net.js';
 import { settings } from './settings.js';
@@ -167,6 +168,27 @@ export class Game {
   // game pauses and hides it on resume, whatever paused the game
   // (P key, gamepad Start, touch MENU button, pointer-lock loss, blur).
   onPauseChange: ((paused: boolean) => void) | null = null;
+  // UI hook: end the run and show the main menu again (mode re-pick).
+  onQuitToMenu: (() => void) | null = null;
+
+  // End the current run (quit button / ESC on an end screen): tear the
+  // session down and idle the loop until the next start.
+  quitToMenu() {
+    if (this.mpActive) { try { this.net?.close(); } catch { /* already closed */ } }
+    this.mpActive = false;
+    this.mpHost = false;
+    this.net = null;
+    this.remotes.length = 0;
+    this.paused = false;
+    this.hostLost = false;
+    this.deathScreen = false;
+    this.victoryScreen = false;
+    this.gameOverScreen = false;
+    this.gameActive = false;
+    this.started = false; // the loop idles until the next start
+    this.messages.length = 0;
+    this.onQuitToMenu?.();
+  }
 
   unlockAudio() { this.soundManager.resume(); }
 
@@ -224,7 +246,7 @@ export class Game {
     if (edge(9) && this.started) this.togglePause();
     // A: confirm on end screens (respawn / restart / next round).
     if (edge(0) && (this.deathScreen || this.victoryScreen || this.gameOverScreen))
-      this.handleKey('r', true);
+      this.screenAction();
     if (!this.paused && this.gameActive) {
       if (edge(5)) this.cycleWeapon(1);
       if (edge(4)) this.cycleWeapon(-1);
@@ -488,22 +510,16 @@ export class Game {
   handleKey(key: string, down: boolean) {
     if (!down) return;
     if (key === 'Escape') {
-      this.togglePause();
+      // End screens: ESC finishes the run and returns to the menu; in play
+      // it opens the in-game menu (resume / settings / quit).
+      if (this.deathScreen || this.victoryScreen || this.gameOverScreen)
+        this.onQuitToMenu?.();
+      else
+        this.togglePause();
       return;
     }
     if (key === 'p' || key === 'P') {
       this.togglePause();
-      return;
-    }
-    if (key === 'r' || key === 'R') {
-      if (this.mpActive) {
-        // MP: R only acts on the death/victory/game-over screens (no accidental resets)
-        if (this.victoryScreen || this.gameOverScreen) this.mpNewGame();
-        else if (this.deathScreen) this.respawn();
-      } else {
-        if (this.story.active) retryChapter(this);
-        else this.resetGame();
-      }
       return;
     }
     // DM victory vote: 1/2/3 pick the next round's mode (P1 #9)
@@ -777,7 +793,7 @@ export class Game {
         this.wave++;
         this.spawnWave(this.wave);
         this.waveState = 'active';
-        this.addMessage('WAVE ' + this.wave + ' INCOMING', 0xff60e060);
+        this.addMessage(t('hud.wave') + ' ' + this.wave + ' ' + t('msg.wavein'), 0xff60e060);
       }
     } else {
       let alive = 0;
@@ -786,7 +802,7 @@ export class Game {
       if (alive === 0) {
         this.waveState = 'intermission';
         this.waveTimer = 5;
-        this.addMessage('WAVE ' + this.wave + ' CLEARED', 0xff60e060);
+        this.addMessage(t('hud.wave') + ' ' + this.wave + ' ' + t('msg.waveclear'), 0xff60e060);
       }
     }
   }
@@ -1409,54 +1425,54 @@ export class Game {
         let took = false, newGun = false;
         switch (p.type) {
           case PICKUP_HEALTH:
-            if (pl.health < 100) { pl.health = Math.min(100, pl.health + 25); this.addMessage('+25 HEALTH', 0xff50e050); took = true; }
+            if (pl.health < 100) { pl.health = Math.min(100, pl.health + 25); this.addMessage(t('msg.health'), 0xff50e050); took = true; }
             break;
           case PICKUP_ARMOR:
-            if (pl.armor < 100) { pl.armor = Math.min(100, pl.armor + 50); this.addMessage('+50 ARMOR', 0xff40c0e0); took = true; }
+            if (pl.armor < 100) { pl.armor = Math.min(100, pl.armor + 50); this.addMessage(t('msg.armor'), 0xff40c0e0); took = true; }
             break;
           case PICKUP_AMMO:
-            pl.bullets += 10; this.addMessage('+10 BULLETS', 0xffe8d060); took = true;
+            pl.bullets += 10; this.addMessage(t('msg.bullets'), 0xffe8d060); took = true;
             break;
           case PICKUP_SHELLS:
-            pl.shells += 6; this.addMessage('+6 SHELLS', 0xffe8a060); took = true;
+            pl.shells += 6; this.addMessage(t('msg.shells'), 0xffe8a060); took = true;
             break;
           case PICKUP_BELTS:
-            pl.belts += 30; this.addMessage('+30 BELTS', 0xffa0e060); took = true;
+            pl.belts += 30; this.addMessage(t('msg.belts'), 0xffa0e060); took = true;
             break;
           case PICKUP_ROCKET_GUN:
             if (!pl.ownsRocket) {
               pl.ownsRocket = true; pl.rocketAmmo += 5;
-              this.addMessage('ROCKET LAUNCHER! (key 5)', 0xfff09040);
+              this.addMessage(t('msg.rocketgun'), 0xfff09040);
               if (pl.currentWeapon !== WEAPON_SHOTGUN && pl.currentWeapon !== WEAPON_CHAINGUN)
                 pl.currentWeapon = WEAPON_ROCKET_LAUNCHER;
               took = true; newGun = true;
-            } else { pl.rocketAmmo += 5; this.addMessage('+5 ROCKETS', 0xfff09040); took = true; }
+            } else { pl.rocketAmmo += 5; this.addMessage(t('msg.rockets5'), 0xfff09040); took = true; }
             break;
           case PICKUP_PLASMA_GUN:
             if (!pl.ownsPlasma) {
               pl.ownsPlasma = true; pl.plasmaAmmo += 20;
-              this.addMessage('PLASMA GUN! (key 6)', 0xff60c8f0);
+              this.addMessage(t('msg.plasmagun'), 0xff60c8f0);
               if (pl.currentWeapon !== WEAPON_SHOTGUN && pl.currentWeapon !== WEAPON_CHAINGUN)
                 pl.currentWeapon = WEAPON_PLASMA;
               took = true; newGun = true;
-            } else { pl.plasmaAmmo += 20; this.addMessage('+20 CELLS', 0xff60c8f0); took = true; }
+            } else { pl.plasmaAmmo += 20; this.addMessage(t('msg.cells20'), 0xff60c8f0); took = true; }
             break;
           case PICKUP_BFG:
             if (!pl.ownsBfg) {
               pl.ownsBfg = true; pl.bfgAmmo += 3;
-              this.addMessage('THE BFG!!! (key 7)', 0xff70f070);
+              this.addMessage(t('msg.bfggun'), 0xff70f070);
               pl.currentWeapon = WEAPON_BFG;
               took = true; newGun = true;
-            } else { pl.bfgAmmo += 3; this.addMessage('+3 BFG CELLS', 0xff70f070); took = true; }
+            } else { pl.bfgAmmo += 3; this.addMessage(t('msg.bfgcells3'), 0xff70f070); took = true; }
             break;
           case PICKUP_ROCKET_AMMO:
-            pl.rocketAmmo += 4; this.addMessage('+4 ROCKETS', 0xfff09040); took = true;
+            pl.rocketAmmo += 4; this.addMessage(t('msg.rockets4'), 0xfff09040); took = true;
             break;
           case PICKUP_PLASMA_AMMO:
-            pl.plasmaAmmo += 15; this.addMessage('+15 CELLS', 0xff60c8f0); took = true;
+            pl.plasmaAmmo += 15; this.addMessage(t('msg.cells15'), 0xff60c8f0); took = true;
             break;
           case PICKUP_BFG_AMMO:
-            pl.bfgAmmo += 2; this.addMessage('+2 BFG CELLS', 0xff70f070); took = true;
+            pl.bfgAmmo += 2; this.addMessage(t('msg.bfgcells2'), 0xff70f070); took = true;
             break;
           case PICKUP_COIN:
             this.coins++; this.soundManager.playCoin(); took = true;
@@ -1466,16 +1482,16 @@ export class Game {
             pl.health = 100; this.invulnTimer = INVULN_TIME;
             this.soundManager.playCrystal(); took = true;
             this.spawnCollectFx(p.x, p.y, 255, 120, 200);
-            this.addMessage('CRYSTAL: FULL HP + ' + INVULN_TIME + 's INVULN', 0xffff6cd0);
+            this.addMessage(t('msg.crystalPre') + INVULN_TIME + 's ' + t('msg.invuln'), 0xffff6cd0);
             break;
           case PICKUP_DIAMOND:
             this.diamonds++; took = true;
             this.spawnCollectFx(p.x, p.y, 120, 190, 255);
             if (this.diamonds % DIAMONDS_PER_NOVA === 0) {
               this.novaCharges++;
-              this.addMessage('NOVA BLAST CHARGE READY!', 0xff58b0ff);
+              this.addMessage(t('msg.novaready'), 0xff58b0ff);
             } else {
-              this.addMessage('+DIAMOND (' + (this.diamonds % DIAMONDS_PER_NOVA) +
+              this.addMessage(t('msg.diamondPre') + (this.diamonds % DIAMONDS_PER_NOVA) +
                 '/' + DIAMONDS_PER_NOVA + ')', 0xff58b0ff);
             }
             break;
@@ -1626,7 +1642,7 @@ export class Game {
           this.hostLost = true;
           this.hostLostT = 4;
           this.paused = false;
-          this.addMessage('HOST DISCONNECTED', 0xffff5040);
+          this.addMessage(t('scr.hostlost'), 0xffff5040);
         }
         return;
       }

@@ -4,9 +4,13 @@
 // the runtime graph (same pattern as touch.ts).
 import type { Game, RemotePlayer } from './game.js';
 import type { Renderer } from './renderer.js';
-import { RENDER_W, RENDER_H, MODE_DM, MODE_NAMES, FRAG_LIMIT,
+import { RENDER_W, RENDER_H, MODE_DM, FRAG_LIMIT,
   ENTITY_DYING } from './types.js';
-import { CHAPTERS } from './story.js';
+import { CHAPTERS, chTitleKey, chGoalKey } from './story.js';
+import { t } from './i18n.js';
+
+// i18n keys for the deathmatch round-vote row (mode names)
+const MODE_KEY = ['mode.coop', 'mode.survival', 'mode.dm'];
 
 // Death / victory / game-over / host-lost overlays. `spec` is the deathmatch
 // spectate target (computed by the camera code in Game.render).
@@ -15,30 +19,30 @@ export function drawEndScreens(g: Game, r: Renderer, spec: RemotePlayer | null) 
     // Dark red wash over the whole screen
     r.drawTint('rgba(60,0,0,0.55)');
     r.drawTint('rgba(0,0,0,0.30)');
-    const t1 = 'YOU DIED';
+    const t1 = t('scr.died');
     r.drawTextShadow((RENDER_W - r.textWidth(t1, 6)) / 2, RENDER_H / 2 - 60, t1, 0xff3030e0, 6);
     if (g.mpActive) {
       if (spec) {
-        const ts = 'SPECTATING ' + spec.name.toUpperCase();
+        const ts = t('scr.spectating') + ' ' + spec.name.toUpperCase();
         r.drawTextShadow((RENDER_W - r.textWidth(ts, 2)) / 2, RENDER_H / 2 - 34, ts,
           0xff40e0e0, 2);
       }
       if (g.killerName) {
-        const tk = 'FRAGGED BY ' + g.killerName;
+        const tk = t('scr.fraggedby') + ' ' + g.killerName;
         r.drawTextShadow((RENDER_W - r.textWidth(tk, 2)) / 2, RENDER_H / 2 - 18, tk, 0xffff8040, 2);
       }
       const secs = Math.max(0, Math.ceil(g.respawnTimer));
-      const t2 = 'RESPAWNING IN ' + secs + '  (' + (g.touchDevice ? 'TAP' : 'R') + ' = NOW)';
+      const t2 = t('scr.respawning') + ' ' + secs + '  (' + t('scr.restart.mp') + ')';
       r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 + 8, t2, 0xffe8e8e8, 2);
       const t3 = g.mpMode === MODE_DM
-        ? 'FRAGS ' + g.player.frags + '/' + FRAG_LIMIT + '  DEATHS ' + g.player.deaths
-        : 'KILLS ' + g.player.kills;
+        ? t('hud.frags') + ' ' + g.player.frags + '/' + FRAG_LIMIT + '  ' + t('hud.deaths') + ' ' + g.player.deaths
+        : t('hud.kills') + ' ' + g.player.kills;
       r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 28, t3, 0xffd0d0d0, 2);
     } else {
-      const t2 = (g.touchDevice ? 'TAP TO ' : 'PRESS R TO ') + 'RESTART';
+      const t2 = t('scr.restart');
       r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 + 8, t2, 0xffe8e8e8, 2);
       const mins = Math.floor(g.gameTime / 60), secs = Math.floor(g.gameTime % 60);
-      const t3 = 'KILLS ' + g.player.kills + '  TIME ' + mins + ':' + String(secs).padStart(2, '0');
+      const t3 = t('hud.kills') + ' ' + g.player.kills + '  ' + t('hud.time') + ' ' + mins + ':' + String(secs).padStart(2, '0');
       r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 28, t3, 0xffd0d0d0, 2);
     }
   }
@@ -47,24 +51,24 @@ export function drawEndScreens(g: Game, r: Renderer, spec: RemotePlayer | null) 
     r.drawTint('rgba(0,0,0,0.55)');
     const dm = g.mpActive && g.mpMode === MODE_DM;
     const campaign = g.story.active && !g.mpActive;
-    const t1 = dm ? (g.winnerName + ' WINS!')
-      : campaign ? (g.story.completed ? 'CAMPAIGN COMPLETE!' : 'CHAPTER CLEAR!')
-      : 'LEVEL CLEAR!';
+    const t1 = dm ? (g.winnerName + ' ' + t('scr.wins'))
+      : campaign ? (g.story.completed ? t('scr.camcomplete') : t('scr.chapterclear'))
+      : t('scr.levelclear');
     const s1 = dm ? 4 : 6;
     r.drawTextShadow((RENDER_W - r.textWidth(t1, s1)) / 2, RENDER_H / 2 - 64, t1,
       dm ? 0xffff8040 : campaign ? 0xffffd040 : 0xff50e050, s1);
     const mins = Math.floor(g.gameTime / 60), secs = Math.floor(g.gameTime % 60);
-    const t2 = 'TIME ' + mins + ':' + String(secs).padStart(2, '0');
+    const t2 = t('hud.time') + ' ' + mins + ':' + String(secs).padStart(2, '0');
     r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 - 16, t2, 0xffe8e8e8, 2);
     const pl = g.player;
     let t3: string;
     if (dm) {
-      t3 = 'FRAGS ' + pl.frags + '  DEATHS ' + pl.deaths;
+      t3 = t('hud.frags') + ' ' + pl.frags + '  ' + t('hud.deaths') + ' ' + pl.deaths;
     } else {
       const acc = pl.shotsFired > 0 ? Math.min(100, Math.round(pl.shotsHit * 100 / pl.shotsFired)) : 100;
-      t3 = (campaign ? 'TOTAL KILLS ' + g.story.totalKills
-        : (pl.totalEnemies > 0 ? 'KILLS ' + pl.kills + '/' + pl.totalEnemies : 'KILLS ' + pl.kills))
-        + '  ACC ' + acc + '%';
+      t3 = (campaign ? t('scr.totalkills') + ' ' + g.story.totalKills
+        : (pl.totalEnemies > 0 ? t('hud.kills') + ' ' + pl.kills + '/' + pl.totalEnemies : t('hud.kills') + ' ' + pl.kills))
+        + '  ' + t('scr.acc') + ' ' + acc + '%';
     }
     r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 8, t3, 0xffe8e8e8, 2);
     let t4: string;
@@ -82,43 +86,43 @@ export function drawEndScreens(g: Game, r: Renderer, spec: RemotePlayer | null) 
       }
       for (let i = 0; i < 3; i++) {
         const mine = g.myVote === i + 1;
-        const label = '[' + (i + 1) + '] ' + MODE_NAMES[i] + '  ' + cnt[i];
+        const label = '[' + (i + 1) + '] ' + t(MODE_KEY[i]) + '  ' + cnt[i];
         r.drawTextShadow(x0 + (bw - r.textWidth(label, 1)) / 2, y0 + 8, label,
           mine ? 0xff50e050 : 0xffd0d0d0, 1);
         g.voteRects.push({ x: x0, y: y0, w: bw, h: 22, m: i + 1 });
         x0 += bw + gap;
       }
       t4 = g.touchDevice
-        ? 'TAP A MODE TO VOTE — TAP ELSEWHERE TO START'
-        : 'PICK 1-3 TO VOTE — R STARTS WITH MAJORITY';
+        ? t('scr.vote.tap')
+        : t('scr.vote.key');
     } else {
       t4 = g.mpActive
-        ? (g.touchDevice ? 'TAP FOR NEW ROUND' : 'PRESS R FOR NEW ROUND')
+        ? t('scr.newround.mp')
         : campaign
-        ? (g.touchDevice ? 'TAP TO PLAY CAMPAIGN AGAIN' : 'PRESS R TO PLAY CAMPAIGN AGAIN')
-        : (g.touchDevice ? 'TAP TO PLAY AGAIN' : 'PRESS R TO PLAY AGAIN');
+        ? t('scr.campaign.again')
+        : t('scr.play.again');
     }
     r.drawTextShadow((RENDER_W - r.textWidth(t4, 2)) / 2, RENDER_H / 2 + 36, t4, 0xffd0d0d0, 2);
   }
 
   if (g.gameOverScreen) {
     r.drawTint('rgba(20,0,0,0.70)');
-    const t1 = 'GAME OVER';
+    const t1 = t('scr.gameover');
     r.drawTextShadow((RENDER_W - r.textWidth(t1, 6)) / 2, RENDER_H / 2 - 64, t1, 0xff3030e0, 6);
-    const t2 = 'THE HORDE OVERRAN YOU — WAVE ' + Math.max(1, g.wave) + ' REACHED';
+    const t2 = t('scr.overran') + Math.max(1, g.wave) + t('scr.reached');
     r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 - 16, t2, 0xffe8e8e8, 2);
-    const t3 = 'KILLS ' + g.player.kills;
-    r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 8, t3, 0xffd0d0d0, 2);
-    const t4 = g.touchDevice ? 'TAP FOR A NEW RUN' : 'PRESS R FOR A NEW RUN';
+    const t3 = t('hud.kills') + ' ' + g.player.kills;
+    r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 8, t3, 0xffe8e8e8, 2);
+    const t4 = t('scr.newrun');
     r.drawTextShadow((RENDER_W - r.textWidth(t4, 2)) / 2, RENDER_H / 2 + 36, t4, 0xffd0d0d0, 2);
   }
 
   if (g.hostLost) {
     // clear explanation instead of a silently frozen game (P1: host migration)
     r.drawTint('rgba(10,0,24,0.82)');
-    const t1 = 'HOST DISCONNECTED';
+    const t1 = t('scr.hostlost');
     r.drawTextShadow((RENDER_W - r.textWidth(t1, 5)) / 2, RENDER_H / 2 - 48, t1, 0xffff5040, 5);
-    const t2 = 'RETURNING TO MENU...';
+    const t2 = t('scr.returning');
     r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 + 8, t2, 0xffe8e8e8, 2);
   }
 }
@@ -131,7 +135,8 @@ export function drawStoryHud(g: Game, r: Renderer) {
   if (!s.active || g.mpActive) return;
   const ch = CHAPTERS[s.chapter];
   if (!ch) return;
-  const title = 'CHAPTER ' + (s.chapter + 1) + '/' + CHAPTERS.length + ': ' + ch.title;
+  const title = t('feed.chapter') + ' ' + (s.chapter + 1) + '/' + CHAPTERS.length +
+    ': ' + t(chTitleKey(s.chapter));
   const tw = r.textWidth(title, 2);
   // Portrait phones stack the left HP column below the story plates (game
   // .ts); landscape keeps them at the top, but a narrow landscape drops
@@ -151,7 +156,7 @@ export function drawStoryHud(g: Game, r: Renderer) {
   if (s.phase === 'goal') {
     const goal = ch.goals[s.goal];
     if (goal) {
-      line = 'OBJECTIVE: ' + goal.label;
+      line = t('feed.objective') + ' ' + t(chGoalKey(s.chapter, s.goal));
       if (goal.kind === 'survive') {
         const amt = goal.amount ?? 30;
         frac = Math.min(1, s.progress / amt);
@@ -162,8 +167,8 @@ export function drawStoryHud(g: Game, r: Renderer) {
         line += '  ' + Math.min(amt, s.progress) + '/' + amt;
       }
     }
-  } else if (s.phase === 'intro') line = 'GET READY...';
-  else if (s.phase === 'outro') line = 'CHAPTER COMPLETE';
+  } else if (s.phase === 'intro') line = t('hud.getready');
+  else if (s.phase === 'outro') line = t('scr.chapterdone');
 
   if (line) {
     // Portrait phones are narrow: wrap long objective labels at a word

@@ -179,7 +179,7 @@ jobs:
           - doom-web.zip: serve with any static server, e.g. npx serve (or open index.html directly)
           - doom-android.apk: sideload on Android (debug build, enable unknown sources)
 
-          Controls: W/S forward-back, A/D strafe, arrows/mouse turn, Space/LMB shoot, 1-7 weapons, P/ESC pause, R restart."
+          Controls: W/S forward-back, A/D strafe, arrows/mouse turn, Space/LMB shoot, 1-7 weapons, P/ESC menu (resume / settings / end game to menu), click or tap on end screens to play again. Language: EN/PL toggle in the menu."
 
           RESPONSE=$(curl -s -H "Authorization: token $GH_TOKEN" \
             -H "Accept: application/vnd.github.v3+json" \

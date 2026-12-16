@@ -4,6 +4,7 @@
 // suites patch on the instance (mpSendSnap/mpApplySnap/mpHostHandle) are
 // called back through g.* so those hooks keep working.
 import type { Game } from './game.js';
+import { t } from './i18n.js';
 import { RemotePlayer } from './game.js';
 import { Player } from './player.js';
 import { fireWeapon } from './combat.js';
@@ -17,6 +18,7 @@ import {
 import { PLAYER_START } from './map.js';
 import { Projectile } from './entities.js';
 import { blastShove } from './combat.js';
+const MODE_KEY = ['mode.coop', 'mode.survival', 'mode.dm'];
 
 // Message types the flood guard never drops: control messages fire once
 // and their loss breaks the game (a dropped 'respawn' would leave a
@@ -64,7 +66,7 @@ export function mpHandleWelcome(g: Game, msg: any) {
       g.player.x = msg.x;
       g.player.y = msg.y;
     }
-    g.addMessage('PLAYER ' + g.myId + ' — ' + (MODE_NAMES[g.mpMode] ?? 'CO-OP'),
+    g.addMessage(t('feed.playermode') + ' ' + g.myId + ' — ' + (MODE_KEY[g.mpMode] ? t(MODE_KEY[g.mpMode]) : ''),
       0xff60e060);
     g.onClientReady?.();
   }
@@ -294,7 +296,7 @@ export function mpHostHandle(g: Game, id: number, msg: any) {
         const m = msg.m | 0;
         if (m >= 1 && m <= 3 && g.victoryScreen) {
           g.votes[id] = m;
-          g.addMessage(g.playerName(id) + ' VOTED ' + MODE_NAMES[m - 1], 0xff50e050);
+          g.addMessage(g.playerName(id) + ' ' + t('feed.voted') + ' ' + (MODE_KEY[m - 1] ? t(MODE_KEY[m - 1]) : ''), 0xff50e050);
         }
         break;
       }

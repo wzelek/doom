@@ -12,6 +12,7 @@ import {
   ZONE_FORTRESS, ZONE_FOREST, ZONE_INDUSTRIAL, ZONE_LAVA, ZONE_PLAZA,
   RESPAWN_POINTS, zoneAt,
 } from './map.js';
+import { t } from './i18n.js';
 
 export const STORY_KEY = 'doomcraft:story';
 
@@ -143,6 +144,14 @@ export const CHAPTERS: StoryChapter[] = [
 
 export type StoryPhase = 'intro' | 'goal' | 'outro' | 'done';
 
+// i18n keys for chapter content: titles / goal labels / radio lines live in
+// the dictionary (i18n.ts), CHAPTERS keeps the canonical EN strings for
+// logic-side comparisons and fallbacks.
+export const chTitleKey = (id: number) => 'ch' + id + '.title';
+export const chGoalKey = (id: number, gi: number) => 'ch' + id + '.goal' + gi;
+const chLineKey = (id: number, kind: 'intro' | 'outro', i: number) =>
+  'ch' + id + '.' + kind + i;
+
 export interface StoryState {
   active: boolean;
   chapter: number;
@@ -187,9 +196,9 @@ export function saveStoryProgress(chapter: number, completed: boolean): void {
 // Menu summary line: "CAMPAIGN: CHAPTER 2/5 — ROOT ACCESS" or complete.
 export function campaignSummary(): string {
   const p = loadStoryProgress();
-  if (p.completed) return 'CAMPAIGN COMPLETE — CLICK CAMPAIGN TO REPLAY';
-  const ch = CHAPTERS[p.chapter];
-  return 'CAMPAIGN: CHAPTER ' + (p.chapter + 1) + '/' + CHAPTERS.length + ' — ' + ch.title;
+  if (p.completed) return t('main.campcomplete');
+  return t('main.campaignPre') + (p.chapter + 1) + '/' + CHAPTERS.length +
+    ' — ' + t(chTitleKey(p.chapter));
 }
 
 // ---- world helpers ----------------------------------------------------------
@@ -242,14 +251,15 @@ export function startChapter(g: Game, idx: number, resumeGoal = 0) {
   if (resumeGoal > 0) {
     const goal = Math.min(resumeGoal, ch.goals.length - 1);
     s.goal = goal;
-    g.addMessage('CHECKPOINT: ' + ch.title + ' — ' + ch.goals[goal].label,
-      0xffffe060);
+    g.addMessage(t('feed.checkpoint') + ' ' + t(chTitleKey(chapter)) + ' — ' +
+      t(chGoalKey(chapter, goal)), 0xffffe060);
     beginGoal(g);
     return;
   }
-  g.addMessage('CHAPTER ' + (chapter + 1) + '/' + CHAPTERS.length + ': ' + ch.title,
-    0xffffe060);
-  for (const line of ch.intro) g.addMessage(line, 0xffb0e8ff);
+  g.addMessage(t('feed.chapter') + ' ' + (chapter + 1) + '/' + CHAPTERS.length +
+    ': ' + t(chTitleKey(chapter)), 0xffffe060);
+  for (let i = 0; i < ch.intro.length; i++)
+    g.addMessage(t(chLineKey(chapter, 'intro', i)), 0xffb0e8ff);
 }
 
 // R in single-player: on death resume from the current goal checkpoint; on a
@@ -280,7 +290,7 @@ function beginGoal(g: Game) {
   if (goal.kind === 'boss') {
     spawnBoss(g, goal, ch.zone);
   }
-  g.addMessage('OBJECTIVE: ' + goal.label, 0xffffe060);
+  g.addMessage(t('feed.objective') + ' ' + t(chGoalKey(s.chapter, s.goal)), 0xffffe060);
 }
 
 function spawnBoss(g: Game, goal: StoryGoal, zone: number) {
@@ -319,7 +329,8 @@ function completeGoal(g: Game) {
   s.phase = 'outro';
   s.phaseT = 4.2;
   s.bossSlot = -1;
-  for (const line of ch.outro) g.addMessage(line, 0xff80f090);
+  for (let i = 0; i < ch.outro.length; i++)
+    g.addMessage(t(chLineKey(s.chapter, 'outro', i)), 0xff80f090);
   g.soundManager.playPickup();
 }
 

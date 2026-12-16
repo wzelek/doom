@@ -5,13 +5,19 @@
 
 import {
   RENDER_W, RENDER_H,
-  PI, MAP_W, MAP_H, WALL_COLORS, WEAPON_NAMES,
+  PI, MAP_W, MAP_H, WALL_COLORS,
   WEAPON_FIST, WEAPON_SHOTGUN, WEAPON_CHAINGUN,
   WEAPON_ROCKET_LAUNCHER, WEAPON_PLASMA, WEAPON_BFG,
-  MODE_NAMES, MODE_SURVIVAL, MODE_DM, FRAG_LIMIT,
+  MODE_SURVIVAL, MODE_DM, FRAG_LIMIT,
 } from './types.js';
 import { Player } from './player.js';
 import { Map, PROPS } from './map.js';
+import { t, foldChar } from './i18n.js';
+
+// i18n keys for HUD vocabulary (weapon / mode names)
+const WPN_KEY = ['wpn.fist', 'wpn.pistol', 'wpn.shotgun', 'wpn.chaingun',
+  'wpn.rocket', 'wpn.plasma', 'wpn.bfg'];
+const MODE_KEY = ['mode.coop', 'mode.survival', 'mode.dm'];
 
 // ---- bitmap pixel font (5x7 glyphs, ASCII 32..126 subset) ------------------
 
@@ -68,7 +74,12 @@ const glyphCache: Record<string, Uint8Array> = {};
 function glyph(ch: string): Uint8Array {
   let g = glyphCache[ch];
   if (g) return g;
-  const def = GLYPHS[ch] ?? GLYPHS[ch.toUpperCase()] ?? GLYPHS['?'];
+  // Polish strings carry ogonki; the font is ASCII-only: uppercase first,
+  // then fold diacritics (i18n.foldChar), '?' as last resort.
+  const up = GLYPHS[ch] ? ch
+    : GLYPHS[ch.toUpperCase()] ? ch.toUpperCase()
+    : foldChar(ch);
+  const def = GLYPHS[up] ?? GLYPHS['?'];
   g = new Uint8Array(5 * 7);
   const rows = def.split('/');
   for (let y = 0; y < 7; y++)
@@ -203,16 +214,16 @@ export class Renderer {
     this.drawTextShadow(16, colY + 6, hpText, hpCol, 4);
     let ty = colY + 42;
     if (player.armor > 0) {
-      const armText = 'ARM ' + Math.ceil(player.armor);
+      const armText = t('hud.arm') + ' ' + Math.ceil(player.armor);
       this.drawPlate(10, ty - 5, this.textWidth(armText, 2) + 12, 19);
       this.drawTextShadow(16, ty, armText, 0xff40c0e0, 2);
       ty += 20;
     }
     if (mp) {
       // mode line: game mode + wave / frag progress
-      let modeText = MODE_NAMES[mp.mode] ?? '';
-      if (mp.mode === MODE_SURVIVAL) modeText = mp.wave > 0 ? 'WAVE ' + mp.wave : 'GET READY';
-      if (mp.mode === MODE_DM) modeText = 'FRAGS ' + player.frags + '/' + FRAG_LIMIT;
+      let modeText = t(MODE_KEY[mp.mode] ?? 'mode.coop');
+      if (mp.mode === MODE_SURVIVAL) modeText = mp.wave > 0 ? t('hud.wave') + ' ' + mp.wave : t('hud.getready');
+      if (mp.mode === MODE_DM) modeText = t('hud.frags') + ' ' + player.frags + '/' + FRAG_LIMIT;
       this.drawPlate(10, ty - 5, this.textWidth(modeText, 2) + 12, 19);
       this.drawTextShadow(16, ty, modeText,
         mp.mode === MODE_DM ? 0xffff8040 : 0xff60e060, 2);
@@ -220,12 +231,12 @@ export class Renderer {
     }
     if (stats) {
       // collectibles: coin counter + diamond/nova progress
-      const cText = 'COINS ' + stats.coins;
+      const cText = t('hud.coins') + ' ' + stats.coins;
       this.drawPlate(10, ty - 5, this.textWidth(cText, 2) + 12, 19);
       this.drawTextShadow(16, ty, cText, 0xffffc828, 2);
       ty += 20;
-      const dText = stats.nova > 0 ? 'NOVA x' + stats.nova
-        : 'GEMS ' + (stats.diamonds % 5) + '/5';
+      const dText = stats.nova > 0 ? t('hud.nova') + ' x' + stats.nova
+        : t('hud.gems') + ' ' + (stats.diamonds % 5) + '/5';
       this.drawPlate(10, ty - 5, this.textWidth(dText, 2) + 12, 19);
       this.drawTextShadow(16, ty, dText, 0xff58b0ff, 2);
       ty += 20;
@@ -237,14 +248,14 @@ export class Renderer {
       ty += 20;
     }
     this.hudColBottom = ty;
-    const wn = WEAPON_NAMES[player.currentWeapon] ?? '?';
+    const wn = t(WPN_KEY[player.currentWeapon] ?? 'wpn.pistol');
     // every weapon has its own stash — show the right one with its own label
-    let ammo = player.bullets, ammoLabel = 'BULLETS';
-    if (player.currentWeapon === WEAPON_SHOTGUN) { ammo = player.shells; ammoLabel = 'SHELLS'; }
-    else if (player.currentWeapon === WEAPON_CHAINGUN) { ammo = player.belts; ammoLabel = 'BELTS'; }
-    else if (player.currentWeapon === WEAPON_ROCKET_LAUNCHER) { ammo = player.rocketAmmo; ammoLabel = 'ROCKETS'; }
-    else if (player.currentWeapon === WEAPON_PLASMA) { ammo = player.plasmaAmmo; ammoLabel = 'CELLS'; }
-    else if (player.currentWeapon === WEAPON_BFG) { ammo = player.bfgAmmo; ammoLabel = 'BFG'; }
+    let ammo = player.bullets, ammoLabel = t('ammo.bullets');
+    if (player.currentWeapon === WEAPON_SHOTGUN) { ammo = player.shells; ammoLabel = t('ammo.shells'); }
+    else if (player.currentWeapon === WEAPON_CHAINGUN) { ammo = player.belts; ammoLabel = t('ammo.belts'); }
+    else if (player.currentWeapon === WEAPON_ROCKET_LAUNCHER) { ammo = player.rocketAmmo; ammoLabel = t('ammo.rockets'); }
+    else if (player.currentWeapon === WEAPON_PLASMA) { ammo = player.plasmaAmmo; ammoLabel = t('ammo.cells'); }
+    else if (player.currentWeapon === WEAPON_BFG) { ammo = player.bfgAmmo; ammoLabel = t('ammo.bfg'); }
     const ammoText = player.currentWeapon !== WEAPON_FIST ? ammoLabel + ' ' + ammo : '';
     const wW = Math.max(this.textWidth(wn, 2), this.textWidth(ammoText, 2)) + 12;
     const wH = ammoText ? 42 : 22;
@@ -263,17 +274,20 @@ export class Renderer {
       this.drawTextShadow(amX, RENDER_H - 22, ammoText, 0xffe8e8e8, 2);
     }
     const killText =
-      mp && mp.mode === MODE_DM ? 'FRAGS ' + player.frags + '  DEATHS ' + player.deaths :
-      mp && mp.mode === MODE_SURVIVAL ? 'WAVE ' + mp.wave + '  KILLS ' + player.kills :
-      player.totalEnemies > 0 ? 'KILLS ' + player.kills + '/' + player.totalEnemies
-        : 'KILLS ' + player.kills;
+      mp && mp.mode === MODE_DM
+        ? t('hud.frags') + ' ' + player.frags + '  ' + t('hud.deaths') + ' ' + player.deaths
+        : mp && mp.mode === MODE_SURVIVAL
+          ? t('hud.wave') + ' ' + mp.wave + '  ' + t('hud.kills') + ' ' + player.kills
+          : player.totalEnemies > 0
+            ? t('hud.kills') + ' ' + player.kills + '/' + player.totalEnemies
+            : t('hud.kills') + ' ' + player.kills;
     this.drawPlate(10, RENDER_H - 28, this.textWidth(killText, 2) + 12, 19);
     this.drawTextShadow(16, RENDER_H - 22, killText, 0xffd0d0d0, 2);
     this.drawCrosshair(hitMarker);
     this.drawHitDir(player);
     if (stats && stats.invuln > 0) {
       // pink crystal shield: banner under the pause button + soft border glow
-      const txt = 'INVINCIBLE ' + Math.ceil(stats.invuln) + 's';
+      const txt = t('hud.invuln') + ' ' + Math.ceil(stats.invuln) + 's';
       const w = this.textWidth(txt, 2);
       this.drawPlate((RENDER_W - w - 12) / 2, 60, w + 12, 19);
       this.drawTextShadow((RENDER_W - w) / 2, 66, txt, 0xffff6cd0, 2);

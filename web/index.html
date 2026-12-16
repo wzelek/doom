@@ -351,149 +351,149 @@
   <div id="overlay">
     <div class="menu">
       <h1>DOOMCRAFT</h1>
-      <p class="tagline">Chunky pixels. Big guns.</p>
+      <p class="tagline" data-i18n="tagline">Chunky pixels. Big guns.</p>
       <div class="controls desktop-help">
-        <div class="row"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span>Move / strafe</span></div>
-        <div class="row"><span class="keys"><kbd>Mouse</kbd><kbd>◀</kbd><kbd>▶</kbd></span><span>Look around</span></div>
-        <div class="row"><span class="keys"><kbd>Click</kbd><kbd>Space</kbd></span><span>Shoot</span></div>
-        <div class="row"><span class="keys"><kbd>1</kbd><kbd>…</kbd><kbd>7</kbd></span><span>Select weapon</span></div>
-        <div class="row"><span class="keys"><kbd>P</kbd><kbd>R</kbd></span><span>Menu / restart</span></div>
-        <div class="row"><span class="keys"><kbd>F</kbd><kbd>Tab</kbd></span><span>Fullscreen / scoreboard</span></div>
-        <div class="row"><span class="keys"><kbd>X</kbd></span><span>Nova blast (5 diamonds)</span></div>
+        <div class="row"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span data-i18n="help.move">Move / strafe</span></div>
+        <div class="row"><span class="keys"><kbd>Mouse</kbd><kbd>◀</kbd><kbd>▶</kbd></span><span data-i18n="help.look">Look around</span></div>
+        <div class="row"><span class="keys"><kbd>Click</kbd><kbd>Space</kbd></span><span data-i18n="help.shoot">Shoot</span></div>
+        <div class="row"><span class="keys"><kbd>1</kbd><kbd>…</kbd><kbd>7</kbd></span><span data-i18n="help.weapon">Select weapon</span></div>
+        <div class="row"><span class="keys"><kbd>P</kbd><kbd>ESC</kbd></span><span data-i18n="help.menu">Menu / end game (ESC)</span></div>
+        <div class="row"><span class="keys"><kbd>F</kbd><kbd>Tab</kbd></span><span data-i18n="help.fs">Fullscreen / scoreboard</span></div>
+        <div class="row"><span class="keys"><kbd>X</kbd></span><span data-i18n="help.nova">Nova blast (5 diamonds)</span></div>
       </div>
       <div class="controls touch-help">
-        <div class="row"><span class="keys"><kbd>Left half</kbd></span><span>Virtual joystick — move</span></div>
-        <div class="row"><span class="keys"><kbd>Right half</kbd></span><span>Drag — look around</span></div>
-        <div class="row"><span class="keys"><kbd>FIRE</kbd></span><span>Shoot (hold = auto)</span></div>
-        <div class="row"><span class="keys"><kbd>WPN</kbd><kbd>MENU</kbd></span><span>Weapon / menu</span></div>
-        <div class="row"><span class="keys"><kbd>NVA</kbd></span><span>Nova blast (5 diamonds)</span></div>
+        <div class="row"><span class="keys"><kbd>Left half</kbd></span><span data-i18n="help.joy">Virtual joystick — move</span></div>
+        <div class="row"><span class="keys"><kbd>Right half</kbd></span><span data-i18n="help.drag">Drag — look around</span></div>
+        <div class="row"><span class="keys"><kbd>FIRE</kbd></span><span data-i18n="help.fire">Shoot (hold = auto)</span></div>
+        <div class="row"><span class="keys"><kbd>WPN</kbd><kbd>MENU</kbd></span><span data-i18n="help.wpn">Weapon / menu</span></div>
+        <div class="row"><span class="keys"><kbd>NVA</kbd></span><span data-i18n="help.nova">Nova blast (5 diamonds)</span></div>
       </div>
       <div id="view-main">
         <div class="mp-buttons">
-          <button id="btn-campaign" class="mpbtn primary">&#9654; CAMPAIGN</button>
-          <button id="btn-sp" class="mpbtn">&#9654; SINGLE PLAYER</button>
-          <button id="btn-mp" class="mpbtn">&#9654; MULTIPLAYER</button>
+          <button id="btn-campaign" class="mpbtn primary" data-i18n="btn.campaign">▶ CAMPAIGN</button>
+          <button id="btn-sp" class="mpbtn" data-i18n="btn.solo">▶ SINGLE PLAYER</button>
+          <button id="btn-mp" class="mpbtn" data-i18n="btn.mp">▶ MULTIPLAYER</button>
         </div>
         <p id="campaign-line" class="foot" style="text-align:center"></p>
-        <p class="mplabel" style="text-align:center">DIFFICULTY:</p>
+        <p class="mplabel" style="text-align:center" data-i18n="lbl.difficulty">DIFFICULTY:</p>
         <div class="mp-buttons mode-pick">
-          <button id="diff-easy" class="mpbtn mode">EASY</button>
-          <button id="diff-normal" class="mpbtn mode sel">NORMAL</button>
-          <button id="diff-nightmare" class="mpbtn mode">NIGHTMARE</button>
+          <button id="diff-easy" class="mpbtn mode" data-i18n="diff.easy">EASY</button>
+          <button id="diff-normal" class="mpbtn mode sel" data-i18n="diff.normal">NORMAL</button>
+          <button id="diff-nightmare" class="mpbtn mode" data-i18n="diff.nightmare">NIGHTMARE</button>
         </div>
 
         <div class="mp-buttons mode-pick">
-          <button id="btn-fs" class="mpbtn mode"><span class="fs-ico"></span>FULLSCREEN</button>
-          <button id="btn-settings" class="mpbtn mode">SETTINGS</button>
+          <button id="btn-fs" class="mpbtn mode"><span class="fs-ico"></span><span data-i18n="btn.fs">FULLSCREEN</span></button>
+          <button id="btn-settings" class="mpbtn mode" data-i18n="btn.settings">SETTINGS</button>
+          <button id="btn-lang" class="mpbtn mode lang-btn">POLSKI</button>
         </div>
         <p id="best-line" class="foot" style="text-align:center"></p>
       </div>
       <div id="view-mp" style="display:none">
-        <p class="mplabel">YOUR NAME: <input id="mp-name" value="PLAYER" maxlength="8" spellcheck="false"></p>
-        <p class="mplabel">GAME MODE (HOST CHOOSES):</p>
+        <p class="mplabel"><span data-i18n="mp.name">YOUR NAME:</span> <input id="mp-name" value="PLAYER" maxlength="8" spellcheck="false"></p>
+        <p class="mplabel" data-i18n="mp.mode">GAME MODE (HOST CHOOSES):</p>
         <div class="mp-buttons mode-pick">
-          <button id="mode-coop" class="mpbtn mode sel">CO-OP</button>
-          <button id="mode-survival" class="mpbtn mode">SURVIVAL</button>
-          <button id="mode-dm" class="mpbtn mode">DEATHMATCH</button>
+          <button id="mode-coop" class="mpbtn mode sel" data-i18n="mode.coop">CO-OP</button>
+          <button id="mode-survival" class="mpbtn mode" data-i18n="mode.survival">SURVIVAL</button>
+          <button id="mode-dm" class="mpbtn mode" data-i18n="mode.dm">DEATHMATCH</button>
         </div>
         <div class="mp-buttons">
-          <button id="btn-create-room" class="mpbtn primary">CREATE ROOM</button>
-          <button id="btn-join-code" class="mpbtn">JOIN BY CODE</button>
-          <button id="btn-mp-back" class="mpbtn">&#9664; BACK</button>
+          <button id="btn-create-room" class="mpbtn primary" data-i18n="mp.create">CREATE ROOM</button>
+          <button id="btn-join-code" class="mpbtn" data-i18n="mp.joincode">JOIN BY CODE</button>
+          <button id="btn-mp-back" class="mpbtn" data-i18n="back">◀ BACK</button>
         </div>
         <div class="mp-buttons">
-          <button id="btn-host" class="mpbtn small">MANUAL HOST (LAN)</button>
-          <button id="btn-join" class="mpbtn small">MANUAL JOIN (LAN)</button>
+          <button id="btn-host" class="mpbtn small" data-i18n="mp.hostlan">MANUAL HOST (LAN)</button>
+          <button id="btn-join" class="mpbtn small" data-i18n="mp.joinlan">MANUAL JOIN (LAN)</button>
         </div>
-        <p class="foot">CO-OP: endless horde together &middot; SURVIVAL: wave attacks &middot;
-          DEATHMATCH: players vs players (first to 15 frags).<br>
-          Up to 8 players over the internet — no LAN needed. Quick match: the host
-          gets a short room code or invite link to share; a public broker pairs the
-          players, then everything runs peer-to-peer. Manual codes below work offline on a LAN.</p>
+        <p class="foot"><span data-i18n="mp.foot">CO-OP: endless horde together · SURVIVAL: wave attacks · DEATHMATCH: players vs players (first to 15 frags).</span><br>
+          <span data-i18n="mp.foot2">Up to 8 players over the internet — no LAN needed.</span></p>
       </div>
       <div id="view-room-host" style="display:none">
-        <button id="btn-room-host-back" class="mpbtn small">&#9664; BACK</button>
-        <p class="mplabel">SHARE THIS ROOM CODE:</p>
+        <button id="btn-room-host-back" class="mpbtn small" data-i18n="back">◀ BACK</button>
+        <p class="mplabel" data-i18n="mp.sharecode">SHARE THIS ROOM CODE:</p>
         <p id="room-code" class="roomcode">······</p>
         <p id="room-mode" class="mplabel" style="text-align:center"></p>
         <div class="mp-buttons">
-          <button id="btn-room-copy" class="mpbtn">COPY CODE</button>
-          <button id="btn-room-invite" class="mpbtn primary">COPY INVITE LINK</button>
+          <button id="btn-room-copy" class="mpbtn" data-i18n="mp.copycode">COPY CODE</button>
+          <button id="btn-room-invite" class="mpbtn primary" data-i18n="mp.invite">COPY INVITE LINK</button>
         </div>
-        <p class="mplabel">Share the code or the invite link — anyone on the
-          internet can join (no LAN needed). They press MULTIPLAYER &rarr;
-          JOIN BY CODE and type it, or open the link directly.</p>
+        <p class="mplabel" data-i18n="mp.sharenote">Share the code or the invite link — anyone on the internet can join (no LAN needed).</p>
         <p id="room-host-status" class="mpstatus"></p>
       </div>
       <div id="view-room-join" style="display:none">
-        <button id="btn-room-join-back" class="mpbtn small">&#9664; BACK</button>
-        <p class="mplabel">ROOM CODE:</p>
+        <button id="btn-room-join-back" class="mpbtn small" data-i18n="back">◀ BACK</button>
+        <p class="mplabel" data-i18n="mp.roomcode">ROOM CODE:</p>
         <p><input id="room-code-in" class="roominput" maxlength="8" spellcheck="false" placeholder="ABC123"></p>
-        <button id="btn-room-join-go" class="mpbtn primary">JOIN</button>
+        <button id="btn-room-join-go" class="mpbtn primary" data-i18n="mp.joinbtn">JOIN</button>
         <p id="room-join-status" class="mpstatus"></p>
       </div>
       <div id="view-host" style="display:none">
-        <button id="btn-host-back" class="mpbtn small">&#9664; BACK</button>
-        <p class="mplabel">1. SEND THIS CODE TO THE JOINER:</p>
+        <button id="btn-host-back" class="mpbtn small" data-i18n="back">◀ BACK</button>
+        <p class="mplabel" data-i18n="mp.h1">1. SEND THIS CODE TO THE JOINER:</p>
         <textarea id="host-code" readonly spellcheck="false"></textarea>
-        <button id="btn-host-copy" class="mpbtn">COPY CODE</button>
-        <p class="mplabel">2. PASTE THEIR REPLY CODE HERE:</p>
+        <button id="btn-host-copy" class="mpbtn" data-i18n="mp.copycode">COPY CODE</button>
+        <p class="mplabel" data-i18n="mp.h2">2. PASTE THEIR REPLY CODE HERE:</p>
         <textarea id="host-answer" spellcheck="false" placeholder="paste reply here"></textarea>
         <div class="mp-buttons">
-          <button id="btn-host-connect" class="mpbtn primary">CONNECT</button>
-          <button id="btn-host-next" class="mpbtn">+ NEXT PLAYER</button>
+          <button id="btn-host-connect" class="mpbtn primary" data-i18n="mp.connect">CONNECT</button>
+          <button id="btn-host-next" class="mpbtn" data-i18n="mp.next">+ NEXT PLAYER</button>
         </div>
         <p id="host-status" class="mpstatus"></p>
       </div>
       <div id="view-join" style="display:none">
-        <button id="btn-join-back" class="mpbtn small">&#9664; BACK</button>
-        <p class="mplabel">1. PASTE THE HOST'S CODE:</p>
+        <button id="btn-join-back" class="mpbtn small" data-i18n="back">◀ BACK</button>
+        <p class="mplabel" data-i18n="mp.j1">1. PASTE THE HOST'S CODE:</p>
         <textarea id="join-code" spellcheck="false" placeholder="paste host code here"></textarea>
-        <button id="btn-join-gen" class="mpbtn primary">GENERATE REPLY</button>
-        <p class="mplabel">2. SEND THIS REPLY BACK TO THE HOST:</p>
+        <button id="btn-join-gen" class="mpbtn primary" data-i18n="mp.gen">GENERATE REPLY</button>
+        <p class="mplabel" data-i18n="mp.j2">2. SEND THIS REPLY BACK TO THE HOST:</p>
         <textarea id="join-answer" readonly spellcheck="false"></textarea>
-        <button id="btn-join-copy" class="mpbtn">COPY REPLY</button>
+        <button id="btn-join-copy" class="mpbtn" data-i18n="mp.copyreply">COPY REPLY</button>
         <p id="join-status" class="mpstatus"></p>
       </div>
     </div>
   </div>
   <div id="settings-pop" style="display:none">
     <div class="menu">
-      <button id="btn-settings-back" class="mpbtn small">&#9664; BACK</button>
-      <p class="mplabel">MOUSE SENSITIVITY: <span id="set-mouse-val">0.16</span></p>
+      <button id="btn-settings-back" class="mpbtn small" data-i18n="back">◀ BACK</button>
+      <p class="mplabel"><span data-i18n="set.mouse">MOUSE SENSITIVITY:</span> <span id="set-mouse-val">0.16</span></p>
       <input id="set-mouse" class="setrange" type="range" />
-      <p class="mplabel">TOUCH LOOK SENSITIVITY: <span id="set-touch-val">1.00x</span></p>
+      <p class="mplabel"><span data-i18n="set.touch">TOUCH LOOK SENSITIVITY:</span> <span id="set-touch-val">1.00x</span></p>
       <input id="set-touch" class="setrange" type="range" />
-      <p class="mplabel">GAMEPAD LOOK SENSITIVITY: <span id="set-pad-val">1.00x</span></p>
+      <p class="mplabel"><span data-i18n="set.pad">GAMEPAD LOOK SENSITIVITY:</span> <span id="set-pad-val">1.00x</span></p>
       <input id="set-pad" class="setrange" type="range" />
-      <p class="mplabel">FIELD OF VIEW: <span id="set-fov-val">66&deg;</span></p>
+      <p class="mplabel"><span data-i18n="set.fov">FIELD OF VIEW:</span> <span id="set-fov-val">66&deg;</span></p>
       <input id="set-fov" class="setrange" type="range" />
-      <p class="mplabel">GRAPHICS QUALITY:</p>
+      <p class="mplabel" data-i18n="set.quality">GRAPHICS QUALITY:</p>
       <div class="mp-buttons mode-pick">
-        <button id="q-low" class="mpbtn mode">LOW</button>
-        <button id="q-med" class="mpbtn mode">MEDIUM</button>
-        <button id="q-high" class="mpbtn mode">HIGH</button>
+        <button id="q-low" class="mpbtn mode" data-i18n="q.low">LOW</button>
+        <button id="q-med" class="mpbtn mode" data-i18n="q.med">MEDIUM</button>
+        <button id="q-high" class="mpbtn mode" data-i18n="q.high">HIGH</button>
       </div>
       <div class="mp-buttons mode-pick">
         <button id="set-invert" class="mpbtn mode">INVERT Y: OFF</button>
       </div>
-      <p class="mplabel">KEY BINDINGS (click a button, then press a key):</p>
+      <p class="mplabel" data-i18n="set.keys">KEY BINDINGS (click a button, then press a key):</p>
       <div id="keybind-list"></div>
       <div class="mp-buttons">
-        <button id="btn-settings-reset" class="mpbtn small">RESET DEFAULTS</button>
+        <button id="btn-lang2" class="mpbtn mode lang-btn">POLSKI</button>
+        <button id="btn-settings-reset" class="mpbtn small" data-i18n="set.reset">RESET DEFAULTS</button>
       </div>
-      <p class="foot" style="text-align:center">Gamepad (standard layout): sticks move/look,
-        RT fire, LT sprint, LB/RB weapon, X nova, A confirm, Start menu, Back scoreboard.</p>
+      <p class="foot" style="text-align:center" data-i18n="set.padfoot">Gamepad (standard layout): sticks move/look, RT fire, LT sprint, LB/RB weapon, X nova, A confirm, Start menu, Back scoreboard.</p>
     </div>
   </div>
   <div id="pause-menu" style="display:none">
     <div class="menu">
-      <h1>PAUSED</h1>
+      <h1 data-i18n="pause.title">PAUSED</h1>
       <div class="mp-buttons">
-        <button id="btn-resume" class="mpbtn primary">&#9654; RESUME</button>
-        <button id="btn-pause-settings" class="mpbtn mode">SETTINGS</button>
+        <button id="btn-resume" class="mpbtn primary" data-i18n="pause.resume">▶ RESUME</button>
+        <button id="btn-pause-settings" class="mpbtn mode" data-i18n="btn.settings">SETTINGS</button>
+        <button id="btn-lang3" class="mpbtn mode lang-btn">POLSKI</button>
       </div>
-      <p class="foot" style="text-align:center">Settings apply to the current run immediately.</p>
+      <div class="mp-buttons">
+        <button id="btn-quit-menu" class="mpbtn" data-i18n="pause.quit">END GAME / MENU</button>
+      </div>
+      <p class="foot" style="text-align:center" data-i18n="pause.foot">Settings apply to the current run immediately.</p>
     </div>
   </div>
   <div id="touch-ui">

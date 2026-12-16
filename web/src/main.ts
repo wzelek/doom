@@ -9,13 +9,14 @@ import { MODE_COOP, MODE_SURVIVAL, MODE_DM, MODE_NAMES, setRenderAspect,
   DIFF_EASY, DIFF_NORMAL, DIFF_NIGHTMARE } from './types.js';
 import {
   settings, loadSettings, setSetting, resetSettings, sanitizeSettings, setKeybind,
-  keyLabel, KEYBIND_ACTIONS, KEYBIND_LABELS,
+  keyLabel, KEYBIND_ACTIONS,
   QUALITY_LOW, QUALITY_MED, QUALITY_HIGH,
   MOUSE_SENS_MIN, MOUSE_SENS_MAX, TOUCH_SENS_MIN, TOUCH_SENS_MAX,
   PAD_SENS_MIN, PAD_SENS_MAX, FOV_MIN, FOV_MAX,
 } from './settings.js';
 import type { KeybindAction } from './settings.js';
 import { campaignSummary } from './story.js';
+import { t, getLang, setLang } from './i18n.js';
 
 // Two layered canvases in #stage: the 3D world (WebGL/three.js) below and the
 // transparent 2D HUD canvas on top. Both are 512x384 internally and upscaled
@@ -105,6 +106,7 @@ const startGame = (campaign = false) => {
   if (startedFromOverlay) return;
   startedFromOverlay = true;
   if (campaign) game.beginCampaign(); // chapter 1 or persisted progress
+  else game.resetGame();              // fresh world for a second single-player run
   overlay.style.display = 'none';
   document.body.classList.add('playing');
   game.unlockAudio(); // mobile: AudioContext needs a user gesture
@@ -206,19 +208,21 @@ const qualityButtons: Record<number, HTMLElement> = {
 };
 let captureAction: KeybindAction | null = null;
 const kbButtons = new Map<KeybindAction, HTMLButtonElement>();
+const kbLabels = new Map<KeybindAction, HTMLSpanElement>();
 {
   const list = $('keybind-list');
   for (const a of KEYBIND_ACTIONS) {
     const row = document.createElement('div');
     row.className = 'kbrow';
     const label = document.createElement('span');
-    label.textContent = KEYBIND_LABELS[a];
+    label.textContent = t('kb.' + a);
     const btn = document.createElement('button');
     btn.className = 'mpbtn small kbbtn';
     btn.addEventListener('click', () => { captureAction = a; syncSettingsUi(); });
     row.append(label, btn);
     list.append(row);
     kbButtons.set(a, btn);
+    kbLabels.set(a, label);
   }
 }
 const syncSettingsUi = () => {
@@ -230,13 +234,14 @@ const syncSettingsUi = () => {
   $('set-touch-val').textContent = settings.touchSens.toFixed(2) + 'x';
   $('set-pad-val').textContent = settings.padSens.toFixed(2) + 'x';
   $('set-fov-val').textContent = settings.fov + '\u00b0';
-  invertBtn.textContent = 'INVERT Y: ' + (settings.invertY ? 'ON' : 'OFF');
+  invertBtn.textContent = t('set.invert') + ': ' + t(settings.invertY ? 'set.on' : 'set.off');
   invertBtn.classList.toggle('sel', settings.invertY);
   for (const k of Object.keys(qualityButtons))
     qualityButtons[+k].classList.toggle('sel', +k === settings.quality);
   for (const a of KEYBIND_ACTIONS) {
     const b = kbButtons.get(a)!;
-    b.textContent = captureAction === a ? 'PRESS KEY…' : keyLabel(settings.keybinds[a]);
+    b.textContent = captureAction === a ? t('set.presskey') : keyLabel(settings.keybinds[a]);
+    kbLabels.get(a)!.textContent = t('kb.' + a);
   }
 };
 const applyAndSync = () => {
@@ -317,6 +322,22 @@ $('btn-pause-settings').addEventListener('click', () => {
   pauseMenu.style.display = 'none';
   openSettings('pause');
 });
+// End the run and fall back to the main menu (mode re-pick). ESC on the end
+// screens takes the same path via game.onQuitToMenu.
+const quitToMenu = () => {
+  game.quitToMenu();
+  pauseMenu.style.display = 'none';
+  settingsPop.style.display = 'none';
+  touchUi.style.display = '';
+  document.body.classList.remove('playing');
+  overlay.style.display = 'flex';
+  showView('main');
+  startedFromOverlay = false;
+  keys.clear();
+  applyLang(); // campaign / best lines for the menu
+};
+$('btn-quit-menu').addEventListener('click', quitToMenu);
+game.onQuitToMenu = quitToMenu;
 // Keyboard capture for rebinding: runs in the capture phase and swallows the
 // event so the bound key never leaks into gameplay while the menu is open.
 window.addEventListener('keydown', (e) => {
@@ -334,18 +355,39 @@ window.addEventListener('keydown', (e) => {
 (window as any).setKeybind = setKeybind;
 
 // ---- best records from previous runs (written by the game on run end) ----
-try {
-  const best = JSON.parse(localStorage.getItem('doomcraft:best') || '{}');
-  const mmss = (t: number) => Math.floor(t / 60) + ':' + String(Math.floor(t % 60)).padStart(2, '0');
-  const parts: string[] = [];
-  if (best.coop) parts.push('CO-OP ' + best.coop.k + ' KILLS ' + mmss(best.coop.t || 0));
-  if (best.surv) parts.push('SURVIVAL WAVE ' + best.surv.w + ' (' + best.surv.k + ' KILLS)');
-  if (best.dm) parts.push('DEATHMATCH ' + best.dm.f + ' FRAGS');
-  if (best.coins) parts.push('COINS ' + best.coins.k);
-  if (parts.length) $('best-line').textContent = 'BEST: ' + parts.join('  \u00b7  ');
-} catch { /* no records yet */ }
-// Campaign progress line on the menu (persisted chapter/completion)
-$('campaign-line').textContent = campaignSummary();
+const refreshBestLine = () => {
+  const mmss = (x: number) => Math.floor(x / 60) + ':' + String(Math.floor(x % 60)).padStart(2, '0');
+  let text = '';
+  try {
+    const best = JSON.parse(localStorage.getItem('doomcraft:best') || '{}');
+    const parts: string[] = [];
+    if (best.coop) parts.push(t('mode.coop') + ' ' + best.coop.k + ' ' + t('hud.kills') + ' ' + mmss(best.coop.t || 0));
+    if (best.surv) parts.push(t('mode.survival') + ' ' + t('hud.wave') + ' ' + best.surv.w + ' (' + best.surv.k + ' ' + t('hud.kills') + ')');
+    if (best.dm) parts.push(t('mode.dm') + ' ' + best.dm.f + ' ' + t('hud.frags'));
+    if (best.coins) parts.push(t('hud.coins') + ' ' + best.coins.k);
+    if (parts.length) text = t('main.best') + ' ' + parts.join('  ·  ');
+  } catch { /* no records yet */ }
+  $('best-line').textContent = text;
+};
+
+// ---- language (PL/EN): re-label every data-i18n node + dynamic UI ----
+const applyLang = () => {
+  document.querySelectorAll<HTMLElement>('[data-i18n]').forEach(el => {
+    el.textContent = t(el.getAttribute('data-i18n')!);
+  });
+  document.querySelectorAll<HTMLElement>('.lang-btn').forEach(b => {
+    b.textContent = t('btn.lang');
+  });
+  syncSettingsUi();
+  refreshBestLine();
+  $('campaign-line').textContent = campaignSummary();
+};
+for (const id of ['btn-lang', 'btn-lang2', 'btn-lang3'])
+  $(id).addEventListener('click', () => {
+    setLang(getLang() === 'en' ? 'pl' : 'en');
+    applyLang();
+  });
+applyLang();
 (window as any).campaignSummary = campaignSummary;
 
 // ---- fullscreen: drop the browser chrome (address bar / controls) ----------
@@ -572,11 +614,6 @@ window.addEventListener('keydown', (e) => {
     if (game.started) game.togglePause();
     return;
   }
-  if (e.code === kb.restart && !typing) {
-    e.preventDefault();
-    game.handleKey('r', true);
-    return;
-  }
   game.handleKey(e.key, true);
 });
 
@@ -593,8 +630,13 @@ window.addEventListener('keydown', (e) => {
   }
 }
 
-// Click to (re)acquire pointer lock (desktop only)
+// Click to (re)acquire pointer lock (desktop only); on end screens a click
+// confirms the screen action (restart / new round) like a touch tap does.
 canvas.addEventListener('click', () => {
+  if (game.deathScreen || game.victoryScreen || game.gameOverScreen) {
+    game.screenAction();
+    return;
+  }
   if (game.started && document.pointerLockElement !== canvas) grabPointerLock();
 });
 

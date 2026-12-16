@@ -9,20 +9,20 @@ export const QUALITY_NAMES = ['LOW', 'MEDIUM', 'HIGH'];
 
 export const KEYBIND_ACTIONS = [
   'forward', 'back', 'left', 'right', 'turnLeft', 'turnRight', 'sprint',
-  'fire', 'nova', 'pause', 'restart', 'scoreboard',
+  'fire', 'nova', 'pause', 'scoreboard',
 ] as const;
 export type KeybindAction = typeof KEYBIND_ACTIONS[number];
 export type Keybinds = Record<KeybindAction, string>;
 export const KEYBIND_LABELS: Record<KeybindAction, string> = {
   forward: 'FORWARD', back: 'BACK', left: 'STRAFE LEFT', right: 'STRAFE RIGHT',
   turnLeft: 'TURN LEFT', turnRight: 'TURN RIGHT', sprint: 'SPRINT',
-  fire: 'FIRE', nova: 'NOVA BLAST', pause: 'PAUSE', restart: 'RESTART / RESPAWN',
+  fire: 'FIRE', nova: 'NOVA BLAST', pause: 'PAUSE',
   scoreboard: 'SCOREBOARD',
 };
 export const KEYBINDS_DEFAULT: Keybinds = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD',
   turnLeft: 'ArrowLeft', turnRight: 'ArrowRight', sprint: 'ShiftLeft',
-  fire: 'Space', nova: 'KeyX', pause: 'KeyP', restart: 'KeyR', scoreboard: 'Tab',
+  fire: 'Space', nova: 'KeyX', pause: 'KeyP', scoreboard: 'Tab',
 };
 
 export interface Settings {
