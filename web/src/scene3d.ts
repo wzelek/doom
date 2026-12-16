@@ -906,6 +906,13 @@ export class World3D {
     this.scene.environmentIntensity = 0.08 + 0.42 * day;
   }
 
+  // Test hook: how many projectile billboards are currently visible
+  visibleProjectiles(): number {
+    let n = 0;
+    for (const s of this.projSprites) if (s.visible) n++;
+    return n;
+  }
+
   render(p: Player, enemies: Enemy[], projectiles: Projectile[], pickups: Pickup[],
          particles: Particle[], time: number, remotes: RemoteSprite[]) {
     this.setDayNight((time / DAY_LENGTH) % 1);
@@ -968,7 +975,11 @@ export class World3D {
       }
     }
 
-    // projectiles: small glowing billboards hovering just above the floor
+    // projectiles: small glowing billboards hovering just above the floor.
+    // The game filters dead projectiles out of the array every frame, so
+    // indices past the array length must be hidden explicitly — otherwise
+    // spent shots (kill hits, misses into walls, lifetime timeouts) keep
+    // their last sprite and hang in the air forever.
     for (let i = 0; i < projectiles.length && i < this.projSprites.length; i++) {
       const pj = projectiles[i];
       const s = this.projSprites[i];
@@ -979,6 +990,8 @@ export class World3D {
       s.position.set(pj.x, 0.50, pj.y);
       s.scale.set(0.16, 0.16, 1);
     }
+    for (let i = projectiles.length; i < this.projSprites.length; i++)
+      this.projSprites[i].visible = false;
 
     // pickups: bobbing billboards + ground shadows
     for (let i = 0; i < pickups.length && i < this.pickupSprites.length; i++) {

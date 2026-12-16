@@ -142,6 +142,42 @@ if (!pauseMenuOk) {
 }
 console.log('PASS in-game menu', JSON.stringify(menuFlow));
 
+// projectile leak: spent shots (misses into walls, lifetime timeouts, kill
+// hits) must leave no sprite behind — the game filters dead projectiles out
+// of the sim array, so the render pool has to hide the leftovers. Headless
+// rAF is throttled, so drive the sim with manual ticks instead of sleeping.
+const projLeak = await page.evaluate(() => {
+  const g = window.game;
+  g.player.health = g.player.maxHealth;
+  g.deathScreen = false;
+  g.player.ownsPlasma = true;
+  g.player.plasmaAmmo = 20;
+  g.player.currentWeapon = 5; // WEAPON_PLASMA (pistol/shotgun are hitscan)
+  g.shoot();
+  const maxActive = g.projectiles.length;
+  g.render(); // paint the live bolt so the leftover check has something to catch
+  for (const p of g.projectiles) p.lifetime = Math.min(p.lifetime, 0.5);
+  for (let i = 0; i < 30; i++) g.update(0.05); // 1.5 s of sim: the bolt dies
+  g.render();
+  // Enemy fireballs may legitimately be in flight, so assert the player's
+  // own shots are gone and the sprite pool matches the sim array exactly
+  // (leftover sprites would make visible > active).
+  const active = g.projectiles.filter((p) => p.active).length;
+  return {
+    maxActive,
+    playerActive: g.projectiles.filter((p) => p.active && p.owner === g.myId).length,
+    active,
+    visible: window.visibleProjectiles(),
+  };
+});
+const leakOk = projLeak.maxActive > 0 && projLeak.playerActive === 0 &&
+  projLeak.visible === projLeak.active;
+if (!leakOk) {
+  console.log('FAIL projectile leak', JSON.stringify(projLeak));
+  process.exit(1);
+}
+console.log('PASS projectile leak', JSON.stringify(projLeak));
+
 // tree collision must hug the visible bark: free just outside the trunk
 // circle (the old full-cell test left an invisible ~0.3-wide ring where the
 // player stuck on "air" around thin trunks), blocked inside it

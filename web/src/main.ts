@@ -47,6 +47,7 @@ game.init(glCanvas, canvas);
 (window as any).spawnInterval = () => spawnInterval(game);
 // HUD ammo plate rect (render space) for the mobile test's overlap check
 (window as any).getHudAmmoRect = () => (game as any).renderer?.lastAmmoRect;
+(window as any).visibleProjectiles = () => (game as any).world?.visibleProjectiles() ?? -1;
 
 // Smartphones: virtual joystick + drag look + buttons instead of mouse/keys
 const isTouch = isTouchDevice();

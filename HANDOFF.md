@@ -437,6 +437,16 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     the HP/stats column and message feed stack below them — no overlaps.
     Covered by a smoke E2E check (open → settings → back → resume) and the
     mobile suite (MENU button rects).
+26. **Projectile sprite leak fixed** — user report: spent shots hung in the
+    air (after a kill hit or a miss). Root cause: `game.update` filters dead
+    projectiles out of the sim array every frame, but `World3D.render` only
+    hid sprites at indices *inside* the array — sprites past the shrunken
+    length kept their last pose forever. The render loop now hides every
+    pool slot past `projectiles.length` (same pattern the shadow pool uses).
+    Smoke regression check fires a plasma bolt, ticks the sim to its death
+    (manual `g.update` ticks — headless rAF is throttled), renders, and
+    asserts `visibleProjectiles() === projectiles.length`; verified to fail
+    with the fix disabled and pass with it enabled.
 
 ## 6. Conventions & gotchas
 
