@@ -48,7 +48,9 @@ def ppm(path, transparent):
             vals = []
             for ch in row:
                 if transparent and ch == '.':
-                    vals += ['0', '0', '0', '0']
+                    # PPM has no alpha channel: paint the background as a
+                    # magenta key colour and -transparent it in convert()
+                    vals += ['255', '0', '255']
                 else:
                     r, g, b = COL[ch]
                     vals += [str(r), str(g), str(b)]
@@ -62,9 +64,11 @@ for d in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
   name=${d%%:*}; px=${d##*:}
   convert "$TMP/icon.ppm" -filter point -resize "${px}x${px}" "$TMP/sq.png"
   cp "$TMP/sq.png" "$RES/mipmap-$name/ic_launcher.png"
+  # round: copy the circle mask's alpha onto the square art (CopyOpacity
+  # keeps the base colours; DstIn drops alpha when the base has none)
   convert "$TMP/sq.png" \( -size "${px}x${px}" xc:none -fill '#fff' \
-    -draw "circle $((px/2)),$((px/2)) 0,$((px/2))" \) -compose DstIn -composite \
-    "$RES/mipmap-$name/ic_launcher_round.png"
+    -draw "circle $((px/2)),$((px/2)) 0,$((px/2))" \) \
+    -compose CopyOpacity -composite "$RES/mipmap-$name/ic_launcher_round.png"
 done
 
 # adaptive foreground: art centred in the 66% safe zone per density
@@ -72,8 +76,8 @@ for d in mdpi:108 hdpi:162 xhdpi:216 xxhdpi:324 xxxhdpi:432; do
   name=${d%%:*}; px=${d##*:}
   art=$((px * 66 / 100))
   convert "$TMP/fg.ppm" -filter point -resize "${art}x${art}" \
-    -background none -gravity center -extent "${px}x${px}" \
-    "$RES/mipmap-$name/ic_launcher_foreground.png"
+    -transparent '#FF00FF' -background none -gravity center \
+    -extent "${px}x${px}" "$RES/mipmap-$name/ic_launcher_foreground.png"
 done
 
 echo "icons regenerated in $RES"
