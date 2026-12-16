@@ -136,6 +136,7 @@ function genCloudCanvas(): HTMLCanvasElement {
   const img = ctx.createImageData(W, H);
   const d = img.data;
   const smooth = (t: number) => t * t * (3 - 2 * t);
+  const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
   // Value noise on an N-wide lattice that wraps in x, so the strip tiles.
   const noiseTile = (u: number, v: number, N: number, seed: number) => {
     const gx0 = Math.floor(u), gy0 = Math.floor(v);
@@ -146,18 +147,27 @@ function genCloudCanvas(): HTMLCanvasElement {
                 lerp(g(gx, gy0 + 1), g(gx1, gy0 + 1), fx), fy);
   };
   for (let y = 0; y < H; y++) {
-    // alpha envelope: fade at both ends of the band (top = zenith side)
+    // alpha envelope: soft fade at both ends of the band (top = zenith side)
     const ty = y / H;
-    const band = ty < 0.25 ? ty / 0.25 : ty > 0.7 ? Math.max(0, (1 - ty) / 0.3) : 1;
+    const band = ty < 0.3 ? smooth(ty / 0.3)
+             : ty > 0.65 ? smooth(Math.max(0, (1 - ty) / 0.35))
+             : 1;
+    // clouds sit lighter on top, grayer underneath — a cheap volume read
+    const shade = 0.90 + 0.10 * (1 - ty);
     for (let x = 0; x < W; x++) {
-      // 8px quantisation keeps the clouds chunky like the rest of the art
-      const qx = (Math.floor(x / 8) * 8) / W, qy = (Math.floor(y / 8) * 8) / H;
-      const v = noiseTile(qx * 16, qy * 6, 16, 51) * 0.62
-              + noiseTile(qx * 40 + 7.3, qy * 14, 40, 52) * 0.38;
-      let a = 0;
-      if (v > 0.52) a = Math.min(1, (v - 0.52) / 0.2) * band * 0.9;
+      // 4px quantisation keeps the clouds chunky like the rest of the art
+      // without the old 8px blocks reading as giant white rectangles
+      const qx = (Math.floor(x / 4) * 4) / W, qy = (Math.floor(y / 4) * 4) / H;
+      // three octaves: big billows, medium puffs, fine grain
+      const v = noiseTile(qx * 9, qy * 3.5, 9, 51) * 0.5
+              + noiseTile(qx * 22 + 5.1, qy * 8 + 3.7, 22, 52) * 0.32
+              + noiseTile(qx * 48 + 11.9, qy * 17 + 9.2, 48, 53) * 0.18;
+      // soft puff threshold: smoothstep gives feathery edges instead of hard
+      // quantised blobs
+      let a = clamp01((v - 0.54) / 0.18);
+      a = a * a * (3 - 2 * a) * band * 0.85;
       const i = (y * W + x) * 4;
-      d[i] = CLOUD[0]; d[i + 1] = CLOUD[1]; d[i + 2] = CLOUD[2];
+      d[i] = CLOUD[0] * shade; d[i + 1] = CLOUD[1] * shade; d[i + 2] = CLOUD[2] * shade;
       d[i + 3] = (a * 255) | 0;
     }
   }
@@ -281,15 +291,15 @@ export class World3D {
     envSrc.mapping = THREE.EquirectangularReflectionMapping;
     envSrc.colorSpace = THREE.SRGBColorSpace;
     this.scene.environment = pmrem.fromEquirectangular(envSrc).texture;
-    this.scene.environmentIntensity = 0.55;
+    this.scene.environmentIntensity = 0.5;
     envSrc.dispose();
     pmrem.dispose();
 
     // lights: soft sky/ground fill + warm sun (az 42 deg, elev ~63 deg,
     // matching the sun painted into the sky dome)
-    this.hemi = new THREE.HemisphereLight(0xcfe4fa, 0x697a58, 0.38);
+    this.hemi = new THREE.HemisphereLight(0xcfe4fa, 0x697a58, 0.32);
     this.scene.add(this.hemi);
-    const sun = new THREE.DirectionalLight(0xffeAC9, 2.7);
+    const sun = new THREE.DirectionalLight(0xffeAC9, 2.9);
     this.sun = sun;
     sun.position.set(32 + 33.7, 89.1, 32 + 30.4);
     sun.target.position.set(32, 0, 32);
@@ -377,13 +387,22 @@ export class World3D {
     }
   }
 
-  // Chunky sampling: nearest mag; optional trilinear min + mipmaps (floor only)
-  private mkTex(cv: HTMLCanvasElement, mips = false, repeat = false, aniso = 0): THREE.CanvasTexture {
+  // Chunky sampling: nearest mag; optional mips. `crisp` keeps the min filter
+  // nearest as well (NearestMipmapNearest) so distant pixel art stops
+  // shimmering without blurring — the retro look survives at any distance.
+  private mkTex(cv: HTMLCanvasElement, mips = false, repeat = false, aniso = 0,
+                crisp = false): THREE.CanvasTexture {
     const t = new THREE.CanvasTexture(cv);
     t.magFilter = THREE.NearestFilter;
     t.colorSpace = THREE.SRGBColorSpace;
-    if (mips) { t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; }
-    else { t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; }
+    if (mips) {
+      t.minFilter = crisp ? THREE.NearestMipmapNearestFilter
+                          : THREE.LinearMipmapLinearFilter;
+      t.generateMipmaps = true;
+    } else {
+      t.minFilter = THREE.NearestFilter;
+      t.generateMipmaps = false;
+    }
     if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
     if (aniso > 0) t.anisotropy = Math.min(aniso, this.maxAniso);
     return t;
@@ -403,7 +422,7 @@ export class World3D {
     for (const [type, count] of counts) {
       // wall types 1..15 map to atlas slots 0..14 (14 = hedge)
       const tex = this.mkTex(texCanvas(gTextures[TEX_WALL_BASE + Math.max(0, Math.min(14, type - 1))]),
-        false, type === WALL_LAVA, 4);
+        true, type === WALL_LAVA, 8, true);
       const isLava = type === WALL_LAVA;
       // PBR: every solid surface is a standard material; metal/grate get a
       // metallic sheen, stone/brick/wood stay rough. Lava glows unlit.
@@ -422,7 +441,7 @@ export class World3D {
           mat4.makeTranslation(x + 0.5, 0.5, y + 0.5);
           im.setMatrixAt(i, mat4);
           // per-cell brightness variation
-          const v = 1 + (hash(x, y, 41) - 0.5) * 0.12;
+          const v = 1 + (hash(x, y, 41) - 0.5) * 0.16;
           col.setRGB(v, v, v);
           im.setColorAt(i, col);
           i++;
@@ -513,14 +532,21 @@ export class World3D {
     for (let cy = 0; cy < MAP_H; cy++) {
       for (let cx = 0; cx < MAP_W; cx++) {
         const px = cx * CELL, py = cy * CELL;
-        ctx.drawImage(grass, 0, 0, TEX_SIZE, TEX_SIZE, px, py, CELL, CELL);
+        // per-cell 90° rotation breaks the tile grid so the lawn doesn't read
+        // as one repeating stamp up close (rotations stay pixel-aligned)
+        const rot = (hash(cx, cy, 79) * 4) | 0;
+        ctx.save();
+        ctx.translate(px + CELL / 2, py + CELL / 2);
+        ctx.rotate(rot * PI / 2);
+        ctx.drawImage(grass, 0, 0, TEX_SIZE, TEX_SIZE, -CELL / 2, -CELL / 2, CELL, CELL);
+        ctx.restore();
         // terrain patch: dirt / gravel / moss island, otherwise plain grass
         const h = hash(cx, cy, 77);
         if (h < 0.08) { ctx.fillStyle = 'rgba(122,92,55,0.50)'; ctx.fillRect(px, py, CELL, CELL); }
         else if (h < 0.13) { ctx.fillStyle = 'rgba(140,140,133,0.42)'; ctx.fillRect(px, py, CELL, CELL); }
         else if (h < 0.21) { ctx.fillStyle = 'rgba(74,116,48,0.34)'; ctx.fillRect(px, py, CELL, CELL); }
         // per-cell brightness variation so large lawns don't read as one slab
-        const tv = 0.90 + hash(cx, cy, 78) * 0.20;
+        const tv = 0.86 + hash(cx, cy, 78) * 0.28;
         if (tv < 1) {
           ctx.fillStyle = 'rgba(10,14,8,' + ((1 - tv) * 0.9).toFixed(3) + ')';
           ctx.fillRect(px, py, CELL, CELL);
@@ -755,12 +781,12 @@ export class World3D {
   private buildPools(enemyCount: number, pickupCount: number, remoteCount: number) {
     // enemy walk textures per type (10 critters x 2 frames)
     for (let t = 0; t < NUM_SPRITE_TYPES; t++) {
-      this.enemyTex[t] = [this.mkTex(texCanvas(gTextures[TEX_ENEMY_BASE + t * 2])),
-                          this.mkTex(texCanvas(gTextures[TEX_ENEMY_BASE + t * 2 + 1]))];
+      this.enemyTex[t] = [this.mkTex(texCanvas(gTextures[TEX_ENEMY_BASE + t * 2]), true, false, 0, true),
+                          this.mkTex(texCanvas(gTextures[TEX_ENEMY_BASE + t * 2 + 1]), true, false, 0, true)];
     }
-    for (let i = 0; i < 3; i++) this.projTex.push(this.mkTex(texCanvas(gTextures[TEX_PROJ_BASE + i])));
-    for (let i = 0; i < 14; i++) this.pickupTex.push(this.mkTex(texCanvas(gTextures[TEX_PICKUP_BASE + i])));
-    for (let i = 0; i < 2; i++) this.playerTex.push(this.mkTex(texCanvas(gTextures[TEX_PLAYER_BASE + i])));
+    for (let i = 0; i < 3; i++) this.projTex.push(this.mkTex(texCanvas(gTextures[TEX_PROJ_BASE + i]), true, false, 0, true));
+    for (let i = 0; i < 14; i++) this.pickupTex.push(this.mkTex(texCanvas(gTextures[TEX_PICKUP_BASE + i]), true, false, 0, true));
+    for (let i = 0; i < 2; i++) this.playerTex.push(this.mkTex(texCanvas(gTextures[TEX_PLAYER_BASE + i]), true, false, 0, true));
 
     const mk = (): THREE.Sprite => {
       const s = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -874,10 +900,10 @@ export class World3D {
       (SKY_HORIZON[1] / 255) * day + 0.02 * (1 - day),
       (SKY_HORIZON[2] / 255) * day + 0.06 * (1 - day));
     // sun: warm daylight -> dim cool moonlight (direction fixed: baked shadows)
-    this.sun.intensity = 0.04 + 2.66 * day;
+    this.sun.intensity = 0.04 + 2.86 * day;
     this.sun.color.setRGB(0.55 + 0.45 * day, 0.65 + 0.27 * day, 1.0 - 0.21 * day);
-    this.hemi.intensity = 0.05 + 0.33 * day;
-    this.scene.environmentIntensity = 0.08 + 0.47 * day;
+    this.hemi.intensity = 0.05 + 0.27 * day;
+    this.scene.environmentIntensity = 0.08 + 0.42 * day;
   }
 
   render(p: Player, enemies: Enemy[], projectiles: Projectile[], pickups: Pickup[],

@@ -1,13 +1,10 @@
 # Doomcraft — agent handoff
 
-Last updated: 2026-12-15, commit `b69a602` (all green, pushed, live on GitHub
-Pages). Session summary: per-weapon ammo, fullscreen, tree collision, MP
-robustness (host-authoritative spawn, sparse snapshots, Tab scoreboard,
-spectate, round-end vote), dynamic resolution, day/night + bloom + lava +
-rain storms, positional audio + ambient beds + adaptive music, 8-player
-stress + mobile + longrun suites, unit tests, flood-guard fix, 20 Hz cadence
-fix, game.ts split module 1 (screens.ts). Backlog below is fully triaged:
-every item is done, declined with a reason, or scheduled with a plan.
+Last updated: 2026-12-16 (pixel-art quality + wall-collision increment).
+Session summary: circle-vs-square wall collision with substepped movement +
+unstick recovery, crisp nearest-mipmap pixel sampling, softer three-octave
+clouds, rotated/varied floor tiles, stronger chisel emboss + contrast tuning,
+new unit + smoke collision checks; all suites green.
 
 This document is a starting point for another agent continuing development.
 Read it before touching the code.
@@ -397,6 +394,34 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     + eyeball is the working alternative: it is exactly what caught the
     batch-4 day-frame `14_night` artifact. If CI diffs are ever wanted,
     seed the RNG per pose first (or snapshot deterministic poses only).
+
+### P4 — quality & feel pass (2026-12-16)
+22. **Wall collision model** — ✅ done. `map.bodyFree` now tests the body as
+    a circle against each wall cell's square (closest-point distance), so
+    convex corners round off smoothly instead of the old box test snagging
+    the player on corner "air"; trunks keep their tight bark circles.
+    `Player.update` substeps the axis-separated move (≤0.2 world units per
+    step — sprint speed on a slow frame can no longer tunnel), keeps the
+    tangential slide, and `Player.unstick()` steps an embedded body
+    (explosion shove, crowd push, stray MP snapshot) out of geometry.
+    Covered by unit checks (corner clearance, face distance 0.29 blocked /
+    0.31 free, wall slide, knockback no-embed, unstick) and a smoke E2E
+    check. Enemies/projectiles inherit the improved test for free.
+23. **Pixel-art quality pass** — ✅ done. Walls and sprites sample with
+    nearest magnification + nearest-mipmap min filtering (distant pixel art
+    stops shimmering without blurring); cloud bands regenerated as
+    three-octave soft-puff value noise (the old 8px quantisation read as
+    giant white rectangles); floor tiles get a per-cell 90° rotation +
+    wider brightness variation (the lawn no longer reads as one repeating
+    stamp); wall emboss 0.35→0.42 and sun/hemi/env rebalanced for more
+    contrast. README screenshots regenerated.
+24. **Look identity** — the photoreal CC0 asset experiment (`cdef2a6`) was
+    **reverted at the user's request**: the chunky procedural pixel-art look
+    is the shipped identity. Do not re-add embedded HDRI/PBR payloads
+    without asking. Remaining roadmap: online MP phase-1 remainder
+    (reconnect tokens, delta/adaptive snapshots, Cloudflare Worker/DO lobby
+    + TURN credential scaffold — deployment needs credentials) and
+    perf/polish items from P2.
 
 ## 6. Conventions & gotchas
 

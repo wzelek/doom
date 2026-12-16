@@ -267,19 +267,27 @@ export function solidAt(gx: number, gy: number): boolean {
 // on "air" around thin trunks.
 export const TRUNK_R = 0.2;
 
-// Body of radius r at (x, y): walls block by cell (square), tree trunks by a
-// tight circle around the cell centre — collision now hugs the visible bark.
-// Out of bounds counts as solid, same recipe as solidAt().
+// Body of radius r at (x, y): walls block as circle-vs-square — the closest
+// point of the cell rect decides, so the body rounds convex corners smoothly
+// instead of the old box test snagging on the "air" beside a corner. Tree
+// trunks block as tight circles around the cell centre (collision hugs the
+// visible bark). Out of bounds counts as solid, same recipe as solidAt().
 export function bodyFree(x: number, y: number, r: number): boolean {
   const x0 = Math.floor(x - r), x1 = Math.floor(x + r);
   const y0 = Math.floor(y - r), y1 = Math.floor(y + r);
   const rr = (TRUNK_R + r) * (TRUNK_R + r);
+  const r2 = r * r;
   for (let gy = y0; gy <= y1; gy++) {
     if (gy < 0 || gy >= MAP_H) return false;
     for (let gx = x0; gx <= x1; gx++) {
       if (gx < 0 || gx >= MAP_W) return false;
-      if (WALL_MAP[gy][gx] > 0) return false;
-      if (PROP_SOLID[gy * MAP_W + gx] === 1) {
+      if (WALL_MAP[gy][gx] > 0) {
+        // circle vs. cell square: closest point of the rect to the centre
+        const cx = x < gx ? gx : x > gx + 1 ? gx + 1 : x;
+        const cy = y < gy ? gy : y > gy + 1 ? gy + 1 : y;
+        const dx = x - cx, dy = y - cy;
+        if (dx * dx + dy * dy < r2) return false;
+      } else if (PROP_SOLID[gy * MAP_W + gx] === 1) {
         const tx = x - (gx + 0.5), ty = y - (gy + 0.5);
         if (tx * tx + ty * ty < rr) return false;
       }

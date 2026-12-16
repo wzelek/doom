@@ -962,7 +962,7 @@ export function generateAllTextures() {
   gTextures[TEX_WALL_BASE + 13] = genBarricade();
   gTextures[TEX_WALL_BASE + 14] = genHedge();
   // HD relief pass: chiselled bevel on every wall block
-  for (let i = 0; i < 15; i++) emboss(gTextures[TEX_WALL_BASE + i], 0.35);
+  for (let i = 0; i < 15; i++) emboss(gTextures[TEX_WALL_BASE + i], 0.42);
 
   // Enemies: 2 walk frames each (idle uses frame 0)
   for (let i = 0; i < NUM_SPRITE_TYPES; i++) {

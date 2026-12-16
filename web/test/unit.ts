@@ -9,7 +9,7 @@ import {
 } from '../src/types.js';
 import {
   PROPS, PROP_SOLID, PICKUP_SPAWNS, ENEMY_SPAWNS, RESPAWN_POINTS,
-  PLAYER_START, solidAt, bodyFree, zoneAt,
+  PLAYER_START, solidAt, bodyFree, zoneAt, WALL_MAP,
   ZONE_FORTRESS, ZONE_LAVA, ZONE_FOREST, ZONE_INDUSTRIAL, ZONE_PLAZA,
 } from '../src/map.js';
 import { Player } from '../src/player.js';
@@ -112,6 +112,59 @@ ok('RES_STEPS descend within (0,1]',
   } else {
     ok('trunk collision: free at 0.55, blocked at 0.4',
       bodyFree(trunk.x + 0.55, trunk.y, 0.3) && !bodyFree(trunk.x + 0.4, trunk.y, 0.3));
+  }
+}
+
+// ---- wall collision: circle-vs-square model (smooth corners, no snagging) ----
+{
+  // find an isolated solid cell (all 8 neighbours walkable): scattered crates
+  let iso: [number, number] | null = null;
+  outer:
+  for (let y = 1; y < MAP_H - 1; y++) {
+    for (let x = 1; x < MAP_W - 1; x++) {
+      if (WALL_MAP[y][x] <= 0) continue;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++)
+          if ((dx || dy) && WALL_MAP[y + dy][x + dx] > 0) continue outer;
+      iso = [x, y];
+      break outer;
+    }
+  }
+  ok('isolated wall cell found for collision probes', !!iso);
+  if (iso) {
+    const [x, y] = iso;
+    // diagonal squeeze past the corner: 0.31 from the corner point beats the
+    // 0.30 radius (the old box test snagged the player on corner "air")
+    ok('corner clearance: diagonal squeeze is free, hugging corner is not',
+      bodyFree(x + 1.22, y + 1.22, 0.3) && !bodyFree(x + 1.15, y + 1.15, 0.3));
+    // wall face distance: radius measured to the face, not the cell box
+    ok('wall face: blocked at 0.29, free at 0.31',
+      !bodyFree(x + 1.29, y + 0.5, 0.3) && bodyFree(x + 1.31, y + 0.5, 0.3));
+    // player slides along the wall face instead of sticking to it (short
+    // slide: stays within the isolated cell's row, before its corner)
+    const p = new Player();
+    p.reset(x + 1.4, y + 0.5, 90); // facing +y, wall face on the left
+    const y0 = p.y;
+    for (let i = 0; i < 15; i++) p.update(1 / 60, 1, 1, 0);
+    ok('wall slide: keeps tangential motion, never embeds',
+      p.y > y0 + 0.2 && p.y < y + 1 && p.canMoveTo(p.x, p.y) && p.x >= x + 1.3 - 1e-6,
+      `x=${p.x.toFixed(2)} dy=${(p.y - y0).toFixed(2)}`);
+    // knockback into a wall never embeds the player
+    const q = new Player();
+    q.reset(x + 1.4, y + 0.5, 0);
+    q.kick(-6, 0);
+    let embedded = false;
+    for (let i = 0; i < 40; i++) {
+      q.update(1 / 60, 0, 0, 0);
+      if (!q.canMoveTo(q.x, q.y)) embedded = true;
+    }
+    ok('knockback into a wall never embeds',
+      !embedded && q.x >= x + 1.3 - 1e-6, `x=${q.x.toFixed(2)}`);
+    // unstick: a player dropped inside geometry steps out on the next tick
+    const r = new Player();
+    r.reset(x + 0.5, y + 0.5, 0); // dead centre of the solid cell
+    r.update(1 / 60, 0, 0, 0);
+    ok('unstick: embedded player escapes the wall', r.canMoveTo(r.x, r.y));
   }
 }
 

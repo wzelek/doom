@@ -69,9 +69,25 @@ export class Player {
   kick(ix: number, iy: number) { this.vx += ix; this.vy += iy; }
 
   canMoveTo(nx: number, ny: number): boolean {
-    // walls = square cells, tree trunks = tight circles around the bark
-    // (see map.bodyFree) — no more invisible full-cell walls around trees
+    // walls = cell squares tested circle-vs-rect, tree trunks = tight circles
+    // around the bark (see map.bodyFree) — corners round off smoothly and
+    // nothing snags on the "air" beside visible geometry
     return bodyFree(nx, ny, 0.3); // 0.3 = player-vs-mob collision radius
+  }
+
+  // Recovery from an embedded position (explosion shove, crowd push, a stray
+  // MP snapshot): step out toward the nearest free spot so the player can
+  // never stay stuck inside geometry.
+  private unstick() {
+    if (this.canMoveTo(this.x, this.y)) return;
+    const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1],
+                  [1, 1], [-1, 1], [1, -1], [-1, -1]];
+    for (const [ux, uy] of dirs) {
+      for (let k = 1; k <= 4; k++) {
+        const nx = this.x + ux * 0.3 * k, ny = this.y + uy * 0.3 * k;
+        if (this.canMoveTo(nx, ny)) { this.x = nx; this.y = ny; return; }
+      }
+    }
   }
 
   // inputForward/inputStrafe in [-1,1], inputTurn in [-1,1] (arrow keys, deg/s)
@@ -114,11 +130,25 @@ export class Player {
       this.bobAmount = Math.max(this.bobAmount - dt * 30, 0);
     }
 
-    // Axis-separated collision: slide along walls; velocity into a wall dies
-    if (dx !== 0 && this.canMoveTo(this.x + dx, this.y)) this.x += dx;
-    else if (dx !== 0) this.vx = 0;
-    if (dy !== 0 && this.canMoveTo(this.x, this.y + dy)) this.y += dy;
-    else if (dy !== 0) this.vy = 0;
+    // Axis-separated collision with substeps: slide along walls; velocity
+    // into a wall dies. Steps are capped at 0.2 world units so sprint speed
+    // on a slow frame can never tunnel through a 1-cell wall, and the
+    // circle-based body test lets the player round corners instead of
+    // snagging on them.
+    const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / 0.2));
+    const sx = dx / steps, sy = dy / steps;
+    let hitX = false, hitY = false;
+    for (let i = 0; i < steps; i++) {
+      if (sx !== 0) {
+        if (this.canMoveTo(this.x + sx, this.y)) this.x += sx; else hitX = true;
+      }
+      if (sy !== 0) {
+        if (this.canMoveTo(this.x, this.y + sy)) this.y += sy; else hitY = true;
+      }
+    }
+    if (hitX) this.vx = 0;
+    if (hitY) this.vy = 0;
+    this.unstick();
 
     if (this.hurtTimer > 0) this.hurtTimer -= dt;
     if (this.hitDirT > 0) this.hitDirT -= dt;

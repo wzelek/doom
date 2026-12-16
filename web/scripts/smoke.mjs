@@ -138,6 +138,38 @@ if (!treeOk) {
 }
 console.log('PASS tree collision', JSON.stringify(treeCol));
 
+// wall collision: circle-vs-square model — diagonal squeeze past a convex
+// corner is free (the old box test snagged on corner "air"), the radius is
+// measured to the wall face, and a knocked-back player never embeds
+const wallCol = await page.evaluate(() => {
+  const g = window.game;
+  const grid = g.map.wallGrid;
+  for (let y = 1; y < 63; y++) {
+    for (let x = 1; x < 63; x++) {
+      if (grid[y][x] <= 0) continue;
+      let iso = true;
+      for (let dy = -1; dy <= 1 && iso; dy++)
+        for (let dx = -1; dx <= 1; dx++)
+          if ((dx || dy) && grid[y + dy][x + dx] > 0) { iso = false; break; }
+      if (!iso) continue;
+      return {
+        squeeze: g.player.canMoveTo(x + 1.22, y + 1.22),   // 0.31 > 0.30: free
+        hug: g.player.canMoveTo(x + 1.15, y + 1.15),       // 0.21 < 0.30: blocked
+        faceFar: g.player.canMoveTo(x + 1.31, y + 0.5),    // 0.31 from face: free
+        faceNear: g.player.canMoveTo(x + 1.29, y + 0.5),   // 0.29 from face: blocked
+      };
+    }
+  }
+  return null;
+});
+const wallOk = !!wallCol && wallCol.squeeze === true && wallCol.hug === false &&
+  wallCol.faceFar === true && wallCol.faceNear === false;
+if (!wallOk) {
+  console.log('FAIL wall collision', JSON.stringify(wallCol));
+  process.exit(1);
+}
+console.log('PASS wall collision', JSON.stringify(wallCol));
+
 // dynamic resolution: setRenderScale shrinks the internal resolution and
 // restores it (the perf knob phones use when the frame rate sags)
 const dynRes = await page.evaluate(() => {

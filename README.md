@@ -30,7 +30,7 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 - **Story campaign** — 5 chapters across all districts (fortress, forest, foundry, caldera, plaza), 3 named bosses (PROTOTYPE-9, ASH TYRANT, MATKA), goal types (survive timer, kill quota, reach beacons, boss fights), radio dialogue feed, chapter HUD with objective progress and a boss health bar, goal-level checkpoints on death, campaign progress persisted in `localStorage` (menu shows the current chapter / replay after completion)
 - **13 cute critters, endless horde** — bunny, kitty, puppy, chick, piglet, hamster, panda, koala, penguin, fennec fox, owl, frog, red panda; **continuous spawn director**: monsters trickle in forever (no fixed roster to clear) and the pace ramps up the longer you survive; weapons/meds/ammo flow in the same way. Spawns land far from players and out of their sight, a spotting critter wakes the neighbourhood, every kill pops into a fountain of blood + fur, and after the opening minutes a giant **elite** critter (4x HP, hits harder, 1.7x size) joins the bursts — putting it down drops loot
 - **7 weapons, 6 stashes** — fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG; **every gun draws from its own ammo** (bullets / shells / belts / rockets / cells / BFG cores — the HUD labels the active stash), no more shared pool
-- **Basic character physics** — momentum movement (acceleration + friction glide instead of instant stop/strafe), solid-body collision with mobs (you and enemies push each other apart), knockback when hit and a blast shove from rocket explosions; mobs get crowd separation and hit knockback of their own
+- **Basic character physics** — momentum movement (acceleration + friction glide instead of instant stop/strafe), **circle-vs-square wall collision** (the body rounds convex corners smoothly instead of snagging on corner "air", movement is substepped so sprinting never tunnels, and a stuck or embedded body — explosion shove, crowd push, stray MP snapshot — steps itself free), solid-body collision with mobs (you and enemies push each other apart), knockback when hit and a blast shove from rocket explosions; mobs get crowd separation and hit knockback of their own
 - **Enemy AI** — detection, tracking, attacking, wall sidestep so obstacles never trap them, idle drift toward the player (no monsters standing around) and an unstick hop when wedged
 - **Projectiles** — rockets and plasma bolts with collision; rockets splash players in deathmatch
 - **Pickups** — health, armor, per-weapon ammo (bullets, shells, belts, rockets, cells, BFG cores — each with its own crate sprite), guns (bobbing sprites); a director keeps the stash flowing: taken items are replaced over time, faster as the game runs. New treats: **coins** (counter in the HUD), pink **crystals** (full heal + 20 s invulnerability with a banner and a pink screen border) and blue **diamonds** — five of them earn a **nova blast**: press `X` (desktop) or the NVA button (touch, right corner) to kill everything within 10 m; in multiplayer the host applies the blast
@@ -221,9 +221,11 @@ The whole map lives in a real 3D scene (`web/src/scene3d.ts`):
    (`scene.environment`), so every PBR surface picks up sky-blue ambient;
    warm directional sun + hemisphere fill on top
 3. **Sky** — equirectangular canvas gradient (sun + horizon haze) on a
-   back-side sphere, plus two scrolling cloud-band cylinders
+   back-side sphere, plus two scrolling cloud-band cylinders; the clouds are
+   three-octave value noise with soft puff edges (no hard quantised blocks)
 4. **Floor** — a single baked 2048² terrain texture (grass tints, dirt/gravel/
-   moss patches, wall-contact AO, two-octave grain pass), anisotropic
+   moss patches, wall-contact AO, two-octave grain pass, per-cell 90°
+   rotation so the lawn never reads as one repeating stamp), anisotropic
    filtering, linear fog towards the horizon haze
 5. **Vegetation** — instanced low-poly flora: cylinder trunks, icosahedron
    broadleaf crowns, cone pines, squashed bushes, dodecahedron rocks, flower
@@ -236,7 +238,9 @@ The whole map lives in a real 3D scene (`web/src/scene3d.ts`):
 8. **HD pass** — the 3D layer renders at 1024×768 (2× the HUD) with MSAA,
    ACES filmic tone mapping and soft PCF sun shadows; the level is static so
    the 4096² shadow map is baked once. Wall/floor textures get a luminance
-   emboss pass ("chiselled" block relief) on top of the pixel art
+   emboss pass ("chiselled" block relief) on top of the pixel art; walls and
+   sprites sample with nearest magnification + nearest mipmap min filtering,
+   so distant pixel art stops shimmering without blurring
 
 ### Retro pipeline
 The game stacks a WebGL canvas under a transparent 2D HUD canvas, both
