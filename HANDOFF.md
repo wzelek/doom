@@ -432,11 +432,12 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     the main menu and the pause menu open, so settings can be changed
     mid-run (they apply live). Touch buttons hide while the menu is open;
     the old canvas "PAUSED" text was removed (the overlay owns that
-    moment). Portrait HUD stacking: the DOM rotate banner owns the top
-    strip (`renderer.hudInset`), story plates wrap long objective labels,
-    the HP/stats column and message feed stack below them — no overlaps.
+    moment). Portrait HUD stacking: story plates at the top with the HP
+    column and message feed stacked below them (the old rotate-banner inset
+    was removed with the banner); landscape drops the story plates below
+    the HP column when a narrow centred title would collide with it.
     Covered by a smoke E2E check (open → settings → back → resume) and the
-    mobile suite (MENU button rects).
+    mobile suite (MENU button rects + landscape menu/settings fit check).
 26. **Projectile sprite leak fixed** — user report: spent shots hung in the
     air (after a kill hit or a miss). Root cause: `game.update` filters dead
     projectiles out of the sim array every frame, but `World3D.render` only
