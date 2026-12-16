@@ -294,13 +294,13 @@
       background: rgba(40,90,200,0.3);
       font-size: 14px;
     }
-    #btn-pause {
+    #btn-menu {
       left: 50%; top: 10px;
       transform: translateX(-50%);
-      width: 44px; height: 44px;
+      width: 64px; height: 44px;
       border: 2px solid rgba(255,255,255,0.4);
       background: rgba(255,255,255,0.12);
-      font-size: 14px;
+      font-size: 12px;
     }
     #btn-nova {
       right: 10px; top: 96px;
@@ -311,6 +311,26 @@
       display: none;
     }
     body.touch.playing.has-nova #btn-nova { display: flex; }
+    /* In-game menu (MENU button / P / gamepad Start): dimmed overlay above
+       the running game; the settings pop sits on top of it */
+    #pause-menu, #settings-pop {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      display: none;
+      justify-content: center;
+      align-items: center;
+      z-index: 40;
+      padding: 12px;
+      overflow: auto;
+      background: rgba(6, 10, 18, 0.55);
+    }
+    #settings-pop { z-index: 50; }
+    #pause-menu h1 {
+      font-size: 30px;
+      letter-spacing: 6px;
+      color: #17324a;
+      margin: 0 0 12px;
+    }
     /* "rotate your phone" banner in portrait on touch devices */
     #rotate-hint {
       display: none;
@@ -343,7 +363,7 @@
         <div class="row"><span class="keys"><kbd>Mouse</kbd><kbd>◀</kbd><kbd>▶</kbd></span><span>Look around</span></div>
         <div class="row"><span class="keys"><kbd>Click</kbd><kbd>Space</kbd></span><span>Shoot</span></div>
         <div class="row"><span class="keys"><kbd>1</kbd><kbd>…</kbd><kbd>7</kbd></span><span>Select weapon</span></div>
-        <div class="row"><span class="keys"><kbd>P</kbd><kbd>R</kbd></span><span>Pause / restart</span></div>
+        <div class="row"><span class="keys"><kbd>P</kbd><kbd>R</kbd></span><span>Menu / restart</span></div>
         <div class="row"><span class="keys"><kbd>F</kbd><kbd>Tab</kbd></span><span>Fullscreen / scoreboard</span></div>
         <div class="row"><span class="keys"><kbd>X</kbd></span><span>Nova blast (5 diamonds)</span></div>
       </div>
@@ -351,7 +371,7 @@
         <div class="row"><span class="keys"><kbd>Left half</kbd></span><span>Virtual joystick — move</span></div>
         <div class="row"><span class="keys"><kbd>Right half</kbd></span><span>Drag — look around</span></div>
         <div class="row"><span class="keys"><kbd>FIRE</kbd></span><span>Shoot (hold = auto)</span></div>
-        <div class="row"><span class="keys"><kbd>WPN</kbd><kbd>❚❚</kbd></span><span>Weapon / pause</span></div>
+        <div class="row"><span class="keys"><kbd>WPN</kbd><kbd>MENU</kbd></span><span>Weapon / menu</span></div>
         <div class="row"><span class="keys"><kbd>NVA</kbd></span><span>Nova blast (5 diamonds)</span></div>
       </div>
       <div id="view-main">
@@ -373,33 +393,6 @@
           <button id="btn-settings" class="mpbtn mode">SETTINGS</button>
         </div>
         <p id="best-line" class="foot" style="text-align:center"></p>
-      </div>
-      <div id="view-settings" style="display:none">
-        <button id="btn-settings-back" class="mpbtn small">&#9664; BACK</button>
-        <p class="mplabel">MOUSE SENSITIVITY: <span id="set-mouse-val">0.16</span></p>
-        <input id="set-mouse" class="setrange" type="range" />
-        <p class="mplabel">TOUCH LOOK SENSITIVITY: <span id="set-touch-val">1.00x</span></p>
-        <input id="set-touch" class="setrange" type="range" />
-        <p class="mplabel">GAMEPAD LOOK SENSITIVITY: <span id="set-pad-val">1.00x</span></p>
-        <input id="set-pad" class="setrange" type="range" />
-        <p class="mplabel">FIELD OF VIEW: <span id="set-fov-val">66&deg;</span></p>
-        <input id="set-fov" class="setrange" type="range" />
-        <p class="mplabel">GRAPHICS QUALITY:</p>
-        <div class="mp-buttons mode-pick">
-          <button id="q-low" class="mpbtn mode">LOW</button>
-          <button id="q-med" class="mpbtn mode">MEDIUM</button>
-          <button id="q-high" class="mpbtn mode">HIGH</button>
-        </div>
-        <div class="mp-buttons mode-pick">
-          <button id="set-invert" class="mpbtn mode">INVERT Y: OFF</button>
-        </div>
-        <p class="mplabel">KEY BINDINGS (click a button, then press a key):</p>
-        <div id="keybind-list"></div>
-        <div class="mp-buttons">
-          <button id="btn-settings-reset" class="mpbtn small">RESET DEFAULTS</button>
-        </div>
-        <p class="foot" style="text-align:center">Gamepad (standard layout): sticks move/look,
-          RT fire, LT sprint, LB/RB weapon, X nova, A confirm, Start pause, Back scoreboard.</p>
       </div>
       <div id="view-mp" style="display:none">
         <p class="mplabel">YOUR NAME: <input id="mp-name" value="PLAYER" maxlength="8" spellcheck="false"></p>
@@ -470,9 +463,48 @@
       </div>
     </div>
   </div>
+  <div id="settings-pop" style="display:none">
+    <div class="menu">
+      <button id="btn-settings-back" class="mpbtn small">&#9664; BACK</button>
+      <p class="mplabel">MOUSE SENSITIVITY: <span id="set-mouse-val">0.16</span></p>
+      <input id="set-mouse" class="setrange" type="range" />
+      <p class="mplabel">TOUCH LOOK SENSITIVITY: <span id="set-touch-val">1.00x</span></p>
+      <input id="set-touch" class="setrange" type="range" />
+      <p class="mplabel">GAMEPAD LOOK SENSITIVITY: <span id="set-pad-val">1.00x</span></p>
+      <input id="set-pad" class="setrange" type="range" />
+      <p class="mplabel">FIELD OF VIEW: <span id="set-fov-val">66&deg;</span></p>
+      <input id="set-fov" class="setrange" type="range" />
+      <p class="mplabel">GRAPHICS QUALITY:</p>
+      <div class="mp-buttons mode-pick">
+        <button id="q-low" class="mpbtn mode">LOW</button>
+        <button id="q-med" class="mpbtn mode">MEDIUM</button>
+        <button id="q-high" class="mpbtn mode">HIGH</button>
+      </div>
+      <div class="mp-buttons mode-pick">
+        <button id="set-invert" class="mpbtn mode">INVERT Y: OFF</button>
+      </div>
+      <p class="mplabel">KEY BINDINGS (click a button, then press a key):</p>
+      <div id="keybind-list"></div>
+      <div class="mp-buttons">
+        <button id="btn-settings-reset" class="mpbtn small">RESET DEFAULTS</button>
+      </div>
+      <p class="foot" style="text-align:center">Gamepad (standard layout): sticks move/look,
+        RT fire, LT sprint, LB/RB weapon, X nova, A confirm, Start menu, Back scoreboard.</p>
+    </div>
+  </div>
+  <div id="pause-menu" style="display:none">
+    <div class="menu">
+      <h1>PAUSED</h1>
+      <div class="mp-buttons">
+        <button id="btn-resume" class="mpbtn primary">&#9654; RESUME</button>
+        <button id="btn-pause-settings" class="mpbtn mode">SETTINGS</button>
+      </div>
+      <p class="foot" style="text-align:center">Settings apply to the current run immediately.</p>
+    </div>
+  </div>
   <div id="touch-ui">
     <div id="joy-base"><div id="joy-knob"></div></div>
-    <div id="btn-pause" class="tbtn">❚❚</div>
+    <div id="btn-menu" class="tbtn">MENU</div>
     <div id="btn-weapon" class="tbtn">WPN</div>
     <div id="btn-fire" class="tbtn">FIRE</div>
     <div id="btn-nova" class="tbtn">NVA</div>

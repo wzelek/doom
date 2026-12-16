@@ -89,6 +89,14 @@ export class Renderer {
   ctx!: CanvasRenderingContext2D;
   private canvas: HTMLCanvasElement;
   lastAmmoRect = { x: 0, y: 0, w: 0, h: 0 }; // render-space ammo plate rect
+  // Vertical inset for the top HUD row on portrait phones: the DOM
+  // "rotate your phone" banner owns the top strip there, so the canvas HUD
+  // (story plates, HP column, minimap) starts below it instead of under it.
+  hudInset = 0;
+  // Bottom edge of the last drawn HUD block (story plates / left column),
+  // so the message feed can stack below it instead of on top of it.
+  storyBottom = 0;
+  hudColBottom = 0;
   private vignette!: HTMLCanvasElement;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -189,13 +197,15 @@ export class Renderer {
   // mp (optional): { mode, wave } — multiplayer mode line + scoreboard text
   drawHUD(player: Player, fps = 0, hitMarker = 0,
           mp?: { mode: number; wave: number }, touch = false,
-          stats?: { coins: number; diamonds: number; nova: number; invuln: number }) {
+          stats?: { coins: number; diamonds: number; nova: number; invuln: number },
+          layout?: { colY: number }) {
     const hp = Math.max(0, Math.ceil(player.health));
     const hpCol = hp > 60 ? 0xff50e050 : hp > 25 ? 0xff50d0e0 : 0xff4040f0;
     const hpText = 'HP ' + hp;
-    this.drawPlate(10, 10, this.textWidth(hpText, 4) + 12, 34);
-    this.drawTextShadow(16, 16, hpText, hpCol, 4);
-    let ty = 52;
+    const colY = layout?.colY ?? 10;
+    this.drawPlate(10, colY, this.textWidth(hpText, 4) + 12, 34);
+    this.drawTextShadow(16, colY + 6, hpText, hpCol, 4);
+    let ty = colY + 42;
     if (player.armor > 0) {
       const armText = 'ARM ' + Math.ceil(player.armor);
       this.drawPlate(10, ty - 5, this.textWidth(armText, 2) + 12, 19);
@@ -228,7 +238,9 @@ export class Renderer {
       const fpsText = 'FPS ' + Math.floor(fps);
       this.drawPlate(10, ty - 5, this.textWidth(fpsText, 2) + 12, 19);
       this.drawTextShadow(16, ty, fpsText, 0xff909090, 2);
+      ty += 20;
     }
+    this.hudColBottom = ty;
     const wn = WEAPON_NAMES[player.currentWeapon] ?? '?';
     // every weapon has its own stash — show the right one with its own label
     let ammo = player.bullets, ammoLabel = 'BULLETS';
@@ -403,7 +415,7 @@ export class Renderer {
     const ctx = this.ctx;
     const cell = 3;
     const size = 11 * cell;
-    const mx = RENDER_W - size - 12, my = 12;
+    const mx = RENDER_W - size - 12, my = 12 + this.hudInset;
     ctx.save();
     ctx.imageSmoothingEnabled = false;
     ctx.globalAlpha = 0.75;

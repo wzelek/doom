@@ -113,6 +113,35 @@ if (!scaleOk) {
 }
 console.log('PASS difficulty scaling', JSON.stringify(diffScale));
 
+// in-game menu: the pause key opens it, SETTINGS opens the shared pop on
+// top, BACK returns, RESUME puts the run back
+const menuFlow = await page.evaluate(async () => {
+  const g = window.game;
+  const pm = document.getElementById('pause-menu');
+  const sp = document.getElementById('settings-pop');
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyP' }));
+  await sleep(50);
+  const opened = pm.style.display !== 'none' && g.isPaused;
+  document.getElementById('btn-pause-settings').click();
+  await sleep(50);
+  const settings = sp.style.display !== 'none' && pm.style.display === 'none';
+  document.getElementById('btn-settings-back').click();
+  await sleep(50);
+  const backToMenu = pm.style.display !== 'none' && sp.style.display === 'none';
+  document.getElementById('btn-resume').click();
+  await sleep(50);
+  const resumed = pm.style.display === 'none' && !g.isPaused;
+  return { opened, settings, backToMenu, resumed };
+});
+const pauseMenuOk = menuFlow.opened && menuFlow.settings && menuFlow.backToMenu &&
+  menuFlow.resumed;
+if (!pauseMenuOk) {
+  console.log('FAIL in-game menu', JSON.stringify(menuFlow));
+  process.exit(1);
+}
+console.log('PASS in-game menu', JSON.stringify(menuFlow));
+
 // tree collision must hug the visible bark: free just outside the trunk
 // circle (the old full-cell test left an invisible ~0.3-wide ring where the
 // player stuck on "air" around thin trunks), blocked inside it

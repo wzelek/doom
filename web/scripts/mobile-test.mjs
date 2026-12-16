@@ -112,7 +112,7 @@ async function main() {
       const plate = { x: cv.x + r.x * sx, y: cv.y + r.y * sy,
                       w: r.w * sx, h: r.h * sy };
       const hits = {};
-      for (const id of ['btn-fire', 'btn-weapon', 'btn-pause']) {
+      for (const id of ['btn-fire', 'btn-weapon', 'btn-menu']) {
         const b = document.getElementById(id).getBoundingClientRect();
         hits[id] = !(b.right <= plate.x || b.left >= plate.x + plate.w ||
                      b.bottom <= plate.y || b.top >= plate.y + plate.h);
@@ -121,7 +121,7 @@ async function main() {
     });
     let ov = await hudOverlap();
     check('ammo plate clear of touch buttons (portrait)',
-      !ov['btn-fire'] && !ov['btn-weapon'] && !ov['btn-pause'], JSON.stringify(ov));
+      !ov['btn-fire'] && !ov['btn-weapon'] && !ov['btn-menu'], JSON.stringify(ov));
 
     // ---- aspect fix: internal resolution follows the stage shape ----
     const aspectOk = async (vw, vh, label) => {
@@ -194,7 +194,7 @@ async function main() {
     await page.evaluate(() => window.game.render()); // refresh HUD rects for the new aspect
     ov = await hudOverlap();
     check('ammo plate clear of touch buttons (landscape)',
-      !ov['btn-fire'] && !ov['btn-weapon'] && !ov['btn-pause'], JSON.stringify(ov));
+      !ov['btn-fire'] && !ov['btn-weapon'] && !ov['btn-menu'], JSON.stringify(ov));
     // the sim we drive manually must still tick cleanly after the rotation
     const gt0 = await page.evaluate(() => window.game.gameTime);
     await tick(10);

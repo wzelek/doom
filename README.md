@@ -175,12 +175,14 @@ textures, sprites and sounds are all generated in code.
 | **F** | Fullscreen on / off (also a menu button) |
 | **X** | Nova blast (after collecting 5 diamonds) |
 | **Tab** | Hold: multiplayer scoreboard |
-| **P / ESC** | Pause |
+| **P / ESC** | In-game menu (resume + settings) |
 | **R** | Restart (campaign: retry goal checkpoint on death, else chapter / campaign) |
 
 On phones: left thumb virtual stick to move, right side drag to look, tap to
-shoot; weapon/pause/nova buttons on the HUD; rotating to landscape also
-enters fullscreen automatically.
+shoot; weapon/menu/nova buttons on the HUD; rotating to landscape also
+enters fullscreen automatically. The in-game menu (MENU button, `P`, gamepad
+Start) pauses the run and offers RESUME plus SETTINGS — sensitivity, FOV,
+quality and keybinds apply to the current game immediately.
 
 ## 📁 Project Structure
 

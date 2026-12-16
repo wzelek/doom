@@ -161,8 +161,12 @@ export class Game {
   voteRects: { x: number; y: number; w: number; h: number; m: number }[] = [];
   private canvasEl: HTMLCanvasElement | null = null; // HUD canvas (tap mapping)
 
-  togglePause() { this.paused = !this.paused; }
+  togglePause() { this.paused = !this.paused; this.onPauseChange?.(this.paused); }
   get isPaused() { return this.paused; }
+  // UI hook: main.ts shows the in-game menu (resume / settings) when the
+  // game pauses and hides it on resume, whatever paused the game
+  // (P key, gamepad Start, touch MENU button, pointer-lock loss, blur).
+  onPauseChange: ((paused: boolean) => void) | null = null;
 
   unlockAudio() { this.soundManager.resume(); }
 
@@ -484,11 +488,11 @@ export class Game {
   handleKey(key: string, down: boolean) {
     if (!down) return;
     if (key === 'Escape') {
-      this.paused = !this.paused;
+      this.togglePause();
       return;
     }
     if (key === 'p' || key === 'P') {
-      this.paused = !this.paused;
+      this.togglePause();
       return;
     }
     if (key === 'r' || key === 'R') {
@@ -1540,6 +1544,15 @@ export class Game {
 
     // 2D HUD overlay (transparent canvas layered above the world canvas)
     r.beginFrame();
+    // Portrait phones: the DOM rotate banner owns the top strip — push the
+    // canvas HUD below it and stack the columns so nothing overlaps.
+    const hudPort = this.touchDevice && RENDER_W < 480;
+    r.hudInset = hudPort ? 34 : 0;
+    const hudStory = this.story.active && !this.mpActive;
+    // Story plates first: the left column stacks below them (portrait) or
+    // keeps the classic top-left spot (landscape).
+    if (hudStory) drawStoryHud(this, r);
+    const hudColY = hudPort ? (hudStory ? r.storyBottom + 6 : 34) : 10;
     if (this.player.weaponTimer > 0.08) {
       r.drawMuzzleFlash(Math.min(1, (this.player.weaponTimer - 0.08) / 0.07) * 0.16);
     }
@@ -1551,9 +1564,9 @@ export class Game {
       this.mpActive ? { mode: this.mpMode, wave: this.wave } : undefined,
       this.touchDevice,
       { coins: this.coins, diamonds: this.diamonds, nova: this.novaCharges,
-        invuln: this.invulnTimer });
+        invuln: this.invulnTimer },
+      { colY: hudColY });
     if (this.mpActive) drawPlayerList(this, r);
-    drawStoryHud(this, r);
     drawMessages(this, r);
 
     drawEndScreens(this, r, spec);
@@ -1562,11 +1575,8 @@ export class Game {
         (keys.current[settings.keybinds.scoreboard] || this.pad.buttons[8]))
       drawScoreboard(this, r);
 
-    if (this.paused) {
-      r.drawTint('rgba(0,0,0,0.70)');
-      const t = this.touchDevice ? 'PAUSED' : 'PAUSED - P OR CLICK';
-      r.drawTextShadow((RENDER_W - r.textWidth(t, 4)) / 2, RENDER_H / 2 - 14, t, 0xfff0f0f0, 4);
-    }
+    // (The paused state shows the DOM in-game menu instead — see main.ts;
+    // no canvas pause text any more, the overlay owns that moment.)
 
     // Minimap drawn last, so screen tints never dim it
     r.drawMinimap(this.player, this.map,

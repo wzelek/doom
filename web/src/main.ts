@@ -137,7 +137,6 @@ const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const views: Record<string, HTMLElement> = {
   main: $('view-main'), mp: $('view-mp'), host: $('view-host'), join: $('view-join'),
   'room-host': $('view-room-host'), 'room-join': $('view-room-join'),
-  settings: $('view-settings'),
 };
 const showView = (name: string) => {
   for (const k of Object.keys(views)) views[k].style.display = k === name ? 'block' : 'none';
@@ -269,16 +268,54 @@ for (const k of Object.keys(qualityButtons))
   qualityButtons[+k].addEventListener('click', () => {
     setSetting('quality', +k); applyAndSync();
   });
-$('btn-settings').addEventListener('click', () => {
-  captureAction = null; syncSettingsUi(); showView('settings');
-});
-$('btn-settings-back').addEventListener('click', () => {
-  captureAction = null; showView('main');
-});
+// Settings live in their own pop overlay so both the main menu and the
+// in-game pause menu can open them on the current run.
+const settingsPop = $('settings-pop');
+const pauseMenu = $('pause-menu');
+const touchUi = $('touch-ui');
+let settingsFrom: 'main' | 'pause' = 'main';
+const openSettings = (from: 'main' | 'pause') => {
+  settingsFrom = from;
+  captureAction = null;
+  syncSettingsUi();
+  settingsPop.style.display = 'flex';
+};
+const closeSettings = () => {
+  captureAction = null;
+  settingsPop.style.display = 'none';
+  if (settingsFrom === 'pause' && game.isPaused) pauseMenu.style.display = 'flex';
+};
+$('btn-settings').addEventListener('click', () => openSettings('main'));
+$('btn-settings-back').addEventListener('click', closeSettings);
 $('btn-settings-reset').addEventListener('click', () => {
   captureAction = null; resetSettings(); applyAndSync();
 });
 syncSettingsUi();
+
+// ---- in-game menu (MENU button / P / gamepad Start / lock loss / blur) ----
+// Pausing shows this dimmed overlay; RESUME (or P/Esc) puts the run back,
+// SETTINGS opens the shared settings pop on top of the live game.
+const openPauseMenu = () => {
+  pauseMenu.style.display = 'flex';
+  settingsPop.style.display = 'none';
+  keys.clear();
+  // Touch buttons live under the overlay — hide them so taps never land on
+  // FIRE/WPN behind the menu.
+  touchUi.style.display = 'none';
+  try { document.exitPointerLock?.(); } catch { /* not locked */ }
+};
+const closePauseMenu = () => {
+  pauseMenu.style.display = 'none';
+  settingsPop.style.display = 'none';
+  touchUi.style.display = '';
+  if (!isTouch) grabPointerLock();
+};
+game.onPauseChange = (paused) => { if (paused) openPauseMenu(); else closePauseMenu(); };
+$('btn-resume').addEventListener('click', () => game.togglePause());
+$('btn-pause-settings').addEventListener('click', () => {
+  pauseMenu.style.display = 'none';
+  openSettings('pause');
+});
 // Keyboard capture for rebinding: runs in the capture phase and swallows the
 // event so the bound key never leaks into gameplay while the menu is open.
 window.addEventListener('keydown', (e) => {
@@ -493,9 +530,23 @@ document.addEventListener('mousedown', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
-  // Settings menu owns the keyboard (sliders, key capture); never leak into
-  // gameplay while it is open.
-  if (views.settings.style.display !== 'none') return;
+  // While the in-game menu (or its settings pop) is open it owns the
+  // keyboard: only Escape / the pause key pass through, everything else
+  // must not leak into the frozen run.
+  if (pauseMenu.style.display !== 'none' || settingsPop.style.display !== 'none') {
+    const tag0 = (e.target as HTMLElement | null)?.tagName;
+    if (tag0 === 'INPUT' || tag0 === 'TEXTAREA') return;
+    const kbm = settings.keybinds;
+    if (e.code === 'Escape') {
+      e.preventDefault();
+      if (settingsPop.style.display !== 'none') closeSettings();
+      else game.togglePause();
+    } else if (e.code === kbm.pause && settingsPop.style.display === 'none') {
+      e.preventDefault();
+      game.togglePause();
+    }
+    return;
+  }
   const tag = (e.target as HTMLElement | null)?.tagName;
   const typing = tag === 'INPUT' || tag === 'TEXTAREA';
   // F: toggle fullscreen (unless typing a name/code into an input)

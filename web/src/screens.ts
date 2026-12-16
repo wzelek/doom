@@ -127,13 +127,23 @@ export function drawEndScreens(g: Game, r: Renderer, spec: RemotePlayer | null) 
 // wide boss health bar when a campaign boss is alive.
 export function drawStoryHud(g: Game, r: Renderer) {
   const s = g.story;
+  r.storyBottom = 0;
   if (!s.active || g.mpActive) return;
   const ch = CHAPTERS[s.chapter];
   if (!ch) return;
   const title = 'CHAPTER ' + (s.chapter + 1) + '/' + CHAPTERS.length + ': ' + ch.title;
   const tw = r.textWidth(title, 2);
-  r.drawPlate((RENDER_W - tw) / 2 - 5, 3, tw + 10, 15);
-  r.drawTextShadow((RENDER_W - tw) / 2, 7, title, 0xffffe060, 2);
+  // Portrait phones: the DOM rotate banner owns the top strip (renderer
+  // hudInset), so the story plates start below it. Narrow landscape: if the
+  // centred title would run into the HP column, drop it below instead.
+  let top = r.hudInset > 0 ? r.hudInset : 3;
+  if (top === 3) {
+    const x0 = (RENDER_W - tw) / 2 - 5;
+    const hpRight = 10 + r.textWidth('HP ' + Math.max(0, Math.ceil(g.player.health)), 4) + 12;
+    if (x0 < hpRight + 6) top = 48;
+  }
+  r.drawPlate((RENDER_W - tw) / 2 - 5, top, tw + 10, 15);
+  r.drawTextShadow((RENDER_W - tw) / 2, top + 4, title, 0xffffe060, 2);
 
   let line = '';
   let frac = -1;
@@ -155,18 +165,34 @@ export function drawStoryHud(g: Game, r: Renderer) {
   else if (s.phase === 'outro') line = 'CHAPTER COMPLETE';
 
   if (line) {
-    const lw = r.textWidth(line, 2);
-    r.drawPlate((RENDER_W - lw) / 2 - 4, 21, lw + 8, 13);
-    r.drawTextShadow((RENDER_W - lw) / 2, 24, line, 0xffe8e8e8, 2);
-  }
-
-  // progress bar under the objective (survive countdown / kill tally)
-  if (frac >= 0) {
-    const bw = 160, bx = (RENDER_W - bw) / 2, by = 38;
-    r.ctx.fillStyle = 'rgba(10,14,20,0.75)';
-    r.ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
-    r.ctx.fillStyle = 'rgba(255,210,64,0.95)';
-    r.ctx.fillRect(bx, by, Math.round(bw * Math.max(0, Math.min(1, frac))), 4);
+    // Portrait phones are narrow: wrap long objective labels at a word
+    // boundary instead of letting them clip off both screen edges.
+    const maxW = RENDER_W - 16;
+    let lines = [line];
+    if (r.textWidth(line, 2) > maxW) {
+      const mid = Math.round(line.length / 2);
+      let i = line.indexOf(' ', mid);
+      if (i < 1) i = line.lastIndexOf(' ', mid);
+      if (i > 0) lines = [line.slice(0, i), line.slice(i + 1)];
+    }
+    lines.forEach((ln, k) => {
+      const lw = r.textWidth(ln, 2);
+      const ly = top + 18 + k * 16;
+      r.drawPlate((RENDER_W - lw) / 2 - 4, ly, lw + 8, 13);
+      r.drawTextShadow((RENDER_W - lw) / 2, ly + 3, ln, 0xffe8e8e8, 2);
+    });
+    r.storyBottom = top + 18 + lines.length * 16;
+    if (frac >= 0) {
+      const bw = Math.min(160, RENDER_W - 32), bx = (RENDER_W - bw) / 2,
+        by = r.storyBottom + 3;
+      r.ctx.fillStyle = 'rgba(10,14,20,0.75)';
+      r.ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
+      r.ctx.fillStyle = 'rgba(255,210,64,0.95)';
+      r.ctx.fillRect(bx, by, Math.round(bw * Math.max(0, Math.min(1, frac))), 4);
+      r.storyBottom = by + 6;
+    }
+  } else {
+    r.storyBottom = top + 15;
   }
 
   // Boss health bar (named + wide)
@@ -176,7 +202,7 @@ export function drawStoryHud(g: Game, r: Renderer) {
       const goal = s.phase === 'goal' ? ch.goals[s.goal] : null;
       const name = goal?.bossName ?? 'BOSS';
       const nw = r.textWidth(name, 2);
-      const by = 52;
+      const by = r.storyBottom > 0 ? r.storyBottom + 8 : 52;
       r.drawTextShadow((RENDER_W - nw) / 2, by, name, 0xffff6040, 2);
       const bw = 220, bx = (RENDER_W - bw) / 2, barY = by + 16;
       r.ctx.fillStyle = 'rgba(8,4,4,0.80)';
@@ -190,7 +216,10 @@ export function drawStoryHud(g: Game, r: Renderer) {
 
 // Recent event feed, top-left under the HP bar
 export function drawMessages(g: Game, r: Renderer) {
-  let y = 88;
+  // Portrait phones stack the left column lower (rotate banner + story
+  // plates), so the feed starts below the HUD column instead of on top of it.
+  const port = g.touchDevice && RENDER_W < 480;
+  let y = port ? r.hudColBottom + 12 : 88;
   for (const m of g.messages) {
     r.drawTextShadow(16, y, m.text, m.color, 2);
     y += 20;

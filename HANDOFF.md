@@ -422,6 +422,21 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     (reconnect tokens, delta/adaptive snapshots, Cloudflare Worker/DO lobby
     + TURN credential scaffold — deployment needs credentials) and
     perf/polish items from P2.
+25. **In-game menu replaces the pause button** — ✅ done (user request).
+    The touch `❚❚` pause button is gone; the HUD now has a `MENU` button
+    (top centre) and `P`/Esc/gamepad Start all open the same DOM overlay
+    (`#pause-menu`, dimmed above the running game) with RESUME and
+    SETTINGS. `game.onPauseChange` callback drives the UI so every pause
+    path (button, key, lock loss, blur, gamepad) shows it. Settings moved
+    out of the main menu into a shared `#settings-pop` overlay that both
+    the main menu and the pause menu open, so settings can be changed
+    mid-run (they apply live). Touch buttons hide while the menu is open;
+    the old canvas "PAUSED" text was removed (the overlay owns that
+    moment). Portrait HUD stacking: the DOM rotate banner owns the top
+    strip (`renderer.hudInset`), story plates wrap long objective labels,
+    the HP/stats column and message feed stack below them — no overlaps.
+    Covered by a smoke E2E check (open → settings → back → resume) and the
+    mobile suite (MENU button rects).
 
 ## 6. Conventions & gotchas
 
