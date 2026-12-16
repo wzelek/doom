@@ -1579,6 +1579,7 @@ export class Game {
   shoot() { shoot(this); }
   beginCampaign() { startCampaign(this); }
   retryChapter() { retryChapter(this); }
+  isPhotoreal(): boolean { return !!this.world?.usingPhotoreal(); }
   applyEnemyDamage(idx: number, dmg: number, byId: number, fx?: number, fy?: number) {
     applyEnemyDamage(this, idx, dmg, byId, fx, fy);
   }

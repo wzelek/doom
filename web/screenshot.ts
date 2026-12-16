@@ -96,7 +96,13 @@ async function main() {
 
   console.log('Loading game...');
   await page.goto('http://localhost:8932/?t=' + Date.now(), { waitUntil: 'networkidle0', timeout: 60000 });
-  await sleep(1500);
+  for (let i = 0; i < 120; i++) {
+    const ready = await page.evaluate(() => (window as any).PHOTOREAL_BUILD !== true ||
+      (window as any).isPhotoreal?.() === true);
+    if (ready) break;
+    await sleep(100);
+  }
+  await sleep(300);
   console.log('HTML head:', (await page.content()).slice(0, 300));
 
   const initCheck = await page.evaluate(() => ({

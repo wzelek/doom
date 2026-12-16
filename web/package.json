@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build && node scripts/inline.mjs",
+    "build:lite": "tsc && LITE=1 vite build && node scripts/inline.mjs",
     "preview": "vite preview",
     "test:unit": "node scripts/unit-test.mjs"
   },

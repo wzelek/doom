@@ -1,11 +1,11 @@
 # Doomcraft — 3D FPS (Three.js web + Android)
 
-A classic Doom-style FPS with a **chunky pixel-art look**, built from scratch in TypeScript:
+A classic Doom-style FPS with a **chunky pixel-art HUD** over a real-time 3D world, built from scratch in TypeScript:
 
-- **Web / TypeScript + Three.js** (Vite) — real-time 3D: perspective walls, sky dome, billboard sprites. **Play in the browser: https://wzelek.github.io/doom/**
+- **Web / TypeScript + Three.js** (Vite) — real-time 3D: perspective walls, HDRI sky dome, PBR materials, billboard sprites. **Play in the browser: https://wzelek.github.io/doom/**
 - **Android** — the same build wrapped in Capacitor; debug APK produced by CI on every push
 
-No external asset libraries — textures, mobs and sounds are all generated procedurally in code; three.js is the only rendering dependency.
+The full build embeds CC0 **Poly Haven HDRI + ambientCG PBR textures** for a photoreal environment; sprites, mobs, HUD and audio remain procedurally generated in code. A lite build (`LITE=1`) drops the embedded assets and keeps the small procedural fallback. Three.js is the only runtime rendering dependency.
 
 ## 📸 Screenshots
 
@@ -24,8 +24,9 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 
 - **Three.js 3D rendering** — perspective wall cubes, sky dome with sun and drifting clouds, billboard sprites with true depth occlusion and ground shadows, **day/night cycle** (240 s: warm noon → deep blue night with dim moonlight; cheap per-frame grading, no re-bake), **subtle bloom** on sun/lava/plasma/muzzle flash, **animated lava flow**, **rain storms** on a 5-minute cycle (streaks around the camera, storm grading, lightning with delayed thunder)
 - **Realistic world lighting** — PBR materials (roughness/metalness per surface), image-based ambient light baked from the sky itself (PMREM environment map), warm sun with baked soft PCF shadows, distance fog, ACES filmic tone mapping, anisotropic filtering
+- **Photoreal CC0 environment (full build)** — embedded 2K Poly Haven `kloofendal_48d_partly_cloudy_puresky` HDRI drives the sky dome and PMREM ambient lighting; ambientCG CC0 PBR sets (colour + normal + roughness) texture walls (bricks, paving stone, metal, wood, grass hedges), photo grass floor and vegetation (bark, moss, rock); assets load asynchronously and patch the procedural scene in place; `npm run build:lite` swaps in a tiny procedural-only bundle
 - **64×64 open world** — four districts around a central plaza: brick fortress, lava fields, hedge-maze forest, industrial yard; ring corridor along the border; ~3100 walkable cells
-- **Organic vegetation** — real low-poly 3D trees, pines, bushes, rocks and flowers (flat-shaded instanced geometry, solid trunks with connectivity-checked placement; collision hugs the visible bark instead of the whole grid cell) — no flat cube bushes
+- **Organic vegetation** — instanced 3D trees, pines, bushes, rocks and flowers with per-instance tint variation and CC0 bark/moss/rock PBR maps in the full build; solid trunks with connectivity-checked placement; collision hugs the visible bark instead of the whole grid cell — no flat cube bushes
 - **15 wall types** — stone, brick, metal, planks, sandstone, bars, door, cobble, mossy cobble, log, animated lava, hedges, plus **procedurally scattered obstacles** (crates, chiselled blocks, barricades) placed deterministically with a connectivity guarantee
 - **Story campaign** — 5 chapters across all districts (fortress, forest, foundry, caldera, plaza), 3 named bosses (PROTOTYPE-9, ASH TYRANT, MATKA), goal types (survive timer, kill quota, reach beacons, boss fights), radio dialogue feed, chapter HUD with objective progress and a boss health bar, goal-level checkpoints on death, campaign progress persisted in `localStorage` (menu shows the current chapter / replay after completion)
 - **13 cute critters, endless horde** — bunny, kitty, puppy, chick, piglet, hamster, panda, koala, penguin, fennec fox, owl, frog, red panda; **continuous spawn director**: monsters trickle in forever (no fixed roster to clear) and the pace ramps up the longer you survive; weapons/meds/ammo flow in the same way. Spawns land far from players and out of their sight, a spotting critter wakes the neighbourhood, every kill pops into a fountain of blood + fur, and after the opening minutes a giant **elite** critter (4x HP, hits harder, 1.7x size) joins the bursts — putting it down drops loot
@@ -35,7 +36,7 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 - **Projectiles** — rockets and plasma bolts with collision; rockets splash players in deathmatch
 - **Pickups** — health, armor, per-weapon ammo (bullets, shells, belts, rockets, cells, BFG cores — each with its own crate sprite), guns (bobbing sprites); a director keeps the stash flowing: taken items are replaced over time, faster as the game runs. New treats: **coins** (counter in the HUD), pink **crystals** (full heal + 20 s invulnerability with a banner and a pink screen border) and blue **diamonds** — five of them earn a **nova blast**: press `X` (desktop) or the NVA button (touch, right corner) to kill everything within 10 m; in multiplayer the host applies the blast
 - **Object physics** — crowd separation (overlapping mobs push each other apart so the horde reads as a crowd), directional hit knockback (hits shove mobs away from the source; elites resist, killing blows don't shove), blast shoves and momentum movement
-- **Baked terrain floor** — per-cell grass tint, dirt/gravel/moss patches, wall-contact shadow ramps; distance fog towards the horizon haze
+- **Baked terrain floor** — per-cell grass tint, dirt/gravel/moss patches, wall-contact shadow ramps and a photo-grass base with normal/roughness maps in the full build; distance fog towards the horizon haze
 - **Procedural audio** — gunshots, hits, deaths, pickups; **positional mixing**: critter deaths, explosions, remote gunshots and enemy melee growls pan between your ears and fade with distance (stereo panner + listener transform); **ambient layers**: district crossfades (wind / lava rumble / machine hum) + a night drone, plus **adaptive music** (a pentatonic pulse that rises with nearby critters and low HP)
 - **HUD** — HP, armor, ammo, coins/gem progress, nova readiness, kills/frags, wave counter, FPS, pixel-font bitmap text; invulnerability banner during crystal time; minimap shows vegetation and monsters
 - **Robust controls** — auto-pause on focus loss, no stuck keys, Esc pauses via pointer-lock loss; **fullscreen mode** (menu button or `F` — drops the browser bar; phones auto-enter on game start); **settings panel** with persisted mouse/touch/gamepad sensitivity, invert-Y, FOV (55-100°), graphics quality presets (LOW/MED/HIGH — shadow map size, bloom, direct render path on LOW) and rebindable keys (click a binding, press a key; collisions swap); **gamepad support** (standard layout: sticks move/look, RT fire, LT sprint, LB/RB weapon cycle, X nova, A confirm/respawn, Start pause, Back scoreboard); touch controls + fullscreen aspect handling on phones (portrait and landscape, no letterboxing); **dynamic resolution** — struggling phones trade internal pixels for a smooth frame rate automatically
@@ -57,13 +58,17 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 ```bash
 cd web
 npm install
-npm run dev      # dev server
-npm run build    # production build in dist/ (single self-contained index.html)
+npm run dev        # dev server
+npm run build      # full build: embeds CC0 HDRI + PBR assets (~16 MB index.html)
+npm run build:lite # procedural-only fallback (~0.8 MB index.html)
+python3 scripts/build-assets.py  # regenerate src/assets-data.ts (curl, unzip, ImageMagick)
 ```
 
 The build inlines the JS/CSS bundle into `dist/index.html`, so you can open
 that file directly (double-click, `file://`, USB stick) — no HTTP server or
-CORS setup needed.
+CORS setup needed. The lite build keeps every gameplay feature and the
+procedural sky/wall/floor/vegetation look; the full build upgrades the
+environment to embedded CC0 photographic assets.
 
 ### Multiplayer
 
@@ -189,6 +194,9 @@ web/               # The game (TypeScript + Vite + Three.js) + Capacitor Android
 ├── src/
 │   ├── types.ts       # constants, weapon/critter stats, render resolution
 │   ├── textures.ts    # procedural texture atlas + 13 critter sprites
+│   ├── assets.ts      # decodes embedded HDRI + PBR texture sets
+│   ├── assets-data.ts # GENERATED base64 CC0 payloads (full build)
+│   ├── assets-lite-data.ts # empty stub swapped in by LITE=1 build
 │   ├── map.ts         # 64×64 world generator, props, spawn tables, validation
 │   ├── scene3d.ts     # three.js world: PBR walls, sky, floor, vegetation, sprites
 │   ├── renderer.ts    # 2D HUD overlay: pixel font, bars, minimap
@@ -197,13 +205,18 @@ web/               # The game (TypeScript + Vite + Three.js) + Capacitor Android
 │   ├── mp.ts          # multiplayer: queue, snapshots, host/client handlers
 │   ├── directors.ts   # horde/pickup directors, elite + loot rules
 │   ├── screens.ts     # end screens, message feed, roster, scoreboard
+│   ├── story.ts       # 5-chapter campaign, bosses, goals, checkpoints
+│   ├── settings.ts    # persisted settings + keybinds
+│   ├── gamepad.ts     # standard gamepad mapping + deadzone
 │   ├── game.ts        # game loop, world state, directors, damage bookkeeping
 │   ├── net.ts         # WebRTC data-channel transport
 │   ├── player.ts      # player state
 │   ├── sound.ts       # procedural WebAudio SFX
 │   ├── touch.ts       # mobile controls
 │   └── main.ts        # canvas wiring, menus, mode picker, aspect handling
-├── scripts/         # mp-test / dm-test / survival-test (E2E), smoke
+├── test/unit.ts     # zero-dependency unit checks (esbuild + node)
+├── scripts/         # mp/dm/survival/smoke/mobile/stress/longrun E2E + asset builder
+├── vite.config.ts   # LITE=1 asset-stub swap plugin
 ├── android/         # Capacitor Android project
 ├── screenshot.ts    # Puppeteer screenshot generator
 └── screenshots/     # README screenshots
@@ -214,20 +227,29 @@ web/               # The game (TypeScript + Vite + Three.js) + Capacitor Android
 
 ### Three.js scene
 The whole map lives in a real 3D scene (`web/src/scene3d.ts`):
-1. **Walls** — one `InstancedMesh` of 1×1×1 textured cubes per wall type, with
+1. **Walls** — one `InstancedMesh` of 1×1×1 cubes per wall type, with
    per-cell brightness variation baked into instance colors; PBR materials
-   (metal/grate get metallic sheen, stone/wood stay rough)
-2. **Lighting** — the sky canvas is baked into a PMREM environment map
-   (`scene.environment`), so every PBR surface picks up sky-blue ambient;
-   warm directional sun + hemisphere fill on top
-3. **Sky** — equirectangular canvas gradient (sun + horizon haze) on a
-   back-side sphere, plus two scrolling cloud-band cylinders
+   (metal/grate get metallic sheen, stone/wood stay rough). Once the embedded
+   CC0 textures decode, each wall type gets its colour + normal + roughness
+   maps (lava stays unlit animated; lite build keeps procedural embossed maps)
+2. **Lighting** — the full build loads a 2K Poly Haven HDRI, uses it as the
+   sky background and bakes it into a PMREM environment map
+   (`scene.environment`) so every PBR surface picks up photographic sky
+   ambient; a warm directional sun (aimed to match the HDRI's sun) + hemisphere
+   fill sit on top. Lite / failed decode keeps the procedural sky canvas PMREM
+3. **Sky** — full build swaps the equirect HDRI onto the back-side sky sphere
+   (procedural cloud bands hidden because the HDRI has real clouds), still
+   graded by the day/night cycle; lite keeps the canvas gradient + two
+   scrolling cloud-band cylinders
 4. **Floor** — a single baked 2048² terrain texture (grass tints, dirt/gravel/
-   moss patches, wall-contact AO, two-octave grain pass), anisotropic
-   filtering, linear fog towards the horizon haze
-5. **Vegetation** — instanced low-poly flora: cylinder trunks, icosahedron
-   broadleaf crowns, cone pines, squashed bushes, dodecahedron rocks, flower
-   tufts; all flat-shaded with per-instance color jitter, trunk shadows baked
+   moss patches, wall-contact AO) repainted with tiled CC0 photo grass plus
+   normal/roughness maps in the full build, anisotropic filtering, linear fog
+   towards the horizon haze
+5. **Vegetation** — instanced flora: cylinder trunks, icosahedron broadleaf
+   crowns, cone pines, squashed bushes, dodecahedron rocks, flower tufts, all
+   with per-instance tint jitter and trunk/blob shadows; the full build maps
+   CC0 bark (`Bark016`), moss (`Moss002`) and rock (`Rock058`) colour/normal/
+   roughness textures onto them
 6. **Sprites** — pooled `THREE.Sprite` billboards (enemies, projectiles,
    pickups, remote players) with alpha cutout, per-entity HP bars and blob
    shadows; particles in one `THREE.Points` cloud
@@ -235,8 +257,8 @@ The whole map lives in a real 3D scene (`web/src/scene3d.ts`):
    flash adds a brief point light
 8. **HD pass** — the 3D layer renders at 1024×768 (2× the HUD) with MSAA,
    ACES filmic tone mapping and soft PCF sun shadows; the level is static so
-   the 4096² shadow map is baked once. Wall/floor textures get a luminance
-   emboss pass ("chiselled" block relief) on top of the pixel art
+   the 4096² shadow map is baked once (re-armed after the HDRI swaps the sun
+   position)
 
 ### Retro pipeline
 The game stacks a WebGL canvas under a transparent 2D HUD canvas, both
@@ -246,8 +268,14 @@ scene inside the same retro frame. On phones the internal resolution follows
 the device aspect ratio (`setRenderAspect` + `relayout`), so nothing is
 stretched or letterboxed.
 
-### Procedural Textures
-All textures are generated mathematically in code on a 16×16 logical grid (8px blocks):
+### Procedural Textures & CC0 Assets
+The full build upgrades the environment with embedded CC0 assets
+(`src/assets-data.ts`, generated by `scripts/build-assets.py`): Poly Haven
+`kloofendal_48d_partly_cloudy_puresky` HDRI and ambientCG 1K PBR sets
+(`Bricks105`, `Grass005`, `WoodFloor051`, `Metal046B`, `PavingStones070`,
+`Bark016`, `Moss002`, `Rock058`). Everything else stays generated in code on
+a 16×16 logical grid (8px blocks), and the lite build uses this procedural
+path for walls/sky/floor too:
 - **Walls**: stone noise, brick patterns, riveted metal, planks, cobble, animated lava
 - **Critters**: 13 chunky pixel animals (bunny, kitty, puppy, chick, piglet,
   hamster, panda, koala, penguin, fennec, owl, frog, red panda) with 2-frame
@@ -255,6 +283,8 @@ All textures are generated mathematically in code on a 16×16 logical grid (8px 
 - **Pickups**: heart, chestplate, ammo crates (bullets/shells/belts/rockets/
   cells/BFG), guns, coin, pink crystal, blue diamond; projectiles: rocket,
   plasma ball
+- **Audio**: all gunshots, hits, ambience and adaptive music are synthesized
+  with WebAudio
 
 ### Enemy AI
 - **Detection**: raycast check from enemy to player; a spotting critter wakes
@@ -276,6 +306,13 @@ No fixed monster/pickup counts — two directors run on game time:
 ## 📝 License
 
 Public Domain — do whatever you want.
+
+Embedded full-build environment assets are **CC0** (no attribution required):
+[Poly Haven](https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky)
+`kloofendal_48d_partly_cloudy_puresky` HDRI, and
+[ambientCG](https://ambientcg.com/) materials `Bricks105`, `Grass005`,
+`WoodFloor051`, `Metal046B`, `PavingStones070`, `Bark016`, `Moss002`,
+`Rock058`.
 
 ## 🎮 Quick Play
 

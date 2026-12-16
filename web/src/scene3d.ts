@@ -17,7 +17,9 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   RENDER_W, RENDER_H, TEX_SIZE, PI,
-  WALL_LAVA, WALL_METAL, WALL_GRATE, WALL_CRATE,
+  WALL_STONE, WALL_BRICK, WALL_METAL, WALL_WOOD, WALL_CONCRETE, WALL_GRATE,
+  WALL_DOOR, WALL_CORNER_OUT, WALL_CORNER_IN, WALL_TALL, WALL_LAVA,
+  WALL_CRATE, WALL_BLOCK, WALL_BARRICADE, WALL_HEDGE,
   TEX_WALL_BASE, TEX_ENEMY_BASE, TEX_PICKUP_BASE,
   TEX_PROJ_BASE, TEX_FLOOR_BASE, TEX_PLAYER_BASE,
   ENEMY_SCALE, ENTITY_DYING, ENTITY_DEAD, ENTITY_WALKING, MAP_W, MAP_H,
@@ -28,6 +30,8 @@ import { Enemy, Projectile, Pickup, Particle } from './entities.js';
 import { WALL_MAP, PROPS } from './map.js';
 import { gTextures } from './textures.js';
 import { settings, QUALITY_LOW, QUALITY_MED } from './settings.js';
+import { loadPhotorealAssets } from './assets.js';
+import type { PhotoAssets, PhotoTexSet } from './assets.js';
 
 // Sky / fog palette
 const SKY_TOP = [64, 122, 224], SKY_MID = [126, 178, 240];
@@ -172,6 +176,26 @@ const WALL_PBR: Record<number, [number, number]> = {
   [WALL_CRATE]: [0.88, 0.0],
 };
 
+// Photoreal material assignment per wall type: [texture set, uv repeat, tint]
+// (lava keeps its animated procedural shader; every solid type gets a CC0
+// PBR set with normal + roughness maps once assets finish loading).
+const WALL_PHOTO: Record<number, [string, number, number]> = {
+  [WALL_STONE]: ['PavingStones070', 2, 0xd8d4cc],
+  [WALL_BRICK]: ['Bricks105', 2, 0xffffff],
+  [WALL_METAL]: ['Metal046B', 2, 0xb9c2ce],
+  [WALL_WOOD]: ['WoodFloor051', 2, 0xffffff],
+  [WALL_CONCRETE]: ['PavingStones070', 2, 0xe8dfc8],
+  [WALL_GRATE]: ['Metal046B', 3, 0x8f96a2],
+  [WALL_DOOR]: ['WoodFloor051', 1, 0xd4b384],
+  [WALL_CORNER_OUT]: ['PavingStones070', 2, 0xbcb8b0],
+  [WALL_CORNER_IN]: ['PavingStones070', 2, 0x9fb083],
+  [WALL_TALL]: ['WoodFloor051', 2, 0x9c744c],
+  [WALL_CRATE]: ['WoodFloor051', 2, 0xdcc49a],
+  [WALL_BLOCK]: ['PavingStones070', 2, 0xcfd4dc],
+  [WALL_BARRICADE]: ['WoodFloor051', 2, 0xc4a678],
+  [WALL_HEDGE]: ['Grass005', 2, 0x8fb87a],
+};
+
 interface HpBar {
   sprite: THREE.Sprite;
   cv: HTMLCanvasElement;
@@ -189,6 +213,14 @@ export class World3D {
   private lavaLights: THREE.PointLight[] = [];
   private cloudTex1: THREE.CanvasTexture;
   private cloudTex2: THREE.CanvasTexture;
+  private cloudMeshes: THREE.Mesh[] = [];
+  // Photoreal upgrade: materials built before assets load are patched in place
+  private wallMats: { mat: THREE.MeshStandardMaterial; type: number }[] = [];
+  private vegMats: { mat: THREE.MeshStandardMaterial; set: string; repeat: number;
+                     normalScale: number }[] = [];
+  private floorMat: THREE.MeshStandardMaterial | null = null;
+  private photoTexCache = new Map<string, THREE.Texture>();
+  private photoreal = false;
   // day/night grading handles (setDayNight tints these per frame)
   private skyMat: THREE.MeshBasicMaterial;
   private cloudMats: THREE.MeshBasicMaterial[] = [];
@@ -318,6 +350,7 @@ export class World3D {
       m.frustumCulled = false;
       m.renderOrder = order;
       this.scene.add(m);
+      this.cloudMeshes.push(m);
       this.cloudMats.push(m.material as THREE.MeshBasicMaterial);
     };
     band(this.cloudTex1, 250, 35, 360, 0.85, -2);
@@ -346,6 +379,135 @@ export class World3D {
 
     this.applyQuality(settings.quality);
     this.buildPools(enemyCount, pickupCount, remoteCount);
+    // Swap the procedural sky/terrain/walls to the embedded CC0 HDRI + PBR
+    // sets asynchronously; until (or unless) it resolves the procedural
+    // scene renders unchanged (also the lite build's fallback path).
+    void this.loadPhotoreal();
+  }
+
+  // ---- photoreal asset upgrade ------------------------------------------------
+
+  private async loadPhotoreal() {
+    let assets: PhotoAssets;
+    try {
+      assets = await loadPhotorealAssets(this.maxAniso);
+    } catch {
+      return; // lite build / decode failure: keep procedural look
+    }
+    if (!this.renderer) return;
+    const { hdr, materials } = assets;
+
+    // Sky dome: replace the canvas sky with the HDRI equirect map, tinted by
+    // the same day/night cycle; procedural cloud bands are hidden (HDRI has
+    // real clouds). Environment lighting is baked from the same HDRI.
+    const skyHdr = hdr.clone();
+    skyHdr.flipY = true; // DataTexture row 0 (zenith) -> sphere UV top
+    skyHdr.needsUpdate = true;
+    this.skyMat.map = skyHdr;
+    this.skyMat.color.setRGB(1, 1, 1);
+    this.skyMat.needsUpdate = true;
+    for (const m of this.cloudMeshes) m.visible = false;
+    try {
+      const pmrem = new THREE.PMREMGenerator(this.renderer);
+      const env = pmrem.fromEquirectangular(hdr).texture;
+      this.scene.environment = env;
+      pmrem.dispose();
+    } catch { /* keep procedural environment */ }
+
+    // Sun direction derived from the HDRI brightest elevation/azimuth
+    // (x≈+0.365, y≈+0.93, z≈+0.034) so cast shadows agree with the sky.
+    this.sun.position.set(MAP_W / 2 + 36.5, 93, MAP_H / 2 + 3.4);
+    this.renderer.shadowMap.needsUpdate = true;
+
+    // Walls: swap per-type materials onto their matching CC0 PBR set
+    for (const { mat, type } of this.wallMats) {
+      const def = WALL_PHOTO[type];
+      if (!def) continue;
+      const set = materials[def[0]];
+      if (!set) continue;
+      [mat.map, mat.normalMap, mat.roughnessMap] = this.photoSet(set, def[0], def[1]);
+      mat.normalScale.set(0.85, 0.85);
+      mat.color.setHex(def[2]);
+      mat.roughness = 1; // roughnessMap carries the values
+      mat.metalness = type === WALL_METAL || type === WALL_GRATE
+        ? 0.62 : (WALL_PBR[type]?.[1] ?? 0.02);
+      mat.needsUpdate = true;
+    }
+
+    // Vegetation: bark / leaf / rock PBR sets on the instanced trees & rocks
+    for (const { mat, set, repeat, normalScale } of this.vegMats) {
+      const ts = materials[set];
+      if (!ts) continue;
+      const [map, nrm, rgh] = this.photoSet(ts, set, repeat);
+      mat.map = map;
+      mat.normalMap = nrm;
+      mat.roughnessMap = rgh;
+      mat.normalScale.set(normalScale, normalScale);
+      mat.roughness = 1;
+      mat.needsUpdate = true;
+    }
+
+    // Ground: repaint the baked terrain canvas with real grass tiling under
+    // the existing patches / wall-contact AO, plus normal + roughness maps.
+    const grass = materials.Grass005;
+    if (grass && this.floorMat) {
+      const cv = this.paintFloorCanvas(assets.grassImage);
+      const ftex = this.photoCanvasTex(cv, 8);
+      ftex.repeat.set(1, 1);
+      const [nrm, rgh] = this.photoPair(grass, 'Grass005', 16, false);
+      this.floorMat.map = ftex;
+      this.floorMat.normalMap = nrm;
+      this.floorMat.roughnessMap = rgh;
+      this.floorMat.normalScale.set(0.7, 0.7);
+      this.floorMat.roughness = 1;
+      this.floorMat.needsUpdate = true;
+    }
+
+    this.photoreal = true;
+  }
+
+  private photoTex(base: THREE.Texture, key: string, repeat: number,
+                    srgb: boolean): THREE.Texture {
+    const cacheKey = key + ':' + repeat + ':' + (srgb ? 'c' : 'x');
+    let t = this.photoTexCache.get(cacheKey);
+    if (!t) {
+      t = base.clone();
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.repeat.set(repeat, repeat);
+      t.anisotropy = Math.min(8, this.maxAniso);
+      t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      t.needsUpdate = true;
+      this.photoTexCache.set(cacheKey, t);
+    }
+    return t;
+  }
+
+  private photoSet(set: PhotoTexSet, key: string, repeat: number):
+      [THREE.Texture, THREE.Texture, THREE.Texture] {
+    return [
+      this.photoTex(set.color, key + ':color', repeat, true),
+      this.photoTex(set.normal, key + ':normal', repeat, false),
+      this.photoTex(set.rough, key + ':rough', repeat, false),
+    ];
+  }
+
+  private photoPair(set: PhotoTexSet, key: string, repeat: number, srgb: boolean):
+      [THREE.Texture, THREE.Texture] {
+    return [
+      this.photoTex(set.normal, key + ':normal', repeat, srgb),
+      this.photoTex(set.rough, key + ':rough', repeat, false),
+    ];
+  }
+
+  private photoCanvasTex(cv: HTMLCanvasElement, aniso: number): THREE.CanvasTexture {
+    const t = new THREE.CanvasTexture(cv);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.anisotropy = Math.min(aniso, this.maxAniso);
+    t.minFilter = THREE.LinearMipmapLinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.generateMipmaps = true;
+    return t;
   }
 
   // Horizontal FOV (degrees) -> vertical camera FOV for the current aspect.
@@ -414,6 +576,7 @@ export class World3D {
             map: tex, roughness: pbr[0], metalness: pbr[1],
           });
       if (isLava) { this.lavaTex = tex; this.lavaMat = mat as THREE.MeshBasicMaterial; }
+      else this.wallMats.push({ mat: mat as THREE.MeshStandardMaterial, type });
       const im = new THREE.InstancedMesh(box, mat, count);
       let i = 0;
       for (let y = 0; y < MAP_H; y++)
@@ -493,12 +656,41 @@ export class World3D {
   // Bake the whole floor into one texture: per-cell grass tint + dirt/gravel/
   // moss patches + wall-contact shadow edges. 32 px per cell -> 2048x2048.
   private buildFloor() {
+    const cv = this.paintFloorCanvas();
+    // flipY = true (default): canvas row 0 (map north) lands at v=1, which the
+    // -90 deg X rotation points at -z -> the z=0 (north) edge of the plane
+    const ftex = this.mkTex(cv, true, false, 8);
+    this.floorMat = new THREE.MeshStandardMaterial({
+      map: ftex, roughness: 0.96, metalness: 0,
+    });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(MAP_W, MAP_H), this.floorMat);
+    floor.rotation.x = -PI / 2;
+    floor.position.set(MAP_W / 2, 0, MAP_H / 2);
+    floor.receiveShadow = true;
+    this.scene.add(floor);
+  }
+
+  // Bake the whole floor into one 2048x2048 texture: base grass (procedural
+  // pixel tile or, when `baseImg` is supplied, tiled CC0 grass photo) plus
+  // per-cell terrain patches, brightness variation and wall-contact shadows.
+  private paintFloorCanvas(baseImg?: HTMLImageElement): HTMLCanvasElement {
     const CELL = 32;
     const cv = document.createElement('canvas');
     cv.width = MAP_W * CELL; cv.height = MAP_H * CELL;
     const ctx = cv.getContext('2d')!;
-    ctx.imageSmoothingEnabled = false;
-    const grass = texCanvas(gTextures[TEX_FLOOR_BASE]);
+    ctx.imageSmoothingEnabled = !!baseImg;
+    if (baseImg) {
+      ctx.imageSmoothingQuality = 'high';
+      const tile = CELL * 4; // 128px = 4m of terrain per tile
+      const imgTile = document.createElement('canvas');
+      imgTile.width = imgTile.height = tile;
+      const ictx = imgTile.getContext('2d')!;
+      ictx.imageSmoothingQuality = 'high';
+      ictx.drawImage(baseImg, 0, 0, tile, tile);
+      for (let y = 0; y < MAP_H * CELL; y += tile)
+        for (let x = 0; x < MAP_W * CELL; x += tile) ctx.drawImage(imgTile, x, y);
+    }
+    const grass = baseImg ? null : texCanvas(gTextures[TEX_FLOOR_BASE]);
     const wallAt = (x: number, y: number) =>
       x < 0 || x >= MAP_W || y < 0 || y >= MAP_H ? true : WALL_MAP[y][x] > 0;
     const aoDepth = CELL / 2.6; // shadow reaches this far into the cell
@@ -513,7 +705,7 @@ export class World3D {
     for (let cy = 0; cy < MAP_H; cy++) {
       for (let cx = 0; cx < MAP_W; cx++) {
         const px = cx * CELL, py = cy * CELL;
-        ctx.drawImage(grass, 0, 0, TEX_SIZE, TEX_SIZE, px, py, CELL, CELL);
+        if (grass) ctx.drawImage(grass, 0, 0, TEX_SIZE, TEX_SIZE, px, py, CELL, CELL);
         // terrain patch: dirt / gravel / moss island, otherwise plain grass
         const h = hash(cx, cy, 77);
         if (h < 0.08) { ctx.fillStyle = 'rgba(122,92,55,0.50)'; ctx.fillRect(px, py, CELL, CELL); }
@@ -535,43 +727,35 @@ export class World3D {
         if (wallAt(cx, cy + 1)) edge(px, py + CELL, px, py + CELL - aoDepth, px, py + CELL - aoDepth, CELL, aoDepth);
       }
     }
-    // Multi-octave grain: two tiled noise passes (fine + coarse) keep large
-    // lawns from reading as flat slabs once the floor is viewed up close.
-    const grainCv = (size: number, seed: number): HTMLCanvasElement => {
-      const n = document.createElement('canvas');
-      n.width = n.height = size;
-      const nctx = n.getContext('2d')!;
-      const nimg = nctx.createImageData(size, size);
-      for (let y = 0; y < size; y++)
-        for (let x = 0; x < size; x++) {
-          const v = 128 + (hash(x, y, seed) - 0.5) * 90;
-          const i = (y * size + x) * 4;
-          nimg.data[i] = nimg.data[i + 1] = nimg.data[i + 2] = v;
-          nimg.data[i + 3] = 255;
-        }
-      nctx.putImageData(nimg, 0, 0);
-      return n;
-    };
-    const fine = grainCv(256, 91), coarse = grainCv(128, 92);
-    ctx.globalCompositeOperation = 'overlay';
-    ctx.globalAlpha = 0.16;
-    for (let y = 0; y < MAP_H * CELL; y += 256)
-      for (let x = 0; x < MAP_W * CELL; x += 256) ctx.drawImage(fine, x, y);
-    ctx.globalAlpha = 0.12;
-    for (let y = 0; y < MAP_H * CELL; y += 512)
-      for (let x = 0; x < MAP_W * CELL; x += 512) ctx.drawImage(coarse, x, y, 512, 512);
-    ctx.globalCompositeOperation = 'source-over';
-    ctx.globalAlpha = 1;
-    // flipY = true (default): canvas row 0 (map north) lands at v=1, which the
-    // -90 deg X rotation points at -z -> the z=0 (north) edge of the plane
-    const ftex = this.mkTex(cv, true, false, 8);
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(MAP_W, MAP_H),
-      new THREE.MeshStandardMaterial({ map: ftex, roughness: 0.96, metalness: 0 }));
-    floor.rotation.x = -PI / 2;
-    floor.position.set(MAP_W / 2, 0, MAP_H / 2);
-    floor.receiveShadow = true;
-    this.scene.add(floor);
+    // Multi-octave grain (procedural path only; photo grass already has detail)
+    if (!baseImg) {
+      const grainCv = (size: number, seed: number): HTMLCanvasElement => {
+        const n = document.createElement('canvas');
+        n.width = n.height = size;
+        const nctx = n.getContext('2d')!;
+        const nimg = nctx.createImageData(size, size);
+        for (let y = 0; y < size; y++)
+          for (let x = 0; x < size; x++) {
+            const v = 128 + (hash(x, y, seed) - 0.5) * 90;
+            const i = (y * size + x) * 4;
+            nimg.data[i] = nimg.data[i + 1] = nimg.data[i + 2] = v;
+            nimg.data[i + 3] = 255;
+          }
+        nctx.putImageData(nimg, 0, 0);
+        return n;
+      };
+      const fine = grainCv(256, 91), coarse = grainCv(128, 92);
+      ctx.globalCompositeOperation = 'overlay';
+      ctx.globalAlpha = 0.16;
+      for (let y = 0; y < MAP_H * CELL; y += 256)
+        for (let x = 0; x < MAP_W * CELL; x += 256) ctx.drawImage(fine, x, y);
+      ctx.globalAlpha = 0.12;
+      for (let y = 0; y < MAP_H * CELL; y += 512)
+        for (let x = 0; x < MAP_W * CELL; x += 512) ctx.drawImage(coarse, x, y, 512, 512);
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+    }
+    return cv;
   }
 
   // ---- vegetation: instanced low-poly trees / pines / bushes / rocks / flowers
@@ -598,8 +782,19 @@ export class World3D {
       return im;
     };
 
+    // PBR vegetation materials: their CC0 maps are attached when the photoreal
+    // assets finish loading (the lite build keeps plain tinted surfaces).
+    const vegMat = (set: string, repeat: number, normalScale: number,
+                    color = 0xffffff, flatShading = false) => {
+      const mat = new THREE.MeshStandardMaterial({
+        color, roughness: 0.94, metalness: 0, flatShading,
+      });
+      this.vegMats.push({ mat, set, repeat, normalScale });
+      return mat;
+    };
+
     // trunks (shared by broadleaf + pine)
-    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6d4c33, roughness: 0.95, metalness: 0, flatShading: true });
+    const trunkMat = vegMat('Bark016', 2, 0.85);
     const trunks = instanced(new THREE.CylinderGeometry(0.09, 0.15, 1.15, 6), trunkMat, trees.length);
     if (trunks) {
       trees.forEach((p, i) => {
@@ -608,16 +803,16 @@ export class World3D {
         dummy.scale.set(p.s, p.s, p.s);
         dummy.updateMatrix();
         trunks.setMatrixAt(i, dummy.matrix);
-        const v = 0.85 + p.v * 0.3;
-        col.setRGB(0.42 * v, 0.30 * v, 0.20 * v);
+        const v = 0.82 + p.v * 0.34;
+        col.setRGB(v, v, v * 0.96);
         trunks.setColorAt(i, col);
       });
       trunks.instanceMatrix.needsUpdate = true;
       if (trunks.instanceColor) trunks.instanceColor.needsUpdate = true;
     }
 
-    // broadleaf canopies: two flat-shaded icosahedron blobs per tree
-    const leafMat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0, flatShading: true });
+    // broadleaf canopies: two icosahedron blobs per tree
+    const leafMat = vegMat('Moss002', 4, 1.0);
     const canopies = instanced(new THREE.IcosahedronGeometry(0.52, 1), leafMat, broad.length * 2);
     if (canopies) {
       let i = 0;
@@ -647,19 +842,19 @@ export class World3D {
     }
 
     // pines: two stacked cones
-    const pineMat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, flatShading: true });
+    const pineMat = vegMat('Moss002', 4, 0.9, 0xb0ccbc);
     const cones = instanced(new THREE.ConeGeometry(0.5, 1.25, 7), pineMat, pines.length * 2);
     if (cones) {
       let i = 0;
       for (const p of pines) {
-        const shade = 0.8 + p.v * 0.4;
+        const shade = 0.78 + p.v * 0.32;
         // lower skirt
         dummy.position.set(p.x, 0.98 * p.s, p.y);
         dummy.rotation.set(0, p.r, 0);
         dummy.scale.set(p.s * 1.12, p.s, p.s * 1.12);
         dummy.updateMatrix();
         cones.setMatrixAt(i, dummy.matrix);
-        col.setRGB(0.13 * shade, 0.30 * shade, 0.14 * shade);
+        col.setRGB(0.78 * shade, 0.92 * shade, 0.84 * shade);
         cones.setColorAt(i, col);
         i++;
         // upper spike
@@ -668,7 +863,7 @@ export class World3D {
         dummy.scale.set(p.s * 0.7, p.s * 0.82, p.s * 0.7);
         dummy.updateMatrix();
         cones.setMatrixAt(i, dummy.matrix);
-        col.setRGB(0.15 * shade, 0.34 * shade, 0.16 * shade);
+        col.setRGB(0.82 * shade, 0.96 * shade, 0.88 * shade);
         cones.setColorAt(i, col);
         i++;
       }
@@ -677,7 +872,7 @@ export class World3D {
     }
 
     // bushes: squashed icosahedron, varied greens
-    const bushMat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, flatShading: true });
+    const bushMat = vegMat('Moss002', 4, 0.9);
     const bushMesh = instanced(new THREE.IcosahedronGeometry(0.34, 1), bushMat, bushes.length);
     if (bushMesh) {
       bushes.forEach((p, i) => {
@@ -694,8 +889,8 @@ export class World3D {
     }
 
     // rocks: dodecahedron slabs, grey variation, random yaw
-    const rockMat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0.02, flatShading: true });
-    const rockMesh = instanced(new THREE.DodecahedronGeometry(0.3, 0), rockMat, rocks.length);
+    const rockMat = vegMat('Rock058', 2, 1.0);
+    const rockMesh = instanced(new THREE.DodecahedronGeometry(0.3, 1), rockMat, rocks.length);
     if (rockMesh) {
       rocks.forEach((p, i) => {
         dummy.position.set(p.x, 0.14 * p.s, p.y);
@@ -703,8 +898,8 @@ export class World3D {
         dummy.scale.set(p.s, p.s * 0.8, p.s);
         dummy.updateMatrix();
         rockMesh.setMatrixAt(i, dummy.matrix);
-        const v = 0.72 + p.v * 0.5;
-        col.setRGB(0.52 * v, 0.53 * v, 0.55 * v);
+        const v = 0.82 + p.v * 0.36;
+        col.setRGB(v, v * 0.98, v * 0.92);
         rockMesh.setColorAt(i, col);
       });
       rockMesh.instanceMatrix.needsUpdate = true;
@@ -741,13 +936,15 @@ export class World3D {
     }
   }
 
-  // Leafy green with per-prop hue jitter (some yellow-green, some deep)
+  // Leafy green with per-prop hue jitter (some yellow-green, some deep);
+  // near-white tints multiply the CC0 leaf texture instead of replacing it.
   private leafColor(col: THREE.Color, v: number, mul: number) {
     const t = v * 2 - 1; // -1..1
+    const s = 0.92 + t * 0.14;
     col.setRGB(
-      (0.20 + t * 0.10) * mul,
-      (0.44 + t * 0.10) * mul,
-      (0.14 + t * 0.04) * mul,
+      (s * 0.94 + t * 0.08) * mul,
+      (s * 1.04 + t * 0.04) * mul,
+      (s * 0.78) * mul,
     );
   }
 
@@ -855,6 +1052,10 @@ export class World3D {
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(RENDER_W * 2, RENDER_H * 2, false);
     this.composer.setSize(RENDER_W * 2, RENDER_H * 2);
+  }
+
+  usingPhotoreal(): boolean {
+    return this.photoreal;
   }
 
   // Day/night grading (P2 #12): cheap per-frame tint of sky dome, clouds, fog,
