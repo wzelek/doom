@@ -3,7 +3,7 @@
 // (CORS), so without this the game only runs from an HTTP server. With the
 // bundle inlined, dist/index.html works when opened directly from disk,
 // from a phone, or served anywhere.
-import { readFileSync, writeFileSync } from 'fs';
+import { readFileSync, writeFileSync, rmSync } from 'fs';
 import { join, dirname } from 'path';
 import { fileURLToPath } from 'url';
 
@@ -26,4 +26,8 @@ html = html.replace(/<link([^>]*)\brel="stylesheet"([^>]*)\bhref="([^"]+)"([^>]*
 });
 
 writeFileSync(htmlPath, html);
+// The hashed JS/CSS chunks are now embedded in index.html — drop the
+// duplicate assets directory so dist (and Capacitor's Android asset copy)
+// contains only the self-contained file instead of twice the bundle.
+if (inlined > 0) rmSync(join(dist, 'assets'), { recursive: true, force: true });
 console.log(`inlined ${inlined} asset(s) into dist/index.html`);

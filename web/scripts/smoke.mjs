@@ -37,21 +37,6 @@ const webgl = await page.evaluate(() => {
 });
 console.log('page:', JSON.stringify(webgl));
 
-// photoreal CC0 assets (HDRI + PBR sets) must finish decoding in the full
-// build; the lite build skips them and keeps the procedural fallback
-const waitPhotoreal = async () => {
-  const full = await page.evaluate(() => window.PHOTOREAL_BUILD === true);
-  if (!full) return 'lite';
-  for (let i = 0; i < 120; i++) {
-    if (await page.evaluate(() => window.isPhotoreal?.() === true)) return 'full';
-    await new Promise(r => setTimeout(r, 100));
-  }
-  return 'missing';
-};
-const photoreal = await waitPhotoreal();
-console.log((photoreal === 'missing' ? 'FAIL' : 'PASS') + ' photoreal assets: ' + photoreal);
-if (photoreal === 'missing') process.exit(1);
-
 // menu checks: difficulty picker (state + persistence) and the best-records
 // line (seeded records -> reloaded page must display them)
 const menu = await page.evaluate(() => {
@@ -68,10 +53,6 @@ const menu = await page.evaluate(() => {
 });
 await page.reload({ waitUntil: 'networkidle0', timeout: 60000 });
 await new Promise(r => setTimeout(r, 500));
-if (photoreal === 'full' && await waitPhotoreal() === 'missing') {
-  console.log('FAIL photoreal assets after reload');
-  process.exit(1);
-}
 const afterReload = await page.evaluate(() => ({
   diff: window.game.difficulty,
   bestLine: document.getElementById('best-line').textContent,

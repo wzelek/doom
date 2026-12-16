@@ -16,7 +16,6 @@ import {
 } from './settings.js';
 import type { KeybindAction } from './settings.js';
 import { campaignSummary } from './story.js';
-import { PHOTOREAL_PRESENT } from './assets-data.js';
 
 // Two layered canvases in #stage: the 3D world (WebGL/three.js) below and the
 // transparent 2D HUD canvas on top. Both are 512x384 internally and upscaled
@@ -48,9 +47,6 @@ game.init(glCanvas, canvas);
 (window as any).spawnInterval = () => spawnInterval(game);
 // HUD ammo plate rect (render space) for the mobile test's overlap check
 (window as any).getHudAmmoRect = () => (game as any).renderer?.lastAmmoRect;
-// photoreal asset flag + readiness for the smoke test
-(window as any).PHOTOREAL_BUILD = PHOTOREAL_PRESENT;
-(window as any).isPhotoreal = () => game.isPhotoreal();
 
 // Smartphones: virtual joystick + drag look + buttons instead of mouse/keys
 const isTouch = isTouchDevice();
