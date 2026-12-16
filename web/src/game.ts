@@ -29,6 +29,7 @@ import {
 import { generateAllTextures } from './textures.js';
 import { touch } from './touch.js';
 import { Net } from './net.js';
+import { settings } from './settings.js';
 
 interface Message { text: string; timer: number; color: number; }
 
@@ -171,17 +172,28 @@ export class Game {
     this.selectWeapon(ownedList[(i + 1) % ownedList.length]);
   }
 
-  // Mouse look: direct rotation in degrees, applied immediately
+  // Mouse look: direct rotation in degrees, applied immediately. Sensitivity
+  // and invert-Y come from the persisted settings (menu -> SETTINGS).
   onMouseMove(dx: number, dy = 0) {
     if (this.paused || !this.gameActive || this.deathScreen) return;
-    this.player.angle += dx * MOUSE_SENS;
+    this.player.angle += dx * settings.mouseSens;
     while (this.player.angle < 0) this.player.angle += 360;
     while (this.player.angle >= 360) this.player.angle -= 360;
-    // Vertical look (pixels of horizon shift), clamped
-    this.player.pitch -= dy * 0.25;
+    // Vertical look (pixels of horizon shift), clamped. The pitch factor
+    // scales with the same setting so changing sensitivity keeps the look
+    // ratio consistent; invert Y flips only the vertical axis.
+    const pitchScale = 0.25 * (settings.mouseSens / MOUSE_SENS);
+    this.player.pitch -= dy * pitchScale * (settings.invertY ? -1 : 1);
     const pitchLimit = RENDER_H / 3;
     if (this.player.pitch > pitchLimit) this.player.pitch = pitchLimit;
     if (this.player.pitch < -pitchLimit) this.player.pitch = -pitchLimit;
+  }
+
+  // Push render-side settings into the 3D world (called at init and whenever
+  // the settings panel changes FOV or quality).
+  applySettings() {
+    this.world?.setFov(settings.fov);
+    this.world?.applyQuality(settings.quality);
   }
 
   init(glCanvas: HTMLCanvasElement, hudCanvas: HTMLCanvasElement) {
@@ -199,6 +211,7 @@ export class Game {
     this.world.onThunder = () => {
       setTimeout(() => this.soundManager.playThunder(), 400 + Math.random() * 1200);
     };
+    this.applySettings();
   }
 
   // Enemy pool: MAX_ENEMIES slots; which ones are occupied depends on the mode
@@ -876,7 +889,8 @@ export class Game {
   update(dt: number) {
     // Touch look is consumed even while paused so deltas never accumulate
     if (touch.enabled && (touch.lookDX !== 0 || touch.lookDY !== 0)) {
-      this.onMouseMove(touch.lookDX, touch.lookDY);
+      const k = settings.touchSens;
+      this.onMouseMove(touch.lookDX * k, touch.lookDY * k);
       touch.lookDX = 0; touch.lookDY = 0;
     }
     // Net messages/snapshots flow even while paused (the world must not stall)

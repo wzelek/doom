@@ -160,6 +160,13 @@
       box-shadow: 0 0 10px rgba(220, 163, 39, 0.3);
     }
     .mplabel { font-size: 12px; letter-spacing: 1px; color: #3c6288; margin: 12px 0 4px; text-align: left; }
+    .setrange {
+      display: block;
+      width: 100%;
+      margin: 0 0 6px;
+      accent-color: #2e86e0;
+      cursor: pointer;
+    }
     #view-host textarea, #view-join textarea {
       width: 100%;
       height: 60px;
@@ -345,8 +352,30 @@
 
         <div class="mp-buttons mode-pick">
           <button id="btn-fs" class="mpbtn mode"><span class="fs-ico"></span>FULLSCREEN</button>
+          <button id="btn-settings" class="mpbtn mode">SETTINGS</button>
         </div>
         <p id="best-line" class="foot" style="text-align:center"></p>
+      </div>
+      <div id="view-settings" style="display:none">
+        <button id="btn-settings-back" class="mpbtn small">&#9664; BACK</button>
+        <p class="mplabel">MOUSE SENSITIVITY: <span id="set-mouse-val">0.16</span></p>
+        <input id="set-mouse" class="setrange" type="range" />
+        <p class="mplabel">TOUCH LOOK SENSITIVITY: <span id="set-touch-val">1.00x</span></p>
+        <input id="set-touch" class="setrange" type="range" />
+        <p class="mplabel">FIELD OF VIEW: <span id="set-fov-val">66&deg;</span></p>
+        <input id="set-fov" class="setrange" type="range" />
+        <p class="mplabel">GRAPHICS QUALITY:</p>
+        <div class="mp-buttons mode-pick">
+          <button id="q-low" class="mpbtn mode">LOW</button>
+          <button id="q-med" class="mpbtn mode">MEDIUM</button>
+          <button id="q-high" class="mpbtn mode">HIGH</button>
+        </div>
+        <div class="mp-buttons mode-pick">
+          <button id="set-invert" class="mpbtn mode">INVERT Y: OFF</button>
+        </div>
+        <div class="mp-buttons">
+          <button id="btn-settings-reset" class="mpbtn small">RESET DEFAULTS</button>
+        </div>
       </div>
       <div id="view-mp" style="display:none">
         <p class="mplabel">YOUR NAME: <input id="mp-name" value="PLAYER" maxlength="8" spellcheck="false"></p>
@@ -367,16 +396,22 @@
         </div>
         <p class="foot">CO-OP: endless horde together &middot; SURVIVAL: wave attacks &middot;
           DEATHMATCH: players vs players (first to 15 frags).<br>
-          Up to 8 players. Quick match: the host gets a short room code to share —
-          a public broker pairs the players, then everything runs peer-to-peer.</p>
+          Up to 8 players over the internet — no LAN needed. Quick match: the host
+          gets a short room code or invite link to share; a public broker pairs the
+          players, then everything runs peer-to-peer. Manual codes below work offline on a LAN.</p>
       </div>
       <div id="view-room-host" style="display:none">
         <button id="btn-room-host-back" class="mpbtn small">&#9664; BACK</button>
         <p class="mplabel">SHARE THIS ROOM CODE:</p>
         <p id="room-code" class="roomcode">······</p>
         <p id="room-mode" class="mplabel" style="text-align:center"></p>
-        <button id="btn-room-copy" class="mpbtn">COPY CODE</button>
-        <p class="mplabel">They press MULTIPLAYER &rarr; JOIN BY CODE and type it.<br>Anyone with the code can join.</p>
+        <div class="mp-buttons">
+          <button id="btn-room-copy" class="mpbtn">COPY CODE</button>
+          <button id="btn-room-invite" class="mpbtn primary">COPY INVITE LINK</button>
+        </div>
+        <p class="mplabel">Share the code or the invite link — anyone on the
+          internet can join (no LAN needed). They press MULTIPLAYER &rarr;
+          JOIN BY CODE and type it, or open the link directly.</p>
         <p id="room-host-status" class="mpstatus"></p>
       </div>
       <div id="view-room-join" style="display:none">

@@ -16,6 +16,12 @@ import { Player } from '../src/player.js';
 import { spawnInterval, hordeCap, applyElite } from '../src/directors.js';
 import type { Enemy } from '../src/entities.js';
 import { Enemy as EnemyCls, separateEnemies } from '../src/entities.js';
+import {
+  settings, sanitizeSettings, setSetting, resetSettings, SETTINGS_DEFAULT,
+  QUALITY_LOW, QUALITY_MED, QUALITY_HIGH,
+  MOUSE_SENS_MIN, MOUSE_SENS_MAX, TOUCH_SENS_MIN, TOUCH_SENS_MAX,
+  FOV_MIN, FOV_MAX,
+} from '../src/settings.js';
 
 let failures = 0;
 const ok = (name: string, cond: boolean, extra = '') => {
@@ -174,6 +180,35 @@ ok('RES_STEPS descend within (0,1]',
   d.reset(ax, ay, 0);
   d.takeDamage(999, ax - 1, ay); // lethal: no knockback on the killing blow
   ok('physics: killing blow skips knockback', d.knT === 0 && d.knX === 0);
+}
+
+// ---- settings: defaults survive, hostile storage values get clamped ----
+{
+  const d = sanitizeSettings(null);
+  ok('settings: null input falls back to defaults',
+    d.mouseSens === SETTINGS_DEFAULT.mouseSens && d.fov === SETTINGS_DEFAULT.fov &&
+    d.invertY === SETTINGS_DEFAULT.invertY && d.quality === SETTINGS_DEFAULT.quality);
+  const bad = sanitizeSettings({
+    mouseSens: 'x', touchSens: -5, invertY: 'yes', fov: 9999, quality: 77,
+  });
+  ok('settings: string/garbage fields fall back or clamp',
+    bad.mouseSens === SETTINGS_DEFAULT.mouseSens && bad.touchSens === TOUCH_SENS_MIN &&
+    bad.invertY === false && bad.fov === FOV_MAX && bad.quality === QUALITY_HIGH);
+  const low = sanitizeSettings({ mouseSens: 0, touchSens: 0, fov: 0, quality: -3 });
+  ok('settings: low values clamp to minimums',
+    low.mouseSens === MOUSE_SENS_MIN && low.touchSens === TOUCH_SENS_MIN &&
+    low.fov === FOV_MIN && low.quality === QUALITY_LOW);
+  ok('settings: NaN does not leak through',
+    sanitizeSettings({ mouseSens: NaN, fov: Infinity }).mouseSens === SETTINGS_DEFAULT.mouseSens &&
+    sanitizeSettings({ fov: Infinity }).fov === SETTINGS_DEFAULT.fov);
+  setSetting('fov', 500);
+  ok('settings: setSetting clamps live value', settings.fov === FOV_MAX);
+  setSetting('quality', QUALITY_MED);
+  ok('settings: quality persists in live object', settings.quality === QUALITY_MED);
+  resetSettings();
+  ok('settings: reset restores defaults',
+    settings.fov === SETTINGS_DEFAULT.fov && settings.quality === SETTINGS_DEFAULT.quality &&
+    settings.invertY === SETTINGS_DEFAULT.invertY);
 }
 
 if (failures > 0) {

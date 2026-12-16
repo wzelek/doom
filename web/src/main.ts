@@ -7,6 +7,12 @@ import { PROPS, PROP_SOLID } from './map.js';
 import { MODE_COOP, MODE_SURVIVAL, MODE_DM, MODE_NAMES, setRenderAspect,
   setRenderScale, getRenderSize,
   DIFF_EASY, DIFF_NORMAL, DIFF_NIGHTMARE } from './types.js';
+import {
+  settings, loadSettings, setSetting, resetSettings, sanitizeSettings,
+  QUALITY_LOW, QUALITY_MED, QUALITY_HIGH,
+  MOUSE_SENS_MIN, MOUSE_SENS_MAX, TOUCH_SENS_MIN, TOUCH_SENS_MAX,
+  FOV_MIN, FOV_MAX,
+} from './settings.js';
 
 // Two layered canvases in #stage: the 3D world (WebGL/three.js) below and the
 // transparent 2D HUD canvas on top. Both are 512x384 internally and upscaled
@@ -18,6 +24,7 @@ const canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
 const overlay = document.getElementById('overlay') as HTMLElement;
 
 keys.init();
+loadSettings();
 
 export const game = new Game();
 game.init(glCanvas, canvas);
@@ -109,7 +116,7 @@ const startGame = () => {
 // the multiplayer UI has its own handlers and must not be swallowed here.
 const inMpUi = (t: EventTarget | null) =>
   !!(t as HTMLElement | null)?.closest(
-    '.mpbtn, textarea, input, .roomcode, #view-mp, #view-host, #view-join, #view-room-host, #view-room-join');
+    '.mpbtn, textarea, input, .roomcode, #view-mp, #view-host, #view-join, #view-room-host, #view-room-join, #view-settings');
 overlay.addEventListener('click', (e) => {
   if (inMpUi(e.target)) return;
   startGame();
@@ -126,6 +133,7 @@ const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const views: Record<string, HTMLElement> = {
   main: $('view-main'), mp: $('view-mp'), host: $('view-host'), join: $('view-join'),
   'room-host': $('view-room-host'), 'room-join': $('view-room-join'),
+  settings: $('view-settings'),
 };
 const showView = (name: string) => {
   for (const k of Object.keys(views)) views[k].style.display = k === name ? 'block' : 'none';
@@ -182,6 +190,59 @@ diffButtons[DIFF_EASY].addEventListener('click', () => setDiff(DIFF_EASY));
 diffButtons[DIFF_NORMAL].addEventListener('click', () => setDiff(DIFF_NORMAL));
 diffButtons[DIFF_NIGHTMARE].addEventListener('click', () => setDiff(DIFF_NIGHTMARE));
 setDiff(diffSel);
+
+// ---- settings panel (persisted: sensitivity, invert Y, FOV, quality) ----
+const setMouse = $('set-mouse') as HTMLInputElement;
+const setTouch = $('set-touch') as HTMLInputElement;
+const setFov = $('set-fov') as HTMLInputElement;
+const invertBtn = $('set-invert') as HTMLButtonElement;
+const qualityButtons: Record<number, HTMLElement> = {
+  [QUALITY_LOW]: $('q-low'), [QUALITY_MED]: $('q-med'), [QUALITY_HIGH]: $('q-high'),
+};
+const syncSettingsUi = () => {
+  setMouse.value = String(settings.mouseSens);
+  setTouch.value = String(settings.touchSens);
+  setFov.value = String(settings.fov);
+  $('set-mouse-val').textContent = settings.mouseSens.toFixed(2);
+  $('set-touch-val').textContent = settings.touchSens.toFixed(2) + 'x';
+  $('set-fov-val').textContent = settings.fov + '\u00b0';
+  invertBtn.textContent = 'INVERT Y: ' + (settings.invertY ? 'ON' : 'OFF');
+  invertBtn.classList.toggle('sel', settings.invertY);
+  for (const k of Object.keys(qualityButtons))
+    qualityButtons[+k].classList.toggle('sel', +k === settings.quality);
+};
+const applyAndSync = () => {
+  syncSettingsUi();
+  game.applySettings();
+};
+setMouse.min = String(MOUSE_SENS_MIN); setMouse.max = String(MOUSE_SENS_MAX);
+setMouse.step = '0.01';
+setTouch.min = String(TOUCH_SENS_MIN); setTouch.max = String(TOUCH_SENS_MAX);
+setTouch.step = '0.05';
+setFov.min = String(FOV_MIN); setFov.max = String(FOV_MAX); setFov.step = '1';
+setMouse.addEventListener('input', () => {
+  setSetting('mouseSens', parseFloat(setMouse.value)); applyAndSync();
+});
+setTouch.addEventListener('input', () => {
+  setSetting('touchSens', parseFloat(setTouch.value)); applyAndSync();
+});
+setFov.addEventListener('input', () => {
+  setSetting('fov', parseInt(setFov.value, 10)); applyAndSync();
+});
+invertBtn.addEventListener('click', () => {
+  setSetting('invertY', !settings.invertY); applyAndSync();
+});
+for (const k of Object.keys(qualityButtons))
+  qualityButtons[+k].addEventListener('click', () => {
+    setSetting('quality', +k); applyAndSync();
+  });
+$('btn-settings').addEventListener('click', () => { syncSettingsUi(); showView('settings'); });
+$('btn-settings-back').addEventListener('click', () => showView('main'));
+$('btn-settings-reset').addEventListener('click', () => { resetSettings(); applyAndSync(); });
+syncSettingsUi();
+// test hooks (unit-testable sanitizer + live values)
+(window as any).sanitizeSettings = sanitizeSettings;
+(window as any).settings = settings;
 
 // ---- best records from previous runs (written by the game on run end) ----
 try {
@@ -321,6 +382,19 @@ $('btn-room-copy').addEventListener('click', async () => {
   const code = ($('room-code') as HTMLElement).textContent ?? '';
   try { await navigator.clipboard.writeText(code); } catch { /* file:// */ }
 });
+// Invite link: opens JOIN BY CODE with the room prefilled — no typing the
+// code back and forth, works over any internet connection (no LAN needed).
+const inviteUrl = (code: string) => {
+  const base = location.origin && location.origin !== 'null'
+    ? location.origin + location.pathname
+    : '';
+  return base ? base + '?room=' + encodeURIComponent(code) : code;
+};
+$('btn-room-invite').addEventListener('click', async () => {
+  const code = ($('room-code') as HTMLElement).textContent ?? '';
+  try { await navigator.clipboard.writeText(inviteUrl(code)); } catch { /* file:// */ }
+  setStatus('room-host-status', 'INVITE LINK COPIED — SEND IT TO FRIENDS');
+});
 
 $('btn-join-code').addEventListener('click', () => {
   showView('room-join');
@@ -382,6 +456,19 @@ window.addEventListener('keydown', (e) => {
   }
   game.handleKey(e.key, true);
 });
+
+// Invite link landing (?room=CODE): jump straight to the join screen with
+// the code filled in — the guest only presses JOIN (click is still required
+// so audio/fullscreen unlock on a real user gesture).
+{
+  const invite = (new URLSearchParams(location.search).get('room') || '')
+    .trim().toUpperCase();
+  if (/^[A-Z0-9]{4,8}$/.test(invite)) {
+    showView('room-join');
+    ($('room-code-in') as HTMLInputElement).value = invite;
+    setStatus('room-join-status', 'INVITE LOADED — PRESS JOIN');
+  }
+}
 
 // Click to (re)acquire pointer lock (desktop only)
 canvas.addEventListener('click', () => {

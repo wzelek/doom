@@ -3,11 +3,14 @@
 //   manual — LAN/hotspot, zero internet. The host generates a compact
 //            connection code, the joiner pastes it and generates a reply
 //            code, which goes back to the host. Host ICE candidates only
-//            (iceServers empty), so no internet is required at all.
-//   room   — quick match. The host registers a short room code on the public
-//            PeerJS broker; joiners type the code and connect. The broker
-//            only pairs the peers (signalling) — all gameplay traffic then
-//            flows directly peer-to-peer (STUN helps across NATs).
+//            (iceServers empty unless a custom ICE list is configured), so no
+//            internet is required at all.
+//   room   — quick match over the internet. The host registers a short room
+//            code on the public PeerJS broker; joiners type the code and
+//            connect. The broker only pairs peers (signalling) — gameplay
+//            traffic then flows directly peer-to-peer. Public STUN is on by
+//            default; symmetric/CGNAT networks need TURN — supply your own
+//            relay through the custom ICE list (see getIceServers).
 //
 // Two data channels per peer:
 //   reliable — ordered, for game events (join, damage, pickups, victory)
@@ -16,6 +19,51 @@
 
 import { Peer } from 'peerjs';
 import type { DataConnection } from 'peerjs';
+
+// Public STUN fallbacks for room mode. TURN credentials are deployment-
+// specific and intentionally NOT hard-coded: configure them at runtime via
+//   window.__DOOMCRAFT_ICE__ = [...]  (script before the game)
+//   localStorage['doomcraft:ice'] = JSON.stringify([...])
+//   ?ice=<JSON array>                 (URL, handy for testing)
+// e.g. [{ urls: 'turn:relay.example:3478', username: 'u', credential: 'p' }]
+const DEFAULT_STUN: RTCIceServer[] = [
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:stun.l.google.com:19302' },
+];
+
+function parseIceList(raw: unknown): RTCIceServer[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: RTCIceServer[] = [];
+  for (const e of raw) {
+    if (!e || typeof e !== 'object') continue;
+    const urls = (e as any).urls;
+    const validUrls = typeof urls === 'string'
+      ? urls
+      : Array.isArray(urls) && urls.length > 0 &&
+        urls.every((u: unknown) => typeof u === 'string')
+        ? urls : null;
+    if (!validUrls) continue;
+    const s: RTCIceServer = { urls: validUrls };
+    if (typeof (e as any).username === 'string') s.username = (e as any).username;
+    if (typeof (e as any).credential === 'string') s.credential = (e as any).credential;
+    out.push(s);
+  }
+  return out.length ? out : null;
+}
+
+export function getIceServers(manual: boolean): RTCIceServer[] {
+  try {
+    const custom = parseIceList((globalThis as any).__DOOMCRAFT_ICE__)
+      ?? parseIceList(JSON.parse(localStorage.getItem('doomcraft:ice') || 'null'))
+      ?? parseIceList(JSON.parse(new URLSearchParams(location.search).get('ice') || 'null'));
+    if (custom) return custom;
+  } catch { /* bad config: fall through to defaults */ }
+  return manual ? [] : DEFAULT_STUN;
+}
+
+// PeerJS options: the broker needs STUN/TURN in its peer config too, or the
+// P2P link falls back to host candidates and fails across NATs.
+const peerOpts = () => ({ config: { iceServers: getIceServers(false) } });
 
 export interface NetPeer {
   id: number;          // host-assigned player id (2, 3, ...); 0 before join
@@ -67,7 +115,9 @@ export class Net {
   // ---- peer plumbing ----------------------------------------------------------
 
   private newPc(id: number): NetPeer {
-    const pc = new RTCPeerConnection({ iceServers: [] }); // LAN-only: no STUN/TURN
+    // manual mode: host candidates by default (works with no internet);
+    // a custom ICE list (e.g. TURN) switches it to full NAT traversal too
+    const pc = new RTCPeerConnection({ iceServers: getIceServers(true) });
     const peer: NetPeer = { id, name: '', pc, reliable: null, fast: null };
     pc.ondatachannel = (ev) => this.bindChannel(peer, ev.channel);
     pc.onconnectionstatechange = () => {
@@ -106,7 +156,7 @@ export class Net {
   // id collides with another live room (caller should retry with a new code).
   async hostRoom(code: string): Promise<void> {
     this.isHost = true;
-    const peer = new Peer(Net.roomId(code));
+    const peer = new Peer(Net.roomId(code), peerOpts());
     this.brokerPeer = peer;
     peer.on('connection', (conn) => this.acceptBrokerConn(conn));
     await new Promise<void>((resolve, reject) => {
@@ -151,7 +201,7 @@ export class Net {
   // Joiner: connect to a room code. Throws 'NO-SUCH-ROOM' / 'BROKER: ...'.
   async joinRoom(code: string): Promise<void> {
     this.isHost = false;
-    const peer = new Peer();
+    const peer = new Peer(peerOpts());
     this.brokerPeer = peer;
     await new Promise<void>((resolve, reject) => {
       peer.on('open', () => resolve());

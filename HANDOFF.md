@@ -161,6 +161,19 @@ Other messages: `welcome`, `shoot`, `hit`, `pickup`, `pkup`, `dead`, `respawn`,
   Atlas re-laid out for 14 pickup slots (coin/crystal/diamond had been
   overlapping the projectile tiles).
 
+- **Settings panel**: `src/settings.ts` (localStorage `doomcraft:settings`,
+  sanitized/clamped; unit-tested) drives mouse sensitivity + invert Y
+  (`game.onMouseMove`), touch look multiplier, FOV (`World3D.setFov`) and
+  quality presets (`World3D.applyQuality` — LOW drops the composer for a
+  direct render + 1024 shadow map, MED 2048 + lighter bloom, HIGH 4096 full).
+  Menu button opens `#view-settings` (in `inMpUi` so sliders don't start SP).
+- **Online MP (no LAN)**: room invite links (`?room=CODE` opens join view
+  prefilled; `COPY INVITE LINK`), explicit STUN defaults + custom TURN/ICE
+  list (`getIceServers` in `net.ts` from `__DOOMCRAFT_ICE__` /
+  `localStorage['doomcraft:ice']` / `?ice=`), passed to both PeerJS and manual
+  PCs. Manual mode stays host-candidates-only when no custom ICE is set.
+  Still open from the roadmap: lobby backend, reconnect tokens, host migration.
+
 ## 5. Backlog — what to add / improve / test
 
 Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.

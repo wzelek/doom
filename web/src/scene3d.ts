@@ -16,7 +16,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
-  RENDER_W, RENDER_H, TEX_SIZE, PI, FOV,
+  RENDER_W, RENDER_H, TEX_SIZE, PI,
   WALL_LAVA, WALL_METAL, WALL_GRATE, WALL_CRATE,
   TEX_WALL_BASE, TEX_ENEMY_BASE, TEX_PICKUP_BASE,
   TEX_PROJ_BASE, TEX_FLOOR_BASE, TEX_PLAYER_BASE,
@@ -27,6 +27,7 @@ import type { Player } from './player.js';
 import { Enemy, Projectile, Pickup, Particle } from './entities.js';
 import { WALL_MAP, PROPS } from './map.js';
 import { gTextures } from './textures.js';
+import { settings, QUALITY_LOW, QUALITY_MED } from './settings.js';
 
 // Sky / fog palette
 const SKY_TOP = [64, 122, 224], SKY_MID = [126, 178, 240];
@@ -192,6 +193,8 @@ export class World3D {
   private skyMat: THREE.MeshBasicMaterial;
   private cloudMats: THREE.MeshBasicMaterial[] = [];
   private composer!: EffectComposer;
+  private bloom!: UnrealBloomPass;
+  private quality = 2;
   private sun: THREE.DirectionalLight;
   private hemi: THREE.HemisphereLight;
   private muzzle: THREE.PointLight;
@@ -249,8 +252,8 @@ export class World3D {
       new THREE.Color(SKY_HORIZON[0] / 255, SKY_HORIZON[1] / 255, SKY_HORIZON[2] / 255),
       12, 52);
 
-    // vertical FOV matching the 66 deg horizontal at 4:3
-    const vFov = 2 * Math.atan(Math.tan((FOV / 2) * PI / 180) * (RENDER_H / RENDER_W)) * 180 / PI;
+    // vertical FOV matching the horizontal setting at 4:3
+    const vFov = 2 * Math.atan(Math.tan((settings.fov / 2) * PI / 180) * (RENDER_H / RENDER_W)) * 180 / PI;
     this.camera = new THREE.PerspectiveCamera(vFov, RENDER_W / RENDER_H, 0.05, 700);
     this.camera.rotation.order = 'YXZ';
 
@@ -336,11 +339,42 @@ export class World3D {
     const rt = new THREE.WebGLRenderTarget(RENDER_W * 2, RENDER_H * 2, { samples: 4 });
     this.composer = new EffectComposer(this.renderer, rt);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.composer.addPass(new UnrealBloomPass(
-      new THREE.Vector2(RENDER_W, RENDER_H), 0.35, 0.5, 0.95));
+    this.bloom = new UnrealBloomPass(
+      new THREE.Vector2(RENDER_W, RENDER_H), 0.35, 0.5, 0.95);
+    this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
 
+    this.applyQuality(settings.quality);
     this.buildPools(enemyCount, pickupCount, remoteCount);
+  }
+
+  // Horizontal FOV (degrees) -> vertical camera FOV for the current aspect.
+  setFov(hFovDeg: number) {
+    const vFov = 2 * Math.atan(
+      Math.tan((hFovDeg / 2) * PI / 180) * (RENDER_H / RENDER_W)) * 180 / PI;
+    if (this.camera) {
+      this.camera.fov = vFov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  // Quality presets: LOW drops the post chain and halves shadow resolution for
+  // low-end phones; MED keeps bloom with a 2048 shadow map; HIGH is the full
+  // bloom + 4096 baked soft shadows (the shipped look).
+  applyQuality(q: number) {
+    this.quality = q;
+    const shadowSize = q === QUALITY_LOW ? 1024 : q === QUALITY_MED ? 2048 : 4096;
+    if (this.sun && this.sun.shadow.mapSize.x !== shadowSize) {
+      this.sun.shadow.mapSize.set(shadowSize, shadowSize);
+      this.sun.shadow.map?.dispose();
+      this.sun.shadow.map = null;
+      this.sun.shadow.needsUpdate = true;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
+    if (this.bloom) {
+      this.bloom.enabled = q !== QUALITY_LOW;
+      this.bloom.strength = q === QUALITY_MED ? 0.22 : 0.35;
+    }
   }
 
   // Chunky sampling: nearest mag; optional trilinear min + mipmaps (floor only)
@@ -1061,6 +1095,9 @@ export class World3D {
       }
     }
 
-    this.composer.render();
+    if (this.quality === QUALITY_LOW)
+      this.renderer.render(this.scene, this.camera);
+    else
+      this.composer.render();
   }
 }

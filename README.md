@@ -37,7 +37,7 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 - **Baked terrain floor** — per-cell grass tint, dirt/gravel/moss patches, wall-contact shadow ramps; distance fog towards the horizon haze
 - **Procedural audio** — gunshots, hits, deaths, pickups; **positional mixing**: critter deaths, explosions, remote gunshots and enemy melee growls pan between your ears and fade with distance (stereo panner + listener transform); **ambient layers**: district crossfades (wind / lava rumble / machine hum) + a night drone, plus **adaptive music** (a pentatonic pulse that rises with nearby critters and low HP)
 - **HUD** — HP, armor, ammo, coins/gem progress, nova readiness, kills/frags, wave counter, FPS, pixel-font bitmap text; invulnerability banner during crystal time; minimap shows vegetation and monsters
-- **Robust controls** — auto-pause on focus loss, no stuck keys, Esc pauses via pointer-lock loss; **fullscreen mode** (menu button or `F` — drops the browser bar; phones auto-enter on game start); touch controls + fullscreen aspect handling on phones (portrait and landscape, no letterboxing); **dynamic resolution** — struggling phones trade internal pixels for a smooth frame rate automatically
+- **Robust controls** — auto-pause on focus loss, no stuck keys, Esc pauses via pointer-lock loss; **fullscreen mode** (menu button or `F` — drops the browser bar; phones auto-enter on game start); **settings panel** with persisted mouse/touch sensitivity, invert-Y, FOV (55-100°) and graphics quality presets (LOW/MED/HIGH — shadow map size, bloom, direct render path on LOW); touch controls + fullscreen aspect handling on phones (portrait and landscape, no letterboxing); **dynamic resolution** — struggling phones trade internal pixels for a smooth frame rate automatically
 - **Difficulty picker** — EASY / NORMAL / NIGHTMARE in the menu (persisted): scales the horde cap, spawn pace, monster speed and monster damage; NORMAL keeps the classic tuning
 - **Best records** — kills/time (co-op), wave+kills (survival) and frags (deathmatch) persist in `localStorage` and show up on the menu
 - **Hit-direction arrow** — a red arrow around the crosshair points at whatever just hurt you (works through the multiplayer damage channel too)
@@ -89,11 +89,16 @@ Two ways to connect:
 **Quick match (room code):**
 
 1. Phone A: **MULTIPLAYER → CREATE ROOM** — gets a short 6-letter room code
-   (e.g. `K7J2QF`) to share with anyone.
-2. Phone B: **MULTIPLAYER → JOIN BY CODE**, types the code, presses **JOIN**.
-   Both games start automatically; anyone with the code can join.
+   (e.g. `K7J2QF`) plus a **COPY INVITE LINK** button (`?room=K7J2QF`, opens
+   the join screen with the code prefilled).
+2. Phone B: **MULTIPLAYER → JOIN BY CODE**, types the code (or opens the
+   invite link), presses **JOIN**. Both games start automatically; anyone with
+   the code can join — no LAN or shared hotspot needed.
 3. A public PeerJS broker only pairs the players (signalling); all gameplay
-   traffic then flows directly peer-to-peer (STUN helps across NATs).
+   traffic then flows directly peer-to-peer. STUN is on by default; for
+   symmetric/CGNAT networks supply your own TURN relay via the custom ICE
+   list (`window.__DOOMCRAFT_ICE__`, `localStorage['doomcraft:ice']` or
+   `?ice=<JSON array>`; see `getIceServers` in `web/src/net.ts`).
 
 **Manual LAN mode (zero internet):**
 
@@ -112,9 +117,11 @@ peer-to-peer over the local network.
 
 **Architecture:**
 
+- `web/src/settings.ts` — persisted player settings (mouse/touch sensitivity,
+  invert-Y, FOV, quality preset) shared by the menu, input and renderer.
 - `web/src/net.ts` — WebRTC transport, two modes. *Manual*: one
-  `RTCPeerConnection` per peer (`iceServers: []` — host candidates only, no
-  STUN/TURN); SDP is compacted to the lines that matter and base64-encoded
+  `RTCPeerConnection` per peer (`iceServers: []` unless a custom ICE list is
+  configured — host candidates only, no STUN/TURN by default); SDP is compacted to the lines that matter and base64-encoded
   into a short copy-paste code. *Room*: PeerJS registers the host under a
   short room id on the public broker; the broker only pairs peers. Both modes
   use two data channels (`reliable` for game events, `fast`
