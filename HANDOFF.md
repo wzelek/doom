@@ -468,6 +468,16 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     and adaptive foreground in the 66% safe zone; slate `#1E2634`
     background color). `versionCode 2 / versionName 1.1`; the CI release
     notes describe the new controls + language toggle.
+30. **Stable APK signing (v1.2)** — user hit "app doesn't install" when
+    upgrading: GitHub runners each generate a fresh debug keystore, so
+    every CI APK had a different signature and Android rejected in-place
+    updates. `web/android/app/doomcraft.jks` (alias/pass `doomcraft`) is
+    now committed and wired into `signingConfigs.doomcraft` for both debug
+    and release types; versionCode 3 / versionName 1.2. Consequence:
+    installs made before v1.2 must uninstall the old APK once; from then
+    on updates install in place. The keystore password is public by
+    necessity (repo is public, APK is free, updates ship only through
+    this repo's releases).
 
 ## 6. Conventions & gotchas
 

@@ -7,8 +7,8 @@ android {
         applicationId "com.doomcraft.game"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 2
-        versionName "1.1"
+        versionCode 3
+        versionName "1.2"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +16,25 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    // Stable self-signed key: GitHub runners each generate their own debug
+    // keystore, so every CI build used to carry a different signature and
+    // in-place upgrades were rejected (INSTALL_FAILED_UPDATE_INCOMPATIBLE).
+    // One committed keystore makes releases upgradeable; the APK is free
+    // software distributed only through this repo's releases.
+    signingConfigs {
+        doomcraft {
+            storeFile file('doomcraft.jks')
+            storePassword 'doomcraft'
+            keyAlias 'doomcraft'
+            keyPassword 'doomcraft'
+        }
+    }
     buildTypes {
+        debug {
+            signingConfig signingConfigs.doomcraft
+        }
         release {
+            signingConfig signingConfigs.doomcraft
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
