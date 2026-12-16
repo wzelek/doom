@@ -24,6 +24,7 @@ import {
   PAD_SENS_MIN, FOV_MIN, FOV_MAX,
 } from '../src/settings.js';
 import { mapGamepad, deadzone } from '../src/gamepad.js';
+import { mpApplySnap } from '../src/mp.js';
 import {
   CHAPTERS, STORY_KEY, newStoryState, startChapter, startCampaign, retryChapter,
   updateStory, storyOnEnemyKilled, zonePoint, saveStoryProgress, loadStoryProgress,
@@ -481,6 +482,36 @@ ok('RES_STEPS descend within (0,1]',
 
   if (prevLS === undefined) delete gs.localStorage;
   else gs.localStorage = prevLS;
+}
+
+// ---- MP client: snapshots revive recycled enemy slots ----
+// The horde director reuses dead slots; without the revive path the local
+// copy stays in ENTITY_DEAD and the new critter is invisible on that
+// client (player 2 never sees what player 1's kills freed up).
+{
+  const g: any = {
+    wave: 0,
+    enemies: [{
+      inPlay: false, state: 4 /* DEAD */, type: 0, elite: false,
+      x: 0, y: 0, health: 0, deathTimer: 0, hitFlash: 0, animPhase: 0,
+    }],
+    enSeen: new Uint8Array(1),
+    enTgtX: [0], enTgtY: [0],
+    remotes: [], projectiles: [], pickups: [], pkPending: new Set(),
+    addMessage: () => {},
+  };
+  mpApplySnap(g, { t: 'snap', ps: [], es: [[0, 5.5, 6.5, 1, 40, 0, 0]], pr: [] });
+  const e = g.enemies[0];
+  ok('mp snap revives a recycled enemy slot',
+    e.inPlay === true && e.state === 1 && e.deathTimer === 0 && e.health === 40);
+  // a dying slot keeps its local death animation (state gate below DYING)
+  mpApplySnap(g, { t: 'snap', ps: [], es: [[0, 5.5, 6.5, 3, 0, 0, 0]], pr: [] });
+  ok('mp snap lets the host start a local death animation',
+    g.enemies[0].state === 3);
+  // and a slot missing from the snapshot dies again
+  mpApplySnap(g, { t: 'snap', ps: [], es: [], pr: [] });
+  ok('mp snap kills slots missing from the snapshot',
+    g.enemies[0].inPlay === false && g.enemies[0].state === 4);
 }
 
 if (failures > 0) {

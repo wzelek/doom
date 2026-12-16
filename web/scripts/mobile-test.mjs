@@ -208,6 +208,47 @@ async function main() {
     check('in-game menu fits landscape viewport',
       menuFits.pauseOk && menuFits.settingsOk, JSON.stringify(menuFits));
     check('menu resumes the run', !menuFits.paused);
+    // Touch-handler regression (the window touchstart used to hijack
+    // menu-button taps on end screens into screenTap/restart): dispatch
+    // real TouchEvents at handler level — headless click synthesis for
+    // touchscreen.tap is flaky under swiftshader load.
+    const dispatchTouch = (x, y) => page.evaluate((x, y) => {
+      const el = document.elementFromPoint(x, y) || document.body;
+      const t = new Touch({ identifier: 99, target: el, clientX: x, clientY: y });
+      el.dispatchEvent(new TouchEvent('touchstart', {
+        changedTouches: [t], touches: [t], targetTouches: [t],
+        bubbles: true, cancelable: true,
+      }));
+    }, x, y);
+    // 1) on the death screen with the menu open, a tap on RESUME must NOT
+    //    be hijacked into screenTap (the run stays dead, menu stays open)
+    await page.evaluate(() => {
+      window.game.resetGame();
+      window.game.deathScreen = true;
+      window.game.togglePause();
+    });
+    await sleep(120);
+    const rb = await page.$eval('#btn-resume', (el) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+    await dispatchTouch(rb.x, rb.y);
+    await sleep(120);
+    const hijack = await page.evaluate(() => ({
+      death: window.game.deathScreen,
+      paused: window.game.isPaused,
+      menu: document.getElementById('pause-menu').style.display,
+    }));
+    check('menu-button tap is not hijacked on end screens',
+      hijack.death === true && hijack.paused === true && hijack.menu === 'flex',
+      JSON.stringify(hijack));
+    // 2) with the menu closed, a tap anywhere restarts the run
+    await page.evaluate(() => window.game.togglePause());
+    await sleep(120);
+    await dispatchTouch(LANDSCAPE.width / 2, LANDSCAPE.height / 2);
+    await sleep(120);
+    const afterTap = await page.evaluate(() => window.game.deathScreen);
+    check('end-screen tap restarts', afterTap === false);
     await page.evaluate(() => window.game.render()); // refresh HUD rects for the new aspect
     ov = await hudOverlap();
     check('ammo plate clear of touch buttons (landscape)',

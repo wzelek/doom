@@ -478,6 +478,22 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     on updates install in place. The keystore password is public by
     necessity (repo is public, APK is free, updates ship only through
     this repo's releases).
+31. **Android end-screen menu taps (v1.2.1)** — user: "endgame menu doesn't
+    work on Android". The window `touchstart` handler treated every tap on
+    a death/victory screen as `screenTap` (restart), including taps on the
+    in-game menu buttons, and never skipped `#pause-menu`/`#settings-pop`;
+    it also ignored `gameOverScreen`. touch.ts now skips menu-overlay
+    targets entirely and covers game-over; mobile-test regression checks
+    dispatch real `TouchEvent`s (headless tap-click synthesis is flaky
+    under swiftshader) asserting menu taps are not hijacked and end-screen
+    taps still restart.
+32. **MP: recycled enemy slots revive on clients** — user: player 2 never
+    saw enemies whose slot player 1's kill freed. The horde director reuses
+    dead slots; the client snapshot gate only overwrote states below
+    ENTITY_DYING, so a slot reused by a live critter stayed DEAD locally
+    and its sprite never rendered. `mpApplySnap` now resets a stale death
+    animation when the host row is live (`st < ENTITY_DYING`). Unit
+    regression: revive / dying-gate / missing-slot checks.
 
 ## 6. Conventions & gotchas
 

@@ -511,6 +511,14 @@ export function mpApplySnap(g: Game, msg: any) {
       if (first) { e.x = x; e.y = y; }
       g.enTgtX[i] = x; g.enTgtY[i] = y;
       if (e.state < ENTITY_DYING) e.state = st;
+      else if (st < ENTITY_DYING) {
+        // Slot reuse: the horde director recycled this slot — the host now
+        // runs a live critter in it while our local copy still holds the
+        // previous death animation. Drop the stale state or the sprite
+        // stays invisible on this client.
+        e.state = st;
+        e.deathTimer = 0;
+      }
       e.health = hp;
     }
     // pickup stash sync (host-authoritative: which slots are active AND

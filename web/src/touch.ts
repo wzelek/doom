@@ -40,11 +40,17 @@ export function initTouchControls(game: Game) {
   window.addEventListener('touchstart', (e) => {
     for (const t of Array.from(e.changedTouches)) {
       if (onButton(t)) continue;
-      // Ignore touches landing on the menu overlay (multiplayer UI, codes)
-      if ((t.target as HTMLElement | null)?.closest('#overlay')) continue;
-      // Tap anywhere on death/victory screens respawns (MP) or restarts;
-      // the DM victory screen also hosts the next-round vote tap targets
-      if (game.deathScreen || game.victoryScreen) {
+      // Ignore touches landing on menu overlays (main menu, in-game menu,
+      // settings pop) so their DOM buttons keep their clicks instead of
+      // being hijacked by the joystick / end-screen tap logic.
+      if ((t.target as HTMLElement | null)?.closest(
+        '#overlay, #pause-menu, #settings-pop')) continue;
+      // Tap anywhere on death/victory/game-over screens respawns (MP) or
+      // restarts; the DM victory screen also hosts the next-round vote
+      // tap targets.
+      const endScreen = game.deathScreen || game.victoryScreen ||
+        game.gameOverScreen;
+      if (endScreen) {
         game.screenTap(t.clientX, t.clientY);
         break;
       }
@@ -58,7 +64,7 @@ export function initTouchControls(game: Game) {
       } else if (lookId === -1) {
         // right side: look drag; on end screens a tap respawns/restarts
         lookId = t.identifier; lastLX = t.clientX; lastLY = t.clientY;
-        if (game.deathScreen || game.victoryScreen) game.screenTap(t.clientX, t.clientY);
+        if (endScreen) game.screenTap(t.clientX, t.clientY);
       }
     }
   });
