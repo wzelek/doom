@@ -27,6 +27,7 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 - **64×64 open world** — four districts around a central plaza: brick fortress, lava fields, hedge-maze forest, industrial yard; ring corridor along the border; ~3100 walkable cells
 - **Organic vegetation** — real low-poly 3D trees, pines, bushes, rocks and flowers (flat-shaded instanced geometry, solid trunks with connectivity-checked placement; collision hugs the visible bark instead of the whole grid cell) — no flat cube bushes
 - **15 wall types** — stone, brick, metal, planks, sandstone, bars, door, cobble, mossy cobble, log, animated lava, hedges, plus **procedurally scattered obstacles** (crates, chiselled blocks, barricades) placed deterministically with a connectivity guarantee
+- **Story campaign** — 5 chapters across all districts (fortress, forest, foundry, caldera, plaza), 3 named bosses (PROTOTYPE-9, ASH TYRANT, MATKA), goal types (survive timer, kill quota, reach beacons, boss fights), radio dialogue feed, chapter HUD with objective progress and a boss health bar, goal-level checkpoints on death, campaign progress persisted in `localStorage` (menu shows the current chapter / replay after completion)
 - **13 cute critters, endless horde** — bunny, kitty, puppy, chick, piglet, hamster, panda, koala, penguin, fennec fox, owl, frog, red panda; **continuous spawn director**: monsters trickle in forever (no fixed roster to clear) and the pace ramps up the longer you survive; weapons/meds/ammo flow in the same way. Spawns land far from players and out of their sight, a spotting critter wakes the neighbourhood, every kill pops into a fountain of blood + fur, and after the opening minutes a giant **elite** critter (4x HP, hits harder, 1.7x size) joins the bursts — putting it down drops loot
 - **7 weapons, 6 stashes** — fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG; **every gun draws from its own ammo** (bullets / shells / belts / rockets / cells / BFG cores — the HUD labels the active stash), no more shared pool
 - **Basic character physics** — momentum movement (acceleration + friction glide instead of instant stop/strafe), solid-body collision with mobs (you and enemies push each other apart), knockback when hit and a blast shove from rocket explosions; mobs get crowd separation and hit knockback of their own
@@ -175,7 +176,7 @@ textures, sprites and sounds are all generated in code.
 | **X** | Nova blast (after collecting 5 diamonds) |
 | **Tab** | Hold: multiplayer scoreboard |
 | **P / ESC** | Pause |
-| **R** | Restart |
+| **R** | Restart (campaign: retry goal checkpoint on death, else chapter / campaign) |
 
 On phones: left thumb virtual stick to move, right side drag to look, tap to
 shoot; weapon/pause/nova buttons on the HUD; rotating to landscape also

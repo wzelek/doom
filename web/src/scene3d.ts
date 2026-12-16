@@ -902,7 +902,8 @@ export class World3D {
       const dead = e.state === ENTITY_DEAD;
       s.visible = !dead;
       if (dead) continue;
-      const scale = (ENEMY_SCALE[e.type] ?? 0.75) * (e.elite ? 1.7 : 1);
+      const scale = (ENEMY_SCALE[e.type] ?? 0.75) *
+        (e.boss ? 2.4 : e.elite ? 1.7 : 1);
       const frame = (e.state === ENTITY_WALKING && (Math.floor(e.animPhase) & 1)) ? 1 : 0;
       mat.map = this.enemyTex[e.type][frame];
       const dying = e.state === ENTITY_DYING;

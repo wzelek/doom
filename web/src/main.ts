@@ -15,6 +15,7 @@ import {
   PAD_SENS_MIN, PAD_SENS_MAX, FOV_MIN, FOV_MAX,
 } from './settings.js';
 import type { KeybindAction } from './settings.js';
+import { campaignSummary } from './story.js';
 
 // Two layered canvases in #stage: the 3D world (WebGL/three.js) below and the
 // transparent 2D HUD canvas on top. Both are 512x384 internally and upscaled
@@ -99,9 +100,10 @@ const grabPointerLock = () => {
 };
 
 let startedFromOverlay = false;
-const startGame = () => {
+const startGame = (campaign = false) => {
   if (startedFromOverlay) return;
   startedFromOverlay = true;
+  if (campaign) game.beginCampaign(); // chapter 1 or persisted progress
   overlay.style.display = 'none';
   document.body.classList.add('playing');
   game.unlockAudio(); // mobile: AudioContext needs a user gesture
@@ -304,6 +306,9 @@ try {
   if (best.coins) parts.push('COINS ' + best.coins.k);
   if (parts.length) $('best-line').textContent = 'BEST: ' + parts.join('  \u00b7  ');
 } catch { /* no records yet */ }
+// Campaign progress line on the menu (persisted chapter/completion)
+$('campaign-line').textContent = campaignSummary();
+(window as any).campaignSummary = campaignSummary;
 
 // ---- fullscreen: drop the browser chrome (address bar / controls) ----------
 // Button in the menu + F key in game. iOS Safari has no element-fullscreen
@@ -326,7 +331,8 @@ document.addEventListener('fullscreenchange', () => {
   window.dispatchEvent(new Event('resize'));
 });
 
-$('btn-sp').addEventListener('click', startGame);
+$('btn-campaign').addEventListener('click', () => startGame(true));
+$('btn-sp').addEventListener('click', () => startGame());
 $('btn-mp').addEventListener('click', () => showView('mp'));
 $('btn-mp-back').addEventListener('click', () => showView('main'));
 $('btn-host-back').addEventListener('click', () => showView('mp'));

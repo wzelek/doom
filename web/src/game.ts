@@ -19,7 +19,8 @@ import { Map, WALL_MAP, PLAYER_START, ENEMY_SPAWNS,
 import { World3D, RemoteSprite } from './scene3d.js';
 import { Renderer } from './renderer.js';
 import { SoundManager } from './sound.js';
-import { drawEndScreens, drawMessages, drawPlayerList, drawScoreboard } from './screens.js';
+import { drawEndScreens, drawMessages, drawPlayerList, drawScoreboard,
+  drawStoryHud } from './screens.js';
 import { updateSpawnDirector, dropLoot, applyDifficulty, applyElite } from './directors.js';
 import { shoot, fireWeapon, explodeRocket, applyEnemyDamage, pvpDamage, pvpTargets, blastShove } from './combat.js';
 import {
@@ -32,6 +33,10 @@ import { Net } from './net.js';
 import { settings } from './settings.js';
 import { readGamepad } from './gamepad.js';
 import type { PadInput } from './gamepad.js';
+import {
+  newStoryState, startCampaign, updateStory, retryChapter,
+} from './story.js';
+import type { StoryState } from './story.js';
 
 interface Message { text: string; timer: number; color: number; }
 
@@ -135,6 +140,7 @@ export class Game {
   private hostLostT = 0;
 
   // ---- mode state ----
+  story: StoryState = newStoryState();        // single-player campaign flow
   wave = 0;                                  // survival wave number
   waveState: 'intermission' | 'active' = 'intermission';
   waveTimer = 0;
@@ -258,6 +264,7 @@ export class Game {
   // Enemy pool: MAX_ENEMIES slots; which ones are occupied depends on the mode
   // (fixed roster in CO-OP, recycled waves in SURVIVAL, none in DEATHMATCH).
   resetGame() {
+    this.story = newStoryState();
     this.player.reset(PLAYER_START.x, PLAYER_START.y, PLAYER_START.angle);
     this.enemies.length = 0;
     for (let i = 0; i < MAX_ENEMIES; i++) this.enemies.push(new Enemy());
@@ -490,7 +497,8 @@ export class Game {
         if (this.victoryScreen || this.gameOverScreen) this.mpNewGame();
         else if (this.deathScreen) this.respawn();
       } else {
-        this.resetGame();
+        if (this.story.active) retryChapter(this);
+        else this.resetGame();
       }
       return;
     }
@@ -1228,6 +1236,8 @@ export class Game {
 
     this.updateParticles(dt);
     this.updateTimers(dt);
+    // Single-player campaign goals / chapter progression / boss checks
+    if (!this.mpActive) updateStory(this, dt);
 
     // own death / respawn countdown
     if (this.deathScreen) this.tickRespawn(dt);
@@ -1543,6 +1553,7 @@ export class Game {
       { coins: this.coins, diamonds: this.diamonds, nova: this.novaCharges,
         invuln: this.invulnTimer });
     if (this.mpActive) drawPlayerList(this, r);
+    drawStoryHud(this, r);
     drawMessages(this, r);
 
     drawEndScreens(this, r, spec);
@@ -1566,6 +1577,8 @@ export class Game {
 
   // thin delegators: the test suites call these game methods directly
   shoot() { shoot(this); }
+  beginCampaign() { startCampaign(this); }
+  retryChapter() { retryChapter(this); }
   applyEnemyDamage(idx: number, dmg: number, byId: number, fx?: number, fy?: number) {
     applyEnemyDamage(this, idx, dmg, byId, fx, fy);
   }

@@ -24,6 +24,11 @@ import {
   PAD_SENS_MIN, FOV_MIN, FOV_MAX,
 } from '../src/settings.js';
 import { mapGamepad, deadzone } from '../src/gamepad.js';
+import {
+  CHAPTERS, STORY_KEY, newStoryState, startChapter, startCampaign, retryChapter,
+  updateStory, storyOnEnemyKilled, zonePoint, saveStoryProgress, loadStoryProgress,
+  campaignSummary,
+} from '../src/story.js';
 
 let failures = 0;
 const ok = (name: string, cond: boolean, extra = '') => {
@@ -259,6 +264,170 @@ ok('RES_STEPS descend within (0,1]',
     pad.lookX === 0 && pad.lookY === 1);
   ok('gamepad: triggers and face buttons map to actions',
     pad.fire && pad.sprint && pad.buttons[6] && pad.buttons[2] && !pad.buttons[0]);
+}
+
+// ---- story campaign: 5 chapters, 3 bosses, goals, checkpoints, persistence ----
+{
+  const bosses = CHAPTERS.flatMap(c => c.goals.filter(g => g.kind === 'boss'));
+  ok('story: five chapters with intro, goals and outro',
+    CHAPTERS.length === 5 && CHAPTERS.every(c =>
+      c.intro.length > 0 && c.goals.length > 0 && c.outro.length > 0));
+  ok('story: three named bosses across the chapters', bosses.length === 3 &&
+    bosses.every(b => !!b.bossName && (b.bossHp ?? 0) >= 800));
+
+  // mock localStorage for progress persistence checks
+  const store = new Map<string, string>();
+  const fakeLS = {
+    getItem: (k: string) => store.has(k) ? store.get(k)! : null,
+    setItem: (k: string, v: string) => { store.set(k, String(v)); },
+    removeItem: (k: string) => { store.delete(k); },
+    clear: () => { store.clear(); },
+  };
+  const gs = globalThis as any;
+  const prevLS = gs.localStorage;
+  gs.localStorage = fakeLS;
+
+  ok('story: fresh progress starts at chapter 1',
+    loadStoryProgress().chapter === 0 && !loadStoryProgress().completed);
+  saveStoryProgress(3, false);
+  ok('story: progress persists and summary reflects it',
+    loadStoryProgress().chapter === 3 &&
+    campaignSummary().includes('CHAPTER 4/5'));
+  store.set(STORY_KEY, '{bad json');
+  ok('story: corrupt stored progress falls back safely',
+    loadStoryProgress().chapter === 0 && !loadStoryProgress().completed);
+  store.set(STORY_KEY, JSON.stringify({ chapter: 99, completed: false }));
+  ok('story: out-of-range chapter clamps to the last chapter',
+    loadStoryProgress().chapter === CHAPTERS.length - 1);
+  store.clear();
+
+  // every chapter starts on a walkable district anchor
+  const anchorsOk = CHAPTERS.every(c => {
+    const pt = zonePoint(c.zone, 0);
+    return !solidAt(Math.floor(pt.x), Math.floor(pt.y)) && bodyFree(pt.x, pt.y, 0.3);
+  });
+  ok('story: every chapter zone has a walkable start anchor', anchorsOk);
+
+  // minimal fake game with a one-slot enemy pool (story imports types only)
+  const mkGame = () => {
+    const mkEnemy = () => ({
+      x: 0, y: 0, type: 0, state: 0, health: 0, maxHealth: 0, damage: 0,
+      moveSpeed: 0, sightRange: 0, alerted: false, elite: false, boss: false,
+      inPlay: false,
+      reset(x: number, y: number, type: number) {
+        this.x = x; this.y = y; this.type = type;
+        this.inPlay = true; this.state = 1; this.elite = false; this.boss = false;
+      },
+    });
+    const g: any = {
+      story: newStoryState(),
+      player: { x: 0, y: 0, vx: 0, vy: 0 },
+      enemies: [mkEnemy(), mkEnemy()],
+      mpActive: false, deathScreen: false, victoryScreen: false, gameActive: true,
+      msgs: [] as string[],
+      addMessage(t: string) { this.msgs.push(t); },
+      resetGame() {
+        this.story = newStoryState();
+        this.deathScreen = false; this.victoryScreen = false; this.gameActive = true;
+      },
+      nudgeSpawn(_e: any, sx: number, sy: number) { return [sx, sy]; },
+      soundManager: { playPickup() { }, playVictory() { } },
+      saveBest() { },
+    };
+    return g;
+  };
+
+  // chapter 1: survive countdown, outro auto-advances into chapter 2
+  const g = mkGame();
+  startChapter(g, 0);
+  ok('story: chapter start resets the world and plays intro',
+    g.story.active && g.story.phase === 'intro' && g.story.chapter === 0 &&
+    g.msgs.some(m => m.includes('CHAPTER 1/5')));
+  // zone anchors: player placed at the chapter zone anchor
+  const a0 = zonePoint(CHAPTERS[0].zone, 0);
+  ok('story: start places the player at the chapter anchor',
+    g.player.x === a0.x && g.player.y === a0.y);
+  updateStory(g, 2);
+  ok('story: intro elapses into the first goal',
+    g.story.phase === 'goal' && g.story.goal === 0);
+  updateStory(g, 44);
+  ok('story: survive goal waits for the full timer',
+    g.story.phase === 'goal' && g.story.goal === 0);
+  updateStory(g, 2);
+  ok('story: survive goal completes into the outro',
+    g.story.phase === 'outro');
+  updateStory(g, 5);
+  ok('story: outro advances to the next chapter and persists progress',
+    g.story.active && g.story.chapter === 1 && g.story.phase === 'intro' &&
+    loadStoryProgress().chapter === 1);
+
+  // chapter 2: reach goals use walkable zone points
+  updateStory(g, 2); // intro over -> goal 0 (reach beacon alpha)
+  const pt0 = zonePoint(CHAPTERS[1].zone, CHAPTERS[1].goals[0].point ?? 1);
+  g.player.x = pt0.x; g.player.y = pt0.y;
+  updateStory(g, 0.016);
+  ok('story: reach goal completes at its beacon',
+    g.story.goal === 1);
+  const pt1 = zonePoint(CHAPTERS[1].zone, CHAPTERS[1].goals[1].point ?? 1);
+  g.player.x = pt1.x; g.player.y = pt1.y;
+  updateStory(g, 0.016);
+  const pt2 = zonePoint(CHAPTERS[1].zone, CHAPTERS[1].goals[2].point ?? 1);
+  g.player.x = pt2.x; g.player.y = pt2.y;
+  updateStory(g, 0.016);
+  ok('story: all reach beacons move the chapter to outro',
+    g.story.phase === 'outro');
+
+  // chapter 3: kill quota then boss spawn (flags + hp) and boss kill
+  const g3 = mkGame();
+  startChapter(g3, 2);
+  updateStory(g3, 2); // -> kill goal
+  ok('story: kill goal starts at zero',
+    g3.story.phase === 'goal' && g3.story.goal === 0 && g3.story.progress === 0);
+  const grunt = { boss: false };
+  for (let i = 0; i < 15; i++) storyOnEnemyKilled(g3, grunt);
+  updateStory(g3, 0.016);
+  const bossSlot = g3.story.bossSlot;
+  const boss = bossSlot >= 0 ? g3.enemies[bossSlot] : null;
+  ok('story: kill quota advances to the boss goal and spawns it',
+    g3.story.goal === 1 && !!boss && boss.inPlay && boss.boss &&
+    boss.elite && boss.health === CHAPTERS[2].goals[1].bossHp &&
+    boss.type === CHAPTERS[2].goals[1].bossType);
+  const beforeKills = g3.story.totalKills;
+  storyOnEnemyKilled(g3, boss);
+  ok('story: killing the boss completes the chapter'
+    , g3.story.phase === 'outro' && g3.story.totalKills === beforeKills + 1);
+
+  // death checkpoint: retry resumes the same goal, not the intro
+  const gc = mkGame();
+  startChapter(gc, 1, 2);
+  ok('story: checkpoint start skips intro at the saved goal',
+    gc.story.phase === 'goal' && gc.story.goal === 2 && gc.story.chapter === 1);
+  gc.deathScreen = true;
+  retryChapter(gc);
+  ok('story: death retry resumes the current goal',
+    gc.story.phase === 'goal' && gc.story.goal === 2 && !gc.deathScreen);
+
+  // final chapter: boss kill -> outro -> complete, replay resets chapter
+  const gf = mkGame();
+  saveStoryProgress(CHAPTERS.length - 1, false);
+  startCampaign(gf);
+  ok('story: campaign resumes from the persisted chapter',
+    gf.story.chapter === CHAPTERS.length - 1);
+  updateStory(gf, 2);
+  const finalBoss = gf.enemies[gf.story.bossSlot];
+  ok('story: final boss spawns with the configured name/hp',
+    !!finalBoss && finalBoss.boss && finalBoss.health === CHAPTERS[4].goals[0].bossHp);
+  storyOnEnemyKilled(gf, finalBoss);
+  updateStory(gf, 5);
+  ok('story: final outro sets victory and marks the campaign complete',
+    gf.story.completed && gf.story.phase === 'done' && gf.victoryScreen &&
+    loadStoryProgress().completed);
+  retryChapter(gf);
+  ok('story: replaying a completed campaign returns to chapter 1',
+    gf.story.chapter === 0 && gf.story.phase === 'intro');
+
+  if (prevLS === undefined) delete gs.localStorage;
+  else gs.localStorage = prevLS;
 }
 
 if (failures > 0) {

@@ -14,6 +14,7 @@ export class Enemy {
   damage = 8; moveSpeed = 1.5;
   dmgMul = 1;            // difficulty multiplier applied to this critter's hits
   elite = false;         // horde director's big variant: 4x HP, hits harder, drops loot
+  boss = false;          // campaign boss: giant sprite, bar HUD, heavy knockback resist
   sightRange = 15; attackRange = 1.5;
   attackCooldown = 0;
   damageDealt = 0;
@@ -41,6 +42,7 @@ export class Enemy {
     this.animPhase = 0; this.windupTimer = 0; this.fireRequest = false;
     this.dmgMul = 1; // spawn sites re-apply the difficulty multiplier
     this.elite = false;   // spawn sites may promote the slot via applyElite()
+    this.boss = false;    // campaign boss spawns set this explicitly
     this.targetX = x; this.targetY = y;
     this.inPlay = true; this.alerted = false; this.alertNotified = false;
     this.wanderT = 0; this.wanderX = x; this.wanderY = y; this.stuckT = 0;
@@ -96,7 +98,7 @@ export class Enemy {
       const kx = this.x - fx, ky = this.y - fy;
       const d = Math.hypot(kx, ky);
       if (d > 0.01) {
-        const power = Math.min(1, amount / 40) * (this.elite ? 0.35 : 1);
+        const power = Math.min(1, amount / 40) * (this.boss ? 0.05 : this.elite ? 0.35 : 1);
         this.knX = kx / d * 3.2 * power;
         this.knY = ky / d * 3.2 * power;
         this.knT = 0.18;

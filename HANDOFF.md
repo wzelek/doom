@@ -175,6 +175,20 @@ Other messages: `welcome`, `shoot`, `hit`, `pickup`, `pkup`, `dead`, `respawn`,
   SETTINGS lists bindings, capture is a capture-phase keydown listener so it
   never leaks into gameplay; `setKeybind` swaps colliding actions (Escape
   rejected). `padSens` slider wired to `addLook`.
+- **Story campaign** (roadmap Faza 4): `src/story.ts` holds 5 chapters
+  (`CHAPTERS`: THE LAST WARDEN / ROOT ACCESS / THE FOUNDRY / CALDERA RUN /
+  MATKA) with intro/goal/outro phases, radio messages, and 3 bosses
+  (PROTOTYPE-9, ASH TYRANT, MATKA — `Enemy.boss`: 2.4x sprite scale, reduced
+  knockback, wide HUD bar in `drawStoryHud`); goal kinds survive/kill/reach/
+  boss, zone anchors resolved from validated `RESPAWN_POINTS` per district.
+  `updateStory` runs after timers in SP `update`, kill hook lives in
+  `applyEnemyDamage` (`storyOnEnemyKilled`, ignored in MP); `resetGame`
+  clears story state; SP `R` calls `retryChapter` (death resumes the current
+  goal checkpoint, victory replays from chapter 1, manual R restarts the
+  chapter); progress persisted in `localStorage['doomcraft:story']`, menu
+  `#btn-campaign` starts/resumes and `#campaign-line` shows the summary.
+  Unit tests cover chapters/bosses, persistence fallback, walkable anchors
+  and the full goal/checkpoint/boss flow against a fake game object.
 - **Online MP (no LAN)**: room invite links (`?room=CODE` opens join view
   prefilled; `COPY INVITE LINK`), explicit STUN defaults + custom TURN/ICE
   list (`getIceServers` in `net.ts` from `__DOOMCRAFT_ICE__` /

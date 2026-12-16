@@ -1,0 +1,396 @@
+// Single-player campaign: five chapters across the existing districts, short
+// radio dialogue, sequential goals (hold out / reach beacons / kill quotas /
+// bosses), chapter checkpoints and a final boss. Pure state machine: reads and
+// mutates Game through the instance, never imports game.ts at runtime (type
+// only) so combat.ts -> story.ts stays cycle-free.
+
+import type { Game } from './game.js';
+import {
+  ENTITY_DEAD, ENTITY_WALKING, ENEMY_FENNEC, ENEMY_REDPANDA, MAX_ENEMIES,
+} from './types.js';
+import {
+  ZONE_FORTRESS, ZONE_FOREST, ZONE_INDUSTRIAL, ZONE_LAVA, ZONE_PLAZA,
+  RESPAWN_POINTS, zoneAt,
+} from './map.js';
+
+export const STORY_KEY = 'doomcraft:story';
+
+export type GoalKind = 'survive' | 'kill' | 'reach' | 'boss';
+
+export interface StoryGoal {
+  kind: GoalKind;
+  amount?: number;  // survive seconds / kill count
+  point?: number;   // reach: index among the zone's respawn points (resolved)
+  r?: number;       // reach radius
+  label: string;
+  bossName?: string;
+  bossType?: number;
+  bossHp?: number;
+  bossDmg?: number;
+  bossSpeed?: number;
+}
+
+export interface StoryChapter {
+  id: number;
+  title: string;
+  zone: number;
+  intro: string[];
+  goals: StoryGoal[];
+  outro: string[];
+}
+
+export const CHAPTERS: StoryChapter[] = [
+  {
+    id: 0,
+    title: 'THE LAST WARDEN',
+    zone: ZONE_FORTRESS,
+    intro: [
+      'WARDEN ONLINE.',
+      'THE FLUFF HAS BREACHED THE OUTER WALL.',
+      'HOLD THE COURTYARD UNTIL THE GATE SEALS.',
+    ],
+    goals: [
+      { kind: 'survive', amount: 45, label: 'HOLD THE FORTRESS' },
+    ],
+    outro: [
+      'GATE SEALED.',
+      'THE FOREST RELAY IS STILL BROADCASTING.',
+    ],
+  },
+  {
+    id: 1,
+    title: 'ROOT ACCESS',
+    zone: ZONE_FOREST,
+    intro: [
+      'MATKA REWROTE THE FOREST RELAYS.',
+      'FIND THE THREE BEACONS AND PULL THEIR LOGS.',
+    ],
+    goals: [
+      { kind: 'reach', point: 1, label: 'REACH BEACON ALPHA' },
+      { kind: 'reach', point: 2, label: 'REACH BEACON BETA' },
+      { kind: 'reach', point: 3, label: 'REACH BEACON GAMMA' },
+    ],
+    outro: [
+      'LOGS DECRYPTED.',
+      'THE BROOD NESTS IN THE FOUNDRY.',
+    ],
+  },
+  {
+    id: 2,
+    title: 'THE FOUNDRY',
+    zone: ZONE_INDUSTRIAL,
+    intro: [
+      'SOMETHING BIG IS PRINTING IN THE FOUNDRY.',
+      'CLEAR THE YARD, THEN SHUT DOWN PROTOTYPE-9.',
+    ],
+    goals: [
+      { kind: 'kill', amount: 15, label: 'CLEAR THE FOUNDRY YARD' },
+      {
+        kind: 'boss', label: 'DESTROY PROTOTYPE-9', bossName: 'PROTOTYPE-9',
+        bossType: ENEMY_FENNEC, bossHp: 900, bossDmg: 26, bossSpeed: 2.0,
+      },
+    ],
+    outro: [
+      'PROTOTYPE-9 OFFLINE.',
+      'ITS CORE POINTS TO THE CALDERA.',
+    ],
+  },
+  {
+    id: 3,
+    title: 'CALDERA RUN',
+    zone: ZONE_LAVA,
+    intro: [
+      'THE CALDERA IS VENTING.',
+      'THE BROOD IS FLEEING TO THE PLAZA.',
+      'CROSS THE LAVA FIELDS AND HOLD THE GATE.',
+    ],
+    goals: [
+      { kind: 'reach', point: 1, label: 'REACH THE LAVA BEACON' },
+      { kind: 'reach', point: 2, label: 'CROSS THE LAVA FIELD' },
+      { kind: 'survive', amount: 30, label: 'HOLD THE CALDERA GATE' },
+      {
+        kind: 'boss', label: 'SLAY THE ASH TYRANT', bossName: 'ASH TYRANT',
+        bossType: ENEMY_FENNEC, bossHp: 1200, bossDmg: 32, bossSpeed: 2.1,
+      },
+    ],
+    outro: [
+      'ASH TYRANT SLAIN.',
+      'THE CALDERA QUIETS.',
+      'MATKA IS WAITING AT THE CORE.',
+    ],
+  },
+  {
+    id: 4,
+    title: 'MATKA',
+    zone: ZONE_PLAZA,
+    intro: [
+      'MATKA: YOU ARE A GUEST IN MY GARDEN.',
+      'END IT.',
+    ],
+    goals: [
+      {
+        kind: 'boss', label: 'DESTROY MATKA', bossName: 'MATKA',
+        bossType: ENEMY_REDPANDA, bossHp: 1600, bossDmg: 38, bossSpeed: 2.2,
+      },
+    ],
+    outro: [
+      'MATKA OFFLINE.',
+      'THE FLUFF FALLS QUIET.',
+      'THE WARDEN RESTS.',
+    ],
+  },
+];
+
+export type StoryPhase = 'intro' | 'goal' | 'outro' | 'done';
+
+export interface StoryState {
+  active: boolean;
+  chapter: number;
+  goal: number;
+  phase: StoryPhase;
+  phaseT: number;   // countdown for intro / outro beats
+  progress: number; // goal-dependent counter (seconds / kills)
+  bossSlot: number; // pool index of the active boss, -1 when none
+  completed: boolean;
+  totalKills: number;
+}
+
+export function newStoryState(): StoryState {
+  return {
+    active: false, chapter: 0, goal: 0, phase: 'intro', phaseT: 0,
+    progress: 0, bossSlot: -1, completed: false, totalKills: 0,
+  };
+}
+
+// ---- persistence ------------------------------------------------------------
+
+export function loadStoryProgress(): { chapter: number; completed: boolean } {
+  try {
+    if (typeof localStorage === 'undefined') return { chapter: 0, completed: false };
+    const raw = JSON.parse(localStorage.getItem(STORY_KEY) || 'null');
+    if (!raw || typeof raw !== 'object') return { chapter: 0, completed: false };
+    const chapter = typeof raw.chapter === 'number' && Number.isFinite(raw.chapter)
+      ? Math.max(0, Math.min(CHAPTERS.length - 1, Math.floor(raw.chapter))) : 0;
+    return { chapter, completed: raw.completed === true };
+  } catch {
+    return { chapter: 0, completed: false };
+  }
+}
+
+export function saveStoryProgress(chapter: number, completed: boolean): void {
+  try {
+    if (typeof localStorage !== 'undefined')
+      localStorage.setItem(STORY_KEY, JSON.stringify({ chapter, completed }));
+  } catch { /* storage unavailable */ }
+}
+
+// Menu summary line: "CAMPAIGN: CHAPTER 2/5 — ROOT ACCESS" or complete.
+export function campaignSummary(): string {
+  const p = loadStoryProgress();
+  if (p.completed) return 'CAMPAIGN COMPLETE — CLICK CAMPAIGN TO REPLAY';
+  const ch = CHAPTERS[p.chapter];
+  return 'CAMPAIGN: CHAPTER ' + (p.chapter + 1) + '/' + CHAPTERS.length + ' — ' + ch.title;
+}
+
+// ---- world helpers ----------------------------------------------------------
+
+const zonePoints = (zone: number): { x: number; y: number }[] => {
+  const out: { x: number; y: number }[] = [];
+  for (const [gx, gy] of RESPAWN_POINTS) {
+    if (zoneAt(gx, gy) === zone) out.push({ x: gx + 0.5, y: gy + 0.5 });
+  }
+  return out;
+};
+
+// Deterministic, guaranteed-walkable anchor inside a district (these are the
+// same cells validated by the unit tests as respawn points).
+export function zonePoint(zone: number, idx: number): { x: number; y: number } {
+  const pts = zonePoints(zone);
+  if (pts.length === 0) return { x: 31.5, y: 58.5 };
+  return pts[((idx % pts.length) + pts.length) % pts.length];
+}
+
+// ---- campaign flow ----------------------------------------------------------
+
+export function startCampaign(g: Game) {
+  const p = loadStoryProgress();
+  startChapter(g, p.completed ? 0 : p.chapter);
+}
+
+// Begin a chapter. resumeGoal > 0 skips the intro and drops straight into that
+// goal (death-retry checkpoint) instead of replaying the chapter from the top.
+export function startChapter(g: Game, idx: number, resumeGoal = 0) {
+  const chapter = Math.max(0, Math.min(CHAPTERS.length - 1, idx | 0));
+  g.resetGame(); // fresh world, player, pickups (also clears story.active)
+  const s = g.story;
+  const ch = CHAPTERS[chapter];
+  s.active = true;
+  s.chapter = chapter;
+  s.goal = 0;
+  s.phase = resumeGoal > 0 ? 'goal' : 'intro';
+  s.phaseT = 1.6;
+  s.progress = 0;
+  s.bossSlot = -1;
+  s.completed = false;
+  s.totalKills = 0;
+  const sp = zonePoint(ch.zone, 0);
+  g.player.x = sp.x;
+  g.player.y = sp.y;
+  g.player.vx = 0;
+  g.player.vy = 0;
+  saveStoryProgress(chapter, false);
+  if (resumeGoal > 0) {
+    const goal = Math.min(resumeGoal, ch.goals.length - 1);
+    s.goal = goal;
+    g.addMessage('CHECKPOINT: ' + ch.title + ' — ' + ch.goals[goal].label,
+      0xffffe060);
+    beginGoal(g);
+    return;
+  }
+  g.addMessage('CHAPTER ' + (chapter + 1) + '/' + CHAPTERS.length + ': ' + ch.title,
+    0xffffe060);
+  for (const line of ch.intro) g.addMessage(line, 0xffb0e8ff);
+}
+
+// R in single-player: on death resume from the current goal checkpoint; on a
+// cleared campaign replay from chapter 1; otherwise restart the chapter.
+export function retryChapter(g: Game) {
+  const s = g.story;
+  if (!s.active) return;
+  if (s.completed || s.phase === 'done' || g.victoryScreen) {
+    startCampaign(g);
+    return;
+  }
+  startChapter(g, s.chapter, g.deathScreen && s.phase === 'goal' ? s.goal : 0);
+}
+
+// Restart the active chapter (manually); after the epilogue, replay from 1.
+export function restartChapter(g: Game) {
+  const s = g.story;
+  if (!s.active) return;
+  startChapter(g, s.completed ? 0 : s.chapter);
+}
+
+function beginGoal(g: Game) {
+  const s = g.story;
+  const ch = CHAPTERS[s.chapter];
+  const goal = ch.goals[s.goal];
+  s.progress = 0;
+  s.bossSlot = -1;
+  if (goal.kind === 'boss') {
+    spawnBoss(g, goal, ch.zone);
+  }
+  g.addMessage('OBJECTIVE: ' + goal.label, 0xffffe060);
+}
+
+function spawnBoss(g: Game, goal: StoryGoal, zone: number) {
+  const pts = zonePoints(zone);
+  // farthest anchor from the player so the boss never materialises in their lap
+  let best: { x: number; y: number } | null = null, bd = -1;
+  for (const pt of pts) {
+    const d = Math.hypot(pt.x - g.player.x, pt.y - g.player.y);
+    if (d > bd) { bd = d; best = pt; }
+  }
+  if (!best) best = zonePoint(zone, 0);
+  const slot = g.enemies.find(e => !e.inPlay || e.state >= ENTITY_DEAD);
+  if (!slot) return;
+  const [nx, ny] = g.nudgeSpawn(slot, best.x, best.y);
+  slot.reset(nx, ny, goal.bossType ?? ENEMY_REDPANDA);
+  slot.maxHealth = slot.health = goal.bossHp ?? 800;
+  slot.damage = goal.bossDmg ?? 30;
+  slot.moveSpeed = goal.bossSpeed ?? 2.0;
+  slot.elite = true;      // loot on death + knockback resistance
+  slot.boss = true;       // giant scale + boss bar
+  slot.sightRange = 99;   // the boss always knows where its guest is
+  slot.alerted = true;
+  slot.state = ENTITY_WALKING;
+  g.story.bossSlot = g.enemies.indexOf(slot);
+  g.addMessage((goal.bossName ?? 'BOSS') + ' AWAKENS!', 0xffff5040);
+}
+
+function completeGoal(g: Game) {
+  const s = g.story;
+  const ch = CHAPTERS[s.chapter];
+  s.goal++;
+  if (s.goal < ch.goals.length) {
+    beginGoal(g);
+    return;
+  }
+  s.phase = 'outro';
+  s.phaseT = 4.2;
+  s.bossSlot = -1;
+  for (const line of ch.outro) g.addMessage(line, 0xff80f090);
+  g.soundManager.playPickup();
+}
+
+// Combat hook: called once per kill (SP only).
+export function storyOnEnemyKilled(g: Game, e: any) {
+  const s = g.story;
+  if (!s.active || g.mpActive) return;
+  s.totalKills++;
+  if (g.deathScreen || g.victoryScreen) return;
+  if (s.phase === 'goal') {
+    const goal = CHAPTERS[s.chapter].goals[s.goal];
+    if (goal && goal.kind === 'kill' && !e.boss) s.progress++;
+    else if (goal && goal.kind === 'boss' && s.bossSlot >= 0 &&
+             g.enemies[s.bossSlot] === e) completeGoal(g);
+  }
+}
+
+export function updateStory(g: Game, dt: number) {
+  const s = g.story;
+  if (!s.active || g.mpActive || g.deathScreen || g.victoryScreen || !g.gameActive) return;
+  const ch = CHAPTERS[s.chapter];
+  if (s.phase === 'intro') {
+    s.phaseT -= dt;
+    if (s.phaseT <= 0) {
+      s.phase = 'goal';
+      s.goal = 0;
+      beginGoal(g);
+    }
+    return;
+  }
+  if (s.phase === 'outro') {
+    s.phaseT -= dt;
+    if (s.phaseT <= 0) {
+      if (s.chapter >= CHAPTERS.length - 1) {
+        s.phase = 'done';
+        s.completed = true;
+        saveStoryProgress(s.chapter, true);
+        g.victoryScreen = true;
+        g.saveBest();
+        g.soundManager.playVictory();
+        g.addMessage('CAMPAIGN COMPLETE — THE FLUFF FALLS QUIET', 0xff60ff90);
+      } else {
+        startChapter(g, s.chapter + 1);
+      }
+    }
+    return;
+  }
+  if (s.phase !== 'goal') return;
+  const goal = ch.goals[s.goal];
+  if (!goal) return;
+  switch (goal.kind) {
+    case 'survive':
+      s.progress += dt;
+      if (s.progress >= (goal.amount ?? 30)) completeGoal(g);
+      break;
+    case 'kill':
+      if (s.progress >= (goal.amount ?? 10)) completeGoal(g);
+      break;
+    case 'reach': {
+      const pt = zonePoint(ch.zone, goal.point ?? 1);
+      if (Math.hypot(g.player.x - pt.x, g.player.y - pt.y) <= (goal.r ?? 1.8))
+        completeGoal(g);
+      break;
+    }
+    case 'boss': {
+      const boss = s.bossSlot >= 0 ? g.enemies[s.bossSlot] : null;
+      if (!boss || !boss.inPlay || boss.state >= ENTITY_DEAD) {
+        // safety net: boss slot cleared without the kill hook (e.g. pool reset)
+        if (s.progress > 0 || (boss && boss.state >= ENTITY_DEAD)) completeGoal(g);
+      }
+      break;
+    }
+  }
+}

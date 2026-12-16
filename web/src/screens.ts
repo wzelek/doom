@@ -4,7 +4,9 @@
 // the runtime graph (same pattern as touch.ts).
 import type { Game, RemotePlayer } from './game.js';
 import type { Renderer } from './renderer.js';
-import { RENDER_W, RENDER_H, MODE_DM, MODE_NAMES, FRAG_LIMIT } from './types.js';
+import { RENDER_W, RENDER_H, MODE_DM, MODE_NAMES, FRAG_LIMIT,
+  ENTITY_DYING } from './types.js';
+import { CHAPTERS } from './story.js';
 
 // Death / victory / game-over / host-lost overlays. `spec` is the deathmatch
 // spectate target (computed by the camera code in Game.render).
@@ -44,10 +46,13 @@ export function drawEndScreens(g: Game, r: Renderer, spec: RemotePlayer | null) 
   if (g.victoryScreen) {
     r.drawTint('rgba(0,0,0,0.55)');
     const dm = g.mpActive && g.mpMode === MODE_DM;
-    const t1 = dm ? (g.winnerName + ' WINS!') : 'LEVEL CLEAR!';
+    const campaign = g.story.active && !g.mpActive;
+    const t1 = dm ? (g.winnerName + ' WINS!')
+      : campaign ? (g.story.completed ? 'CAMPAIGN COMPLETE!' : 'CHAPTER CLEAR!')
+      : 'LEVEL CLEAR!';
     const s1 = dm ? 4 : 6;
     r.drawTextShadow((RENDER_W - r.textWidth(t1, s1)) / 2, RENDER_H / 2 - 64, t1,
-      dm ? 0xffff8040 : 0xff50e050, s1);
+      dm ? 0xffff8040 : campaign ? 0xffffd040 : 0xff50e050, s1);
     const mins = Math.floor(g.gameTime / 60), secs = Math.floor(g.gameTime % 60);
     const t2 = 'TIME ' + mins + ':' + String(secs).padStart(2, '0');
     r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 - 16, t2, 0xffe8e8e8, 2);
@@ -57,7 +62,8 @@ export function drawEndScreens(g: Game, r: Renderer, spec: RemotePlayer | null) 
       t3 = 'FRAGS ' + pl.frags + '  DEATHS ' + pl.deaths;
     } else {
       const acc = pl.shotsFired > 0 ? Math.min(100, Math.round(pl.shotsHit * 100 / pl.shotsFired)) : 100;
-      t3 = (pl.totalEnemies > 0 ? 'KILLS ' + pl.kills + '/' + pl.totalEnemies : 'KILLS ' + pl.kills)
+      t3 = (campaign ? 'TOTAL KILLS ' + g.story.totalKills
+        : (pl.totalEnemies > 0 ? 'KILLS ' + pl.kills + '/' + pl.totalEnemies : 'KILLS ' + pl.kills))
         + '  ACC ' + acc + '%';
     }
     r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 8, t3, 0xffe8e8e8, 2);
@@ -88,6 +94,8 @@ export function drawEndScreens(g: Game, r: Renderer, spec: RemotePlayer | null) 
     } else {
       t4 = g.mpActive
         ? (g.touchDevice ? 'TAP FOR NEW ROUND' : 'PRESS R FOR NEW ROUND')
+        : campaign
+        ? (g.touchDevice ? 'TAP TO PLAY CAMPAIGN AGAIN' : 'PRESS R TO PLAY CAMPAIGN AGAIN')
         : (g.touchDevice ? 'TAP TO PLAY AGAIN' : 'PRESS R TO PLAY AGAIN');
     }
     r.drawTextShadow((RENDER_W - r.textWidth(t4, 2)) / 2, RENDER_H / 2 + 36, t4, 0xffd0d0d0, 2);
@@ -112,6 +120,71 @@ export function drawEndScreens(g: Game, r: Renderer, spec: RemotePlayer | null) 
     r.drawTextShadow((RENDER_W - r.textWidth(t1, 5)) / 2, RENDER_H / 2 - 48, t1, 0xffff5040, 5);
     const t2 = 'RETURNING TO MENU...';
     r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 + 8, t2, 0xffe8e8e8, 2);
+  }
+}
+
+// Single-player campaign HUD: chapter title, current goal + progress and a
+// wide boss health bar when a campaign boss is alive.
+export function drawStoryHud(g: Game, r: Renderer) {
+  const s = g.story;
+  if (!s.active || g.mpActive) return;
+  const ch = CHAPTERS[s.chapter];
+  if (!ch) return;
+  const title = 'CHAPTER ' + (s.chapter + 1) + '/' + CHAPTERS.length + ': ' + ch.title;
+  const tw = r.textWidth(title, 2);
+  r.drawPlate((RENDER_W - tw) / 2 - 5, 3, tw + 10, 15);
+  r.drawTextShadow((RENDER_W - tw) / 2, 7, title, 0xffffe060, 2);
+
+  let line = '';
+  let frac = -1;
+  if (s.phase === 'goal') {
+    const goal = ch.goals[s.goal];
+    if (goal) {
+      line = 'OBJECTIVE: ' + goal.label;
+      if (goal.kind === 'survive') {
+        const amt = goal.amount ?? 30;
+        frac = Math.min(1, s.progress / amt);
+        line += '  ' + Math.min(amt, Math.floor(s.progress)) + '/' + amt + 's';
+      } else if (goal.kind === 'kill') {
+        const amt = goal.amount ?? 10;
+        frac = Math.min(1, s.progress / amt);
+        line += '  ' + Math.min(amt, s.progress) + '/' + amt;
+      }
+    }
+  } else if (s.phase === 'intro') line = 'GET READY...';
+  else if (s.phase === 'outro') line = 'CHAPTER COMPLETE';
+
+  if (line) {
+    const lw = r.textWidth(line, 2);
+    r.drawPlate((RENDER_W - lw) / 2 - 4, 21, lw + 8, 13);
+    r.drawTextShadow((RENDER_W - lw) / 2, 24, line, 0xffe8e8e8, 2);
+  }
+
+  // progress bar under the objective (survive countdown / kill tally)
+  if (frac >= 0) {
+    const bw = 160, bx = (RENDER_W - bw) / 2, by = 38;
+    r.ctx.fillStyle = 'rgba(10,14,20,0.75)';
+    r.ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
+    r.ctx.fillStyle = 'rgba(255,210,64,0.95)';
+    r.ctx.fillRect(bx, by, Math.round(bw * Math.max(0, Math.min(1, frac))), 4);
+  }
+
+  // Boss health bar (named + wide)
+  if (s.bossSlot >= 0) {
+    const b = g.enemies[s.bossSlot];
+    if (b && b.inPlay && b.state < ENTITY_DYING) {
+      const goal = s.phase === 'goal' ? ch.goals[s.goal] : null;
+      const name = goal?.bossName ?? 'BOSS';
+      const nw = r.textWidth(name, 2);
+      const by = 52;
+      r.drawTextShadow((RENDER_W - nw) / 2, by, name, 0xffff6040, 2);
+      const bw = 220, bx = (RENDER_W - bw) / 2, barY = by + 16;
+      r.ctx.fillStyle = 'rgba(8,4,4,0.80)';
+      r.ctx.fillRect(bx - 1, barY - 1, bw + 2, 9);
+      const bf = Math.max(0, Math.min(1, b.health / Math.max(1, b.maxHealth)));
+      r.ctx.fillStyle = 'rgba(232,64,48,0.96)';
+      r.ctx.fillRect(bx, barY, Math.round(bw * bf), 7);
+    }
   }
 }
 

@@ -7,6 +7,7 @@ import type { Game, RemotePlayer } from './game.js';
 import { Player } from './player.js';
 import { Projectile, type Enemy } from './entities.js';
 import { dropLoot } from './directors.js';
+import { storyOnEnemyKilled } from './story.js';
 import {
   PI, MODE_DM, ENTITY_DEAD, ENTITY_DYING,
   WEAPON_FIRE_RATE, WEAPON_BFG, WEAPON_ROCKET_LAUNCHER, HITSCAN_PARAMS,
@@ -183,6 +184,7 @@ export function applyEnemyDamage(g: Game, idx: number, dmg: number, byId: number
     g.spawnCritterPop(e);
     if (e.elite) dropLoot(g, e); // elites leave loot behind (host/SP)
     if (byId === g.myId) g.player.kills++;
+    storyOnEnemyKilled(g, e); // campaign goals (SP only; ignores MP)
   }
   if (g.mpActive) sendEnemyDmg(g, idx, byId);
 }
