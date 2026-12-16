@@ -17,11 +17,13 @@ import { spawnInterval, hordeCap, applyElite } from '../src/directors.js';
 import type { Enemy } from '../src/entities.js';
 import { Enemy as EnemyCls, separateEnemies } from '../src/entities.js';
 import {
-  settings, sanitizeSettings, setSetting, resetSettings, SETTINGS_DEFAULT,
+  settings, sanitizeSettings, sanitizeKeybinds, setSetting, setKeybind, resetSettings,
+  keyLabel, SETTINGS_DEFAULT, KEYBINDS_DEFAULT, KEYBIND_ACTIONS,
   QUALITY_LOW, QUALITY_MED, QUALITY_HIGH,
   MOUSE_SENS_MIN, MOUSE_SENS_MAX, TOUCH_SENS_MIN, TOUCH_SENS_MAX,
-  FOV_MIN, FOV_MAX,
+  PAD_SENS_MIN, FOV_MIN, FOV_MAX,
 } from '../src/settings.js';
+import { mapGamepad, deadzone } from '../src/gamepad.js';
 
 let failures = 0;
 const ok = (name: string, cond: boolean, extra = '') => {
@@ -208,7 +210,55 @@ ok('RES_STEPS descend within (0,1]',
   resetSettings();
   ok('settings: reset restores defaults',
     settings.fov === SETTINGS_DEFAULT.fov && settings.quality === SETTINGS_DEFAULT.quality &&
-    settings.invertY === SETTINGS_DEFAULT.invertY);
+    settings.invertY === SETTINGS_DEFAULT.invertY &&
+    settings.keybinds.forward === KEYBINDS_DEFAULT.forward);
+  const padBad = sanitizeSettings({ padSens: 0 });
+  ok('settings: padSens clamps to minimum', padBad.padSens === PAD_SENS_MIN);
+}
+
+// ---- keybinds: defaults cover every action, rebinding swaps conflicts ----
+{
+  ok('keybinds: every action has a default',
+    KEYBIND_ACTIONS.every(a => typeof KEYBINDS_DEFAULT[a] === 'string' &&
+      KEYBINDS_DEFAULT[a].length > 0));
+  const hostile = sanitizeKeybinds({ forward: 'Escape', back: '', left: 42, fire: 'x'.repeat(40) });
+  ok('keybinds: Escape/empty/oversize/garbage fall back to defaults',
+    hostile.forward === 'KeyW' && hostile.back === 'KeyS' &&
+    hostile.left === 'KeyA' && hostile.fire === 'Space');
+  resetSettings();
+  setKeybind('fire', 'KeyW');
+  ok('keybinds: rebinding to a used key swaps the other action',
+    settings.keybinds.fire === 'KeyW' && settings.keybinds.forward === 'Space');
+  setKeybind('fire', 'Escape');
+  ok('keybinds: Escape cannot be bound', settings.keybinds.fire === 'KeyW');
+  setKeybind('forward', 'KeyW'); // already taken by fire -> swaps back
+  ok('keybinds: swap restores forward to W and fire to Space',
+    settings.keybinds.forward === 'KeyW' && settings.keybinds.fire === 'Space');
+  ok('keybinds: labels are human readable',
+    keyLabel('KeyW') === 'W' && keyLabel('ArrowLeft') === '\u25c0' &&
+    keyLabel('Space') === 'SPACE' && keyLabel('Digit3') === '3');
+  resetSettings();
+  ok('keybinds: reset restores all defaults',
+    KEYBIND_ACTIONS.every(a => settings.keybinds[a] === KEYBINDS_DEFAULT[a]));
+}
+
+// ---- gamepad mapping: deadzone, sticks and triggers ----
+{
+  ok('gamepad: deadzone zero inside, full outside, signed',
+    deadzone(0.05) === 0 && deadzone(1) === 1 && deadzone(-1) === -1 &&
+    deadzone(0.6) > 0 && deadzone(0.6) < 1 && deadzone(NaN) === 0);
+  const idle = mapGamepad(null);
+  ok('gamepad: no pad reports inactive', idle.active === false && idle.fwd === 0);
+  const btns: any[] = new Array(10).fill(null).map(() => ({ pressed: false, value: 0 }));
+  btns[7] = { pressed: false, value: 0.6 };  // RT fire
+  btns[6] = { pressed: true, value: 1 };     // LT sprint
+  btns[2] = { pressed: true, value: 1 };     // X nova
+  const pad = mapGamepad({ axes: [0.5, -1, 0.05, 1], buttons: btns });
+  ok('gamepad: sticks map with deadzone and invert Y axis',
+    pad.active && pad.strafe > 0 && pad.fwd === 1 &&
+    pad.lookX === 0 && pad.lookY === 1);
+  ok('gamepad: triggers and face buttons map to actions',
+    pad.fire && pad.sprint && pad.buttons[6] && pad.buttons[2] && !pad.buttons[0]);
 }
 
 if (failures > 0) {

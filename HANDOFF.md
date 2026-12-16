@@ -167,6 +167,14 @@ Other messages: `welcome`, `shoot`, `hit`, `pickup`, `pkup`, `dead`, `respawn`,
   quality presets (`World3D.applyQuality` — LOW drops the composer for a
   direct render + 1024 shadow map, MED 2048 + lighter bloom, HIGH 4096 full).
   Menu button opens `#view-settings` (in `inMpUi` so sliders don't start SP).
+- **Gamepad + keybinds + pad sensitivity** (roadmap Faza 2): `src/gamepad.ts`
+  maps the standard layout through a pure `mapGamepad` (unit-tested deadzone);
+  Game polls it each `update` (edge-triggered Start pause / A confirm / LB-RB
+  cycle / X nova, additive sticks, RT fire, LT sprint). `settings.keybinds`
+  covers movement/turn/sprint/fire/nova/pause/restart/scoreboard; menu
+  SETTINGS lists bindings, capture is a capture-phase keydown listener so it
+  never leaks into gameplay; `setKeybind` swaps colliding actions (Escape
+  rejected). `padSens` slider wired to `addLook`.
 - **Online MP (no LAN)**: room invite links (`?room=CODE` opens join view
   prefilled; `COPY INVITE LINK`), explicit STUN defaults + custom TURN/ICE
   list (`getIceServers` in `net.ts` from `__DOOMCRAFT_ICE__` /

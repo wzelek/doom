@@ -8,11 +8,13 @@ import { MODE_COOP, MODE_SURVIVAL, MODE_DM, MODE_NAMES, setRenderAspect,
   setRenderScale, getRenderSize,
   DIFF_EASY, DIFF_NORMAL, DIFF_NIGHTMARE } from './types.js';
 import {
-  settings, loadSettings, setSetting, resetSettings, sanitizeSettings,
+  settings, loadSettings, setSetting, resetSettings, sanitizeSettings, setKeybind,
+  keyLabel, KEYBIND_ACTIONS, KEYBIND_LABELS,
   QUALITY_LOW, QUALITY_MED, QUALITY_HIGH,
   MOUSE_SENS_MIN, MOUSE_SENS_MAX, TOUCH_SENS_MIN, TOUCH_SENS_MAX,
-  FOV_MIN, FOV_MAX,
+  PAD_SENS_MIN, PAD_SENS_MAX, FOV_MIN, FOV_MAX,
 } from './settings.js';
+import type { KeybindAction } from './settings.js';
 
 // Two layered canvases in #stage: the 3D world (WebGL/three.js) below and the
 // transparent 2D HUD canvas on top. Both are 512x384 internally and upscaled
@@ -191,25 +193,49 @@ diffButtons[DIFF_NORMAL].addEventListener('click', () => setDiff(DIFF_NORMAL));
 diffButtons[DIFF_NIGHTMARE].addEventListener('click', () => setDiff(DIFF_NIGHTMARE));
 setDiff(diffSel);
 
-// ---- settings panel (persisted: sensitivity, invert Y, FOV, quality) ----
+// ---- settings panel (persisted: sensitivity, invert Y, FOV, quality, keys) ----
 const setMouse = $('set-mouse') as HTMLInputElement;
 const setTouch = $('set-touch') as HTMLInputElement;
+const setPad = $('set-pad') as HTMLInputElement;
 const setFov = $('set-fov') as HTMLInputElement;
 const invertBtn = $('set-invert') as HTMLButtonElement;
 const qualityButtons: Record<number, HTMLElement> = {
   [QUALITY_LOW]: $('q-low'), [QUALITY_MED]: $('q-med'), [QUALITY_HIGH]: $('q-high'),
 };
+let captureAction: KeybindAction | null = null;
+const kbButtons = new Map<KeybindAction, HTMLButtonElement>();
+{
+  const list = $('keybind-list');
+  for (const a of KEYBIND_ACTIONS) {
+    const row = document.createElement('div');
+    row.className = 'kbrow';
+    const label = document.createElement('span');
+    label.textContent = KEYBIND_LABELS[a];
+    const btn = document.createElement('button');
+    btn.className = 'mpbtn small kbbtn';
+    btn.addEventListener('click', () => { captureAction = a; syncSettingsUi(); });
+    row.append(label, btn);
+    list.append(row);
+    kbButtons.set(a, btn);
+  }
+}
 const syncSettingsUi = () => {
   setMouse.value = String(settings.mouseSens);
   setTouch.value = String(settings.touchSens);
+  setPad.value = String(settings.padSens);
   setFov.value = String(settings.fov);
   $('set-mouse-val').textContent = settings.mouseSens.toFixed(2);
   $('set-touch-val').textContent = settings.touchSens.toFixed(2) + 'x';
+  $('set-pad-val').textContent = settings.padSens.toFixed(2) + 'x';
   $('set-fov-val').textContent = settings.fov + '\u00b0';
   invertBtn.textContent = 'INVERT Y: ' + (settings.invertY ? 'ON' : 'OFF');
   invertBtn.classList.toggle('sel', settings.invertY);
   for (const k of Object.keys(qualityButtons))
     qualityButtons[+k].classList.toggle('sel', +k === settings.quality);
+  for (const a of KEYBIND_ACTIONS) {
+    const b = kbButtons.get(a)!;
+    b.textContent = captureAction === a ? 'PRESS KEY…' : keyLabel(settings.keybinds[a]);
+  }
 };
 const applyAndSync = () => {
   syncSettingsUi();
@@ -219,12 +245,17 @@ setMouse.min = String(MOUSE_SENS_MIN); setMouse.max = String(MOUSE_SENS_MAX);
 setMouse.step = '0.01';
 setTouch.min = String(TOUCH_SENS_MIN); setTouch.max = String(TOUCH_SENS_MAX);
 setTouch.step = '0.05';
+setPad.min = String(PAD_SENS_MIN); setPad.max = String(PAD_SENS_MAX);
+setPad.step = '0.05';
 setFov.min = String(FOV_MIN); setFov.max = String(FOV_MAX); setFov.step = '1';
 setMouse.addEventListener('input', () => {
   setSetting('mouseSens', parseFloat(setMouse.value)); applyAndSync();
 });
 setTouch.addEventListener('input', () => {
   setSetting('touchSens', parseFloat(setTouch.value)); applyAndSync();
+});
+setPad.addEventListener('input', () => {
+  setSetting('padSens', parseFloat(setPad.value)); applyAndSync();
 });
 setFov.addEventListener('input', () => {
   setSetting('fov', parseInt(setFov.value, 10)); applyAndSync();
@@ -236,13 +267,31 @@ for (const k of Object.keys(qualityButtons))
   qualityButtons[+k].addEventListener('click', () => {
     setSetting('quality', +k); applyAndSync();
   });
-$('btn-settings').addEventListener('click', () => { syncSettingsUi(); showView('settings'); });
-$('btn-settings-back').addEventListener('click', () => showView('main'));
-$('btn-settings-reset').addEventListener('click', () => { resetSettings(); applyAndSync(); });
+$('btn-settings').addEventListener('click', () => {
+  captureAction = null; syncSettingsUi(); showView('settings');
+});
+$('btn-settings-back').addEventListener('click', () => {
+  captureAction = null; showView('main');
+});
+$('btn-settings-reset').addEventListener('click', () => {
+  captureAction = null; resetSettings(); applyAndSync();
+});
 syncSettingsUi();
+// Keyboard capture for rebinding: runs in the capture phase and swallows the
+// event so the bound key never leaks into gameplay while the menu is open.
+window.addEventListener('keydown', (e) => {
+  if (!captureAction) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  const action = captureAction;
+  captureAction = null;
+  if (e.code && e.code !== 'Escape') setKeybind(action, e.code);
+  syncSettingsUi();
+}, true);
 // test hooks (unit-testable sanitizer + live values)
 (window as any).sanitizeSettings = sanitizeSettings;
 (window as any).settings = settings;
+(window as any).setKeybind = setKeybind;
 
 // ---- best records from previous runs (written by the game on run end) ----
 try {
@@ -438,20 +487,36 @@ document.addEventListener('mousedown', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
-  // F: toggle fullscreen (unless typing a name/code into an input)
+  // Settings menu owns the keyboard (sliders, key capture); never leak into
+  // gameplay while it is open.
+  if (views.settings.style.display !== 'none') return;
   const tag = (e.target as HTMLElement | null)?.tagName;
-  if (e.code === 'KeyF' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
+  const typing = tag === 'INPUT' || tag === 'TEXTAREA';
+  // F: toggle fullscreen (unless typing a name/code into an input)
+  if (e.code === 'KeyF' && !typing) {
     e.preventDefault();
     toggleFullscreen();
     return;
   }
-  if (e.code === 'KeyX' && tag !== 'INPUT' && tag !== 'TEXTAREA') {
+  const kb = settings.keybinds;
+  if (e.code === kb.nova && !typing) {
+    e.preventDefault();
     game.useNova();
     return;
   }
-  if (e.code === 'Space') {
+  if (e.code === kb.fire && !typing) {
     e.preventDefault();
     if (document.pointerLockElement === canvas) game.shoot();
+    return;
+  }
+  if (e.code === kb.pause && !typing) {
+    e.preventDefault();
+    if (game.started) game.togglePause();
+    return;
+  }
+  if (e.code === kb.restart && !typing) {
+    e.preventDefault();
+    game.handleKey('r', true);
     return;
   }
   game.handleKey(e.key, true);

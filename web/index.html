@@ -167,6 +167,22 @@
       accent-color: #2e86e0;
       cursor: pointer;
     }
+    #keybind-list {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 4px 10px;
+      margin: 4px 0 10px;
+    }
+    .kbrow {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11px;
+      letter-spacing: 1px;
+      color: #2c4a66;
+    }
+    .kbrow .kbbtn { margin: 0; min-width: 74px; text-align: center; }
     #view-host textarea, #view-join textarea {
       width: 100%;
       height: 60px;
@@ -362,6 +378,8 @@
         <input id="set-mouse" class="setrange" type="range" />
         <p class="mplabel">TOUCH LOOK SENSITIVITY: <span id="set-touch-val">1.00x</span></p>
         <input id="set-touch" class="setrange" type="range" />
+        <p class="mplabel">GAMEPAD LOOK SENSITIVITY: <span id="set-pad-val">1.00x</span></p>
+        <input id="set-pad" class="setrange" type="range" />
         <p class="mplabel">FIELD OF VIEW: <span id="set-fov-val">66&deg;</span></p>
         <input id="set-fov" class="setrange" type="range" />
         <p class="mplabel">GRAPHICS QUALITY:</p>
@@ -373,9 +391,13 @@
         <div class="mp-buttons mode-pick">
           <button id="set-invert" class="mpbtn mode">INVERT Y: OFF</button>
         </div>
+        <p class="mplabel">KEY BINDINGS (click a button, then press a key):</p>
+        <div id="keybind-list"></div>
         <div class="mp-buttons">
           <button id="btn-settings-reset" class="mpbtn small">RESET DEFAULTS</button>
         </div>
+        <p class="foot" style="text-align:center">Gamepad (standard layout): sticks move/look,
+          RT fire, LT sprint, LB/RB weapon, X nova, A confirm, Start pause, Back scoreboard.</p>
       </div>
       <div id="view-mp" style="display:none">
         <p class="mplabel">YOUR NAME: <input id="mp-name" value="PLAYER" maxlength="8" spellcheck="false"></p>

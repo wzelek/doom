@@ -30,6 +30,8 @@ import { generateAllTextures } from './textures.js';
 import { touch } from './touch.js';
 import { Net } from './net.js';
 import { settings } from './settings.js';
+import { readGamepad } from './gamepad.js';
+import type { PadInput } from './gamepad.js';
 
 interface Message { text: string; timer: number; color: number; }
 
@@ -159,7 +161,7 @@ export class Game {
   unlockAudio() { this.soundManager.resume(); }
 
   // Touch UI: cycle through owned weapons (fist and pistol always owned)
-  cycleWeapon() {
+  cycleWeapon(dir = 1) {
     const order = [WEAPON_PISTOL, WEAPON_SHOTGUN, WEAPON_CHAINGUN,
       WEAPON_ROCKET_LAUNCHER, WEAPON_PLASMA, WEAPON_BFG];
     const p = this.player;
@@ -169,24 +171,63 @@ export class Game {
     const ownedList = order.filter(owned);
     if (ownedList.length <= 1) return;
     const i = ownedList.indexOf(p.currentWeapon);
-    this.selectWeapon(ownedList[(i + 1) % ownedList.length]);
+    const n = ownedList.length;
+    this.selectWeapon(ownedList[((i + dir) % n + n) % n]);
   }
 
   // Mouse look: direct rotation in degrees, applied immediately. Sensitivity
   // and invert-Y come from the persisted settings (menu -> SETTINGS).
   onMouseMove(dx: number, dy = 0) {
     if (this.paused || !this.gameActive || this.deathScreen) return;
-    this.player.angle += dx * settings.mouseSens;
-    while (this.player.angle < 0) this.player.angle += 360;
-    while (this.player.angle >= 360) this.player.angle -= 360;
+    const pitchScale = 0.25 * (settings.mouseSens / MOUSE_SENS);
     // Vertical look (pixels of horizon shift), clamped. The pitch factor
     // scales with the same setting so changing sensitivity keeps the look
     // ratio consistent; invert Y flips only the vertical axis.
-    const pitchScale = 0.25 * (settings.mouseSens / MOUSE_SENS);
-    this.player.pitch -= dy * pitchScale * (settings.invertY ? -1 : 1);
+    this.addLook(dx * settings.mouseSens, dy * pitchScale);
+  }
+
+  // Apply an already-scaled look delta: yaw in degrees, pitch in the same
+  // units the mouse path uses (positive = look down, flip by invert Y).
+  addLook(yawDeg: number, pitchUnits: number) {
+    if (this.paused || !this.gameActive || this.deathScreen) return;
+    this.player.angle += yawDeg;
+    while (this.player.angle < 0) this.player.angle += 360;
+    while (this.player.angle >= 360) this.player.angle -= 360;
+    this.player.pitch -= pitchUnits * (settings.invertY ? -1 : 1);
     const pitchLimit = RENDER_H / 3;
     if (this.player.pitch > pitchLimit) this.player.pitch = pitchLimit;
     if (this.player.pitch < -pitchLimit) this.player.pitch = -pitchLimit;
+  }
+
+  // Gamepad state snapshot + edge-triggered buttons (polled every frame).
+  private pad: PadInput = {
+    active: false, fwd: 0, strafe: 0, lookX: 0, lookY: 0,
+    fire: false, sprint: false, buttons: [],
+  };
+  private padPrev: boolean[] = [];
+  private pollGamepad(dt: number) {
+    const pad = readGamepad();
+    this.pad = pad;
+    if (!pad.active) { this.padPrev = []; return; }
+    const edge = (i: number) => !!pad.buttons[i] && !this.padPrev[i];
+    // Menu/start: Start toggles pause while a game is running.
+    if (edge(9) && this.started) this.togglePause();
+    // A: confirm on end screens (respawn / restart / next round).
+    if (edge(0) && (this.deathScreen || this.victoryScreen || this.gameOverScreen))
+      this.handleKey('r', true);
+    if (!this.paused && this.gameActive) {
+      if (edge(5)) this.cycleWeapon(1);
+      if (edge(4)) this.cycleWeapon(-1);
+      if (edge(2)) this.useNova();
+      if (!this.deathScreen && !this.victoryScreen) {
+        if (pad.fire) this.shoot();
+        if (pad.lookX !== 0 || pad.lookY !== 0) {
+          const s = settings.padSens * dt;
+          this.addLook(pad.lookX * 210 * s, pad.lookY * 120 * s);
+        }
+      }
+    }
+    this.padPrev = pad.buttons.slice();
   }
 
   // Push render-side settings into the 3D world (called at init and whenever
@@ -887,6 +928,9 @@ export class Game {
   }
 
   update(dt: number) {
+    // Gamepad is polled first: it drives movement below and its own edge
+    // buttons (pause/respawn/nova/weapon cycle) even on end screens.
+    this.pollGamepad(dt);
     // Touch look is consumed even while paused so deltas never accumulate
     if (touch.enabled && (touch.lookDX !== 0 || touch.lookDY !== 0)) {
       const k = settings.touchSens;
@@ -921,20 +965,27 @@ export class Game {
     }
     this.gameTime += dt;
 
-    // Movement input: W/S forward-back, A/D strafe, arrows turn, Shift sprint
+    // Movement input: rebindable keys (settings.keybinds), engine arrows as
+    // always-on fallback for turning, Shift sprint, gamepad sticks additive.
     let fwd = 0, strafe = 0, turn = 0;
     let sprint = false;
     if (!this.deathScreen) {
-      if (keys.current['KeyW'] || keys.current['ArrowUp']) fwd = 1;
-      if (keys.current['KeyS'] || keys.current['ArrowDown']) fwd = -1;
-      if (keys.current['KeyA']) strafe = -1;
-      if (keys.current['KeyD']) strafe = 1;
-      if (keys.current['ArrowLeft']) turn = -1;
-      if (keys.current['ArrowRight']) turn = 1;
-      sprint = !!(keys.current['ShiftLeft'] || keys.current['ShiftRight']);
+      const kb = settings.keybinds;
+      if (keys.current[kb.forward] || keys.current['ArrowUp']) fwd = 1;
+      if (keys.current[kb.back] || keys.current['ArrowDown']) fwd = -1;
+      if (keys.current[kb.left]) strafe = -1;
+      if (keys.current[kb.right]) strafe = 1;
+      if (keys.current[kb.turnLeft] || keys.current['ArrowLeft']) turn = -1;
+      if (keys.current[kb.turnRight] || keys.current['ArrowRight']) turn = 1;
+      sprint = keys.current[kb.sprint] || keys.current['ShiftLeft'] || keys.current['ShiftRight'];
       if (touch.enabled) {
         fwd = Math.max(-1, Math.min(1, fwd + touch.fwd));
         strafe = Math.max(-1, Math.min(1, strafe + touch.strafe));
+      }
+      if (this.pad.active) {
+        fwd = Math.max(-1, Math.min(1, fwd + this.pad.fwd));
+        strafe = Math.max(-1, Math.min(1, strafe + this.pad.strafe));
+        sprint = sprint || this.pad.sprint;
       }
     }
 
@@ -1496,7 +1547,9 @@ export class Game {
 
     drawEndScreens(this, r, spec);
     // Full-screen scoreboard while Tab is held (DM polish)
-    if (this.mpActive && keys.current['Tab']) drawScoreboard(this, r);
+    if (this.mpActive &&
+        (keys.current[settings.keybinds.scoreboard] || this.pad.buttons[8]))
+      drawScoreboard(this, r);
 
     if (this.paused) {
       r.drawTint('rgba(0,0,0,0.70)');
