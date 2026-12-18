@@ -1,14 +1,15 @@
 // Procedural pixel-art first-person weapon viewmodels.
 //
-// Every weapon is painted on a 96x64 pixel-grid canvas (1 canvas pixel = 1 art
-// pixel) and upscaled by an integer factor with nearest-neighbour sampling by
-// the HUD renderer. This keeps the chunky retro look while allowing far more
-// detail than the old flat 4px rects: beveled metal panels, rivets, wood
-// grain, fabric folds, gloved fingers, glowing energy cores and hazard
-// stripes. Purely procedural (no external assets).
+// Every weapon is painted on a 192x128 art canvas and blitted 1:1 onto the
+// 512x384 HUD canvas (the world layer already renders at 2x that grid, so
+// the viewmodel now shares its pixel density instead of dominating the
+// screen with 3x blocks). The classic 96x64 composition is kept, but every
+// primitive is rasterised natively on the 2x grid: polygons and ellipses get
+// 1px edges, panels get 1px bevels and a detail pass adds 1px scratches,
+// stitches, stencils and glints. Purely procedural (no external assets).
 
-export const WPN_ART_W = 96;
-export const WPN_ART_H = 64;
+export const WPN_ART_W = 192;
+export const WPN_ART_H = 128;
 
 // Shared palette: warm ink outlines + worn steel + wood/brass + olive greens
 // for the player's sleeves/gauntlets + bright team-readable energy accents.
@@ -26,35 +27,56 @@ const C = {
   green0: '#0c3218', green1: '#19602c', green2: '#2ea547', green3: '#64df6e', green4: '#c0ffb6',
   purple0: '#231855', purple1: '#4936ae', purple2: '#7c61fc', purple3: '#bfaeff',
   olive0: '#2a3017', olive1: '#444e23', olive2: '#667432', olive3: '#8d9e46',
-  hazard: '#dfae37', hazardDark: '#201a10',
+  hazard: '#dfae37', hazardHi: '#ffd65e', hazardDark: '#201a10',
 } as const;
 
 type ColorFn = (x: number, y: number, nx: number, ny: number) => string | null;
 
-// Low-res rasteriser with crisp, non-antialiased primitives.
+// Pixel rasteriser with crisp, non-antialiased primitives.
+//
+// `s` is the authoring scale: the weapon painters are written on the classic
+// 96x64 grid and drawn with s=2 onto the 192x128 art canvas, so every old
+// coordinate keeps its footprint while curves, polygons and bevels gain a
+// whole extra resolution. Detail overlays reuse the same class with s=1 and
+// author directly in art pixels (1px lines, stitches, stencils).
 class Pen {
-  constructor(readonly ctx: CanvasRenderingContext2D) {}
+  constructor(readonly ctx: CanvasRenderingContext2D, readonly s = 1) {}
+
+  // Raw 1px physical pixel (used by the scaled primitives below).
+  private put(c: string, x: number, y: number) {
+    this.ctx.fillStyle = c;
+    this.ctx.fillRect(x, y, 1, 1);
+  }
 
   p(x: number, y: number, c: string) {
+    if (this.s === 1) {
+      this.put(c, Math.round(x), Math.round(y));
+      return;
+    }
+    // A logical pixel covers the s x s physical block it stands for.
     this.ctx.fillStyle = c;
-    this.ctx.fillRect(Math.round(x), Math.round(y), 1, 1);
+    this.ctx.fillRect(Math.round(x * this.s), Math.round(y * this.s), this.s, this.s);
   }
 
   rect(x: number, y: number, w: number, h: number, c: string) {
     this.ctx.fillStyle = c;
-    this.ctx.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+    this.ctx.fillRect(Math.round(x * this.s), Math.round(y * this.s),
+      Math.max(1, Math.round(w * this.s)), Math.max(1, Math.round(h * this.s)));
   }
 
-  // Bresenham line with optional square thickness.
+  // Bresenham line. Thin (thick=1) lines stay 1px on the art grid even at
+  // s=2 — that is where the extra surface detail lives; chunky lines scale.
   line(x0: number, y0: number, x1: number, y1: number, c: string, thick = 1) {
-    x0 = Math.round(x0); y0 = Math.round(y0);
-    x1 = Math.round(x1); y1 = Math.round(y1);
+    const s = this.s;
+    x0 = Math.round(x0 * s); y0 = Math.round(y0 * s);
+    x1 = Math.round(x1 * s); y1 = Math.round(y1 * s);
     const dx = Math.abs(x1 - x0), dy = Math.abs(y1 - y0);
     const sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
     let err = dx - dy;
+    const t = thick <= 1 ? 1 : Math.max(1, Math.round(thick * s));
     for (;;) {
-      if (thick <= 1) this.p(x0, y0, c);
-      else this.rect(x0 - ((thick - 1) >> 1), y0 - ((thick - 1) >> 1), thick, thick, c);
+      if (t <= 1) this.put(c, x0, y0);
+      else this.ctx.fillStyle = c, this.ctx.fillRect(x0 - ((t - 1) >> 1), y0 - ((t - 1) >> 1), t, t);
       if (x0 === x1 && y0 === y1) break;
       const e2 = err * 2;
       if (e2 > -dy) { err -= dy; x0 += sx; }
@@ -62,23 +84,27 @@ class Pen {
     }
   }
 
-  // Scanline-filled polygon (pixel exact, no antialiasing).
+  // Scanline-filled polygon. Vertices are scaled, but the fill is rasterised
+  // per art pixel, so slanted edges get crisp 1px stair-steps instead of a
+  // blocky s-times upscale.
   poly(pts: number[][], c: string) {
     const n = pts.length;
     if (n < 3) return;
+    const s = this.s;
+    const q = pts.map((v) => [v[0] * s, v[1] * s]);
     let minY = Infinity, maxY = -Infinity;
-    for (const q of pts) { minY = Math.min(minY, q[1]); maxY = Math.max(maxY, q[1]); }
+    for (const v of q) { minY = Math.min(minY, v[1]); maxY = Math.max(maxY, v[1]); }
     const ctx = this.ctx;
     ctx.fillStyle = c;
     for (let y = Math.floor(minY); y <= Math.ceil(maxY); y++) {
       const sy = y + 0.5;
       const xs: number[] = [];
       for (let i = 0; i < n; i++) {
-        const a = pts[i], b = pts[(i + 1) % n];
+        const a = q[i], b = q[(i + 1) % n];
         if ((a[1] <= sy && b[1] > sy) || (b[1] <= sy && a[1] > sy))
           xs.push(a[0] + (sy - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
       }
-      xs.sort((p, q) => p - q);
+      xs.sort((p2, q2) => p2 - q2);
       for (let i = 0; i + 1 < xs.length; i += 2) {
         const xa = Math.round(xs[i]), xb = Math.round(xs[i + 1]);
         if (xb > xa) ctx.fillRect(xa, y, xb - xa, 1);
@@ -86,31 +112,39 @@ class Pen {
     }
   }
 
-  // Filled ellipse; accepts flat colour or a shading callback (nx,ny in -1..1).
-  ellipse(cx: number, cy: number, rx: number, ry: number, fill: string | ColorFn) {
-    if (rx < 0 || ry < 0) return;
-    for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) {
-      for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
-        const dx = rx <= 0 ? (x === Math.round(cx) ? 0 : 2) : (x - cx) / rx;
-        const dy = ry <= 0 ? (y === Math.round(cy) ? 0 : 2) : (y - cy) / ry;
+  // Filled ellipse (physical coordinates via the internal helper); accepts a
+  // flat colour or a shading callback (nx,ny in -1..1).
+  private ellipsePx(CX: number, CY: number, RX: number, RY: number,
+                    fill: string | ColorFn) {
+    if (RX < 0 || RY < 0) return;
+    for (let y = Math.floor(CY - RY); y <= Math.ceil(CY + RY); y++) {
+      for (let x = Math.floor(CX - RX); x <= Math.ceil(CX + RX); x++) {
+        const dx = RX <= 0 ? (x === Math.round(CX) ? 0 : 2) : (x - CX) / RX;
+        const dy = RY <= 0 ? (y === Math.round(CY) ? 0 : 2) : (y - CY) / RY;
         if (dx * dx + dy * dy > 1.03) continue;
-        if (typeof fill === 'string') this.p(x, y, fill);
+        if (typeof fill === 'string') this.put(fill, x, y);
         else {
           const col = fill(x, y, dx, dy);
-          if (col) this.p(x, y, col);
+          if (col) this.put(col, x, y);
         }
       }
     }
   }
 
+  ellipse(cx: number, cy: number, rx: number, ry: number, fill: string | ColorFn) {
+    this.ellipsePx(cx * this.s, cy * this.s, rx * this.s, ry * this.s, fill);
+  }
+
   // Lit elliptical ring (muzzle rims, barrel hoops, armor collars).
   ring(cx: number, cy: number, rx: number, ry: number, thick: number,
        base: string, hi: string, lo: string, outline = true) {
-    if (outline) this.ellipse(cx, cy, rx + 1, ry + 1, C.ink);
-    const irx = rx - thick, iry = ry - thick;
-    this.ellipse(cx, cy, rx, ry, (x, y, nx, ny) => {
+    const s = this.s;
+    const CX = cx * s, CY = cy * s, RX = rx * s, RY = ry * s, TH = thick * s;
+    if (outline) this.ellipsePx(CX, CY, RX + 1, RY + 1, C.ink);
+    const irx = RX - TH, iry = RY - TH;
+    this.ellipsePx(CX, CY, RX, RY, (x, y, nx, ny) => {
       if (irx > 0 && iry > 0) {
-        const dx = x - cx, dy = y - cy;
+        const dx = x - CX, dy = y - CY;
         if ((dx * dx) / (irx * irx) + (dy * dy) / (iry * iry) < 0.94) return null;
       }
       const l = -nx * 0.55 - ny * 0.85;
@@ -118,26 +152,47 @@ class Pen {
     });
   }
 
-  // Beveled rectangular panel with ink border/highlight/shadow.
+  // Beveled rectangular panel with a 1px ink border and 1px bevel highlight /
+  // shadow (old panels had a 2px blocky border; at the new grid it stays at
+  // 1px so panels read as machined plates).
   panel(x0: number, y0: number, x1: number, y1: number,
         base: string, hi: string, lo: string, ink = C.ink) {
-    const w = x1 - x0 + 1, h = y1 - y0 + 1;
-    this.rect(x0 - 1, y0 - 1, w + 2, h + 2, ink);
-    this.rect(x0, y0, w, h, base);
-    this.p(x0, y0, ink); this.p(x1, y0, ink); this.p(x0, y1, ink); this.p(x1, y1, ink);
-    this.rect(x0 + 1, y0, Math.max(0, w - 2), 1, hi);
-    this.rect(x0, y0 + 1, 1, Math.max(0, h - 2), hi);
-    this.rect(x0 + 1, y1, Math.max(0, w - 2), 1, lo);
-    this.rect(x1, y0 + 1, 1, Math.max(0, h - 2), lo);
+    const s = this.s;
+    const X0 = Math.round(x0 * s), Y0 = Math.round(y0 * s);
+    const X1 = Math.round((x1 + 1) * s) - 1, Y1 = Math.round((y1 + 1) * s) - 1;
+    const w = X1 - X0 + 1, h = Y1 - Y0 + 1;
+    this.ctx.fillStyle = ink;
+    this.ctx.fillRect(X0 - 1, Y0 - 1, w + 2, h + 2);
+    this.ctx.fillStyle = base;
+    this.ctx.fillRect(X0, Y0, w, h);
+    this.ctx.fillStyle = hi;
+    this.ctx.fillRect(X0 + 1, Y0, Math.max(0, w - 2), 1);
+    this.ctx.fillRect(X0, Y0 + 1, 1, Math.max(0, h - 2));
+    this.ctx.fillStyle = lo;
+    this.ctx.fillRect(X0 + 1, Y1, Math.max(0, w - 2), 1);
+    this.ctx.fillRect(X1, Y0 + 1, 1, Math.max(0, h - 2));
   }
 
-  // 2x2 rivet with highlight dot.
+  // 2x2 rivet with highlight dot (4x4 machined bolt at the 2x authoring
+  // scale — dark rim, lit head, shaded underside).
   rivet(x: number, y: number, base: string = C.steel3, hi: string = C.steel5) {
-    this.rect(x, y, 2, 2, C.ink);
-    this.p(x, y, hi);
-    this.p(x + 1, y + 1, base);
-    this.p(x + 1, y, base);
-    this.p(x, y + 1, C.steel1);
+    if (this.s === 1) {
+      this.rect(x, y, 2, 2, C.ink);
+      this.p(x, y, hi);
+      this.p(x + 1, y + 1, base);
+      this.p(x + 1, y, base);
+      this.p(x, y + 1, C.steel1);
+      return;
+    }
+    const X = Math.round(x * this.s), Y = Math.round(y * this.s), S = this.s;
+    this.ctx.fillStyle = C.ink;
+    this.ctx.fillRect(X, Y, S * 2, S * 2);
+    this.ctx.fillStyle = base;
+    this.ctx.fillRect(X + 1, Y + 1, S * 2 - 2, S * 2 - 2);
+    this.put(hi, X + 1, Y + 1);
+    this.put(base, X + S * 2 - 2, Y + S * 2 - 2);
+    this.put(C.steel1, X + S * 2 - 2, Y + 1);
+    this.put(C.steel1, X + 1, Y + S * 2 - 2);
   }
 }
 
@@ -226,6 +281,293 @@ function limb(p: Pen, bx: number, by: number, wx: number, wy: number,
   p.line(P(t0, -hw(t0))[0], P(t0, -hw(t0))[1],
     P(t0, hw(t0))[0], P(t0, hw(t0))[1], C.sleeve4);
   void trim;
+}
+
+// ---- native-scale detail helpers (art pixels, used with Pen s=1) ----------
+
+// 3x5 stencil font for serials / model marks on the larger art grid.
+const TINY: Record<string, string> = {
+  '0': '111/101/101/101/111', '1': '010/110/010/010/111',
+  '2': '111/001/111/100/111', '3': '111/001/011/001/111',
+  '4': '101/101/111/001/001', '5': '111/100/111/001/111',
+  '6': '111/100/111/101/111', '7': '111/001/010/010/010',
+  '8': '111/101/111/101/111', '9': '111/101/111/001/111',
+  'A': '010/101/111/101/101', 'B': '110/101/110/101/110',
+  'C': '011/100/100/100/011', 'D': '110/101/101/101/110',
+  'E': '111/100/110/100/111', 'F': '111/100/110/100/100',
+  'G': '011/100/101/101/011', 'H': '101/101/111/101/101',
+  'I': '111/010/010/010/111', 'J': '001/001/001/101/010',
+  'K': '101/101/110/101/101', 'L': '100/100/100/100/111',
+  'M': '101/111/111/101/101', 'N': '101/111/111/111/101',
+  'O': '010/101/101/101/010', 'P': '110/101/110/100/100',
+  'R': '110/101/110/101/101', 'S': '011/100/010/001/110',
+  'T': '111/010/010/010/010', 'U': '101/101/101/101/011',
+  'V': '101/101/101/010/010', 'W': '101/101/111/111/101',
+  'X': '101/101/010/101/101', 'Y': '101/101/010/010/010',
+  'Z': '111/001/010/100/111',
+  '-': '000/000/111/000/000', '.': '000/000/000/000/010',
+  '/': '001/001/010/100/100', ' ': '000/000/000/000/000',
+};
+
+// Stencil text with an optional 1px engraved shadow.
+function tiny(p: Pen, x: number, y: number, text: string, main: string,
+              shade?: string) {
+  let cx = x;
+  for (const ch of text) {
+    const g = TINY[ch] ?? TINY[ch.toUpperCase()] ?? TINY[' '];
+    const rows = g.split('/');
+    if (shade)
+      for (let r = 0; r < 5; r++)
+        for (let c = 0; c < 3; c++)
+          if (rows[r][c] === '1') p.p(cx + c + 1, y + r + 1, shade);
+    for (let r = 0; r < 5; r++)
+      for (let c = 0; c < 3; c++)
+        if (rows[r][c] === '1') p.p(cx + c, y + r, main);
+    cx += 4;
+  }
+}
+
+// 3x3 machine screw (dark rim, lit head, shaded underside).
+function screw(p: Pen, x: number, y: number) {
+  p.rect(x, y, 3, 3, C.ink);
+  p.p(x + 1, y + 1, C.steel4);
+  p.p(x + 1, y + 2, C.steel1);
+  p.p(x + 2, y + 1, C.steel2);
+}
+
+// Dash row for glove / sleeve stitching.
+function stitch(p: Pen, x: number, y: number, w: number, c: string, gap = 3) {
+  for (let i = 0; i < w; i += gap) p.p(x + i, y, c);
+}
+
+// Fabric weave + center seam along a forearm (same quad math as limb(),
+// coordinates already in art pixels). Keeps sleeves from reading flat.
+function sleeveWeave(p: Pen, bx: number, by: number, wx: number, wy: number,
+                     halfB: number, halfW: number, darkSign: 1 | -1) {
+  const dx = wx - bx, dy = wy - by;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len, ny = dx / len;
+  const hw = (t: number) => halfB + (halfW - halfB) * t;
+  const P = (t: number, side: number): [number, number] =>
+    [bx + dx * t + nx * side, by + dy * t + ny * side];
+  // center seam (dark stitch + faint lit thread beside it)
+  for (let t = 0.10; t < 0.70; t += 0.09) {
+    const a = P(t, 0), b = P(t + 0.045, 0);
+    p.line(a[0], a[1], b[0], b[1], C.sleeve1);
+    const c2 = P(t + 0.02, -darkSign * 1.5);
+    p.p(c2[0], c2[1], C.sleeve3);
+  }
+  // weave dots on both fabric halves
+  for (let t = 0.12; t < 0.68; t += 0.10) {
+    for (const s of [-1, 1]) {
+      const a = P(t, s * hw(t) * 0.55);
+      p.p(a[0], a[1], s === darkSign ? C.sleeve1 : C.sleeve3);
+      const b = P(t + 0.05, s * hw(t + 0.05) * 0.35);
+      p.p(b[0], b[1], s === darkSign ? C.sleeve0 : C.sleeve2);
+    }
+  }
+}
+
+// Per-weapon 1px surface detail drawn over the scaled base art. Coordinates
+// are art pixels (the base composition is the old 96x64 grid doubled).
+function paintDetails(p: Pen, w: number) {
+  if (w === 0) {
+    sleeveWeave(p, 132, 128, 104, 90, 34, 22, -1);
+    // knuckle seams + stitching on the four curled fingers
+    for (let i = 0; i < 4; i++) {
+      const cx = 73 + i * 16.4;
+      stitch(p, cx - 7, 50, 14, C.glove3);
+      stitch(p, cx - 6, 62, 12, C.glove0);
+      p.p(cx - 8, 38, C.glove3);
+    }
+    // thumb wrap seam + back-plate screws
+    p.line(60, 62, 74, 50, C.glove0);
+    p.line(61, 63, 75, 51, C.glove3);
+    screw(p, 70, 56); screw(p, 118, 56);
+    screw(p, 72, 90); screw(p, 116, 90);
+    // power-cell bezel ticks
+    p.p(96, 62, C.green4); p.p(96, 90, C.green1);
+    p.p(82, 76, C.green3); p.p(110, 76, C.green3);
+    p.p(88, 68, C.green4); p.p(104, 84, C.green2);
+    tiny(p, 72, 89, 'G-1', C.olive0);
+  } else if (w === 1) {
+    sleeveWeave(p, 28, 128, 70, 92, 28, 16, 1);
+    sleeveWeave(p, 164, 128, 122, 92, 28, 16, -1);
+    // slide: crisp top highlight + extra serration grooves
+    p.line(76, 31, 116, 31, C.steel4);
+    for (const x of [74, 78, 82, 86, 114, 118, 122])
+      p.line(x, 46, x, 56, C.steel0);
+    for (const x of [75, 79, 83, 115, 119])
+      p.line(x, 46, x, 55, C.steel3);
+    // ejection port inner edge + chambered brass glint
+    p.line(100, 44, 116, 44, C.steel4);
+    p.rect(112, 50, 4, 3, C.brass2);
+    p.p(112, 50, C.brass3);
+    // muzzle glint + sight notches
+    p.p(93, 16, C.steel5);
+    p.line(82, 30, 86, 30, C.ink);
+    p.line(106, 30, 110, 30, C.ink);
+    // frame: serial stencil + takedown pins
+    tiny(p, 102, 66, 'P-9', C.steel0, C.steel3);
+    screw(p, 70, 70); screw(p, 120, 70);
+    // grip: cross-hatched checkering + edge wear
+    for (let y = 80; y < 112; y += 3) {
+      p.line(80, y, 84, y + 2, C.wood0);
+      p.line(108, y, 104, y + 2, C.wood0);
+    }
+    p.line(78, 76, 110, 76, C.wood3);
+    p.line(77, 114, 111, 114, C.wood0);
+    // medallion slot + glove stitching
+    p.line(91, 94, 97, 94, C.brass0);
+    for (const y of [90, 98, 106]) stitch(p, 74, y + 2, 12, C.glove3);
+    for (const y of [92, 100, 108]) stitch(p, 108, y + 2, 12, C.glove3);
+  } else if (w === 2) {
+    sleeveWeave(p, 28, 128, 62, 90, 28, 20, 1);
+    sleeveWeave(p, 164, 128, 124, 102, 30, 20, -1);
+    // barrel streaks (kept above the pump) + heat bluing near the muzzles
+    p.line(79, 26, 79, 44, C.steel4);
+    p.line(107, 26, 107, 44, C.steel3);
+    p.p(84, 26, C.blue1); p.p(85, 28, C.blue1);
+    p.p(112, 26, C.blue1); p.p(113, 28, C.purple1);
+    // rib texture + band screws
+    for (let y = 28; y <= 62; y += 4) p.p(97, y, C.steel3);
+    screw(p, 66, 34); screw(p, 124, 34);
+    screw(p, 66, 44); screw(p, 124, 44);
+    // pump vertical grain (right of the pump hand only)
+    for (const x of [98, 106, 114, 122, 130])
+      p.line(x, 50, x - 2, 64, C.wood0);
+    // pump stencil + receiver screws
+    tiny(p, 110, 54, '12 GA', C.wood0, C.wood3);
+    screw(p, 62, 68); screw(p, 128, 68);
+    screw(p, 62, 88); screw(p, 128, 88);
+    // spare shell brass glints
+    p.p(128, 66, C.brass3); p.p(130, 78, C.red3);
+    p.p(62, 74, C.red3);
+    // glove stitching on pump hand + stock hand
+    for (const y of [52, 60, 68]) stitch(p, 50, y, 16, C.glove3);
+    for (const y of [92, 100, 108]) stitch(p, 100, y, 16, C.glove3);
+  } else if (w === 3) {
+    sleeveWeave(p, 28, 128, 62, 100, 28, 20, 1);
+    sleeveWeave(p, 164, 128, 128, 100, 28, 20, -1);
+    // rotor rim screws + bore glints
+    for (const [bx, by] of [[96, 8], [122, 20], [122, 44], [96, 56],
+      [70, 44], [70, 20]]) screw(p, bx - 1, by - 1);
+    for (const [bx, by] of [[96, 20], [112, 26], [112, 38], [96, 44],
+      [80, 38], [80, 26]]) {
+      p.p(bx - 2, by - 2, C.steel5);
+      p.p(bx + 2, by + 1, C.steel0);
+    }
+    // shroud vent highlights + housing screws
+    for (const y of [54, 60, 66]) p.line(68, y - 1, 116, y - 1, C.steel3);
+    screw(p, 60, 18); screw(p, 130, 18);
+    // hazard band edge light
+    p.line(68, 69, 124, 69, C.hazardHi ?? C.hazard);
+    // motor screws
+    screw(p, 50, 82); screw(p, 140, 82);
+    // belt bullet glints
+    for (let i = 0; i < 4; i++) p.p(36 + i * 8, 84 - i * 4, C.brass3);
+    // glove stitching
+    for (const y of [96, 104, 112]) stitch(p, 40, y, 16, C.glove3);
+    for (const y of [98, 106, 114]) stitch(p, 132, y, 16, C.glove3);
+  } else if (w === 4) {
+    sleeveWeave(p, 28, 128, 66, 92, 28, 20, 1);
+    sleeveWeave(p, 164, 128, 120, 104, 32, 20, -1);
+    // tube light streak + wear scratches (kept on the tube body, clear of
+    // the muzzle ring and hazard band)
+    p.line(70, 61, 70, 67, '#a1b456');
+    p.line(70, 85, 70, 93, '#a1b456');
+    p.line(126, 61, 126, 67, C.olive0);
+    p.line(126, 85, 126, 93, C.olive0);
+    p.line(84, 61, 88, 67, C.olive1);
+    p.line(108, 61, 104, 67, C.olive3);
+    // band + muzzle screws
+    screw(p, 62, 52); screw(p, 128, 52);
+    screw(p, 62, 68); screw(p, 128, 68);
+    screw(p, 60, 30); screw(p, 130, 30);
+    // warhead: band ticks + nose glint + fin shadow
+    p.line(88, 26, 104, 26, C.steel4);
+    p.p(96, 10, C.white);
+    p.line(100, 16, 102, 24, C.red0);
+    // sight pod: lens glint, screws, stencil
+    p.p(142, 44, C.white);
+    p.p(143, 45, C.blue4);
+    screw(p, 136, 38); screw(p, 152, 38);
+    screw(p, 136, 64); screw(p, 152, 64);
+    tiny(p, 137, 56, '04', C.steel0, C.steel3);
+    // tube stencil
+    tiny(p, 62, 61, 'R-4', '#c9d98a', C.olive0);
+    // glove stitching
+    for (const y of [76, 84, 92]) stitch(p, 46, y, 14, C.glove3);
+    for (const y of [98, 106, 114]) stitch(p, 100, y, 16, C.glove3);
+  } else if (w === 5) {
+    sleeveWeave(p, 28, 128, 68, 94, 28, 18, 1);
+    sleeveWeave(p, 164, 128, 122, 102, 30, 20, -1);
+    // containment glass highlights (between the clamps) + plasma filaments
+    p.line(86, 16, 86, 22, C.blue4);
+    p.line(86, 28, 86, 34, C.blue4);
+    p.line(86, 40, 86, 46, C.blue4);
+    p.p(90, 24, C.blue4); p.p(100, 30, C.blue4); p.p(94, 40, C.blue3);
+    p.p(98, 44, C.blue4); p.p(92, 34, C.white);
+    // prong edge glints
+    p.line(68, 12, 70, 40, C.steel4);
+    p.line(124, 12, 122, 40, C.steel4);
+    // clamp screws
+    screw(p, 78, 22); screw(p, 110, 22);
+    screw(p, 78, 46); screw(p, 110, 46);
+    // receiver stencil + vents inner glow
+    tiny(p, 58, 44, 'PL-5', C.blue0, C.blue3);
+    p.line(62, 66, 86, 66, C.blue3);
+    p.line(114, 62, 130, 62, C.steel3);
+    // battery gauge ticks + brass ring light
+    for (let y = 50; y <= 68; y += 4) p.p(140, y, C.blue4);
+    p.line(138, 44, 150, 44, C.brass3);
+    p.p(146, 74, C.green3);
+    // hose ribbing
+    for (let i = 0; i < 4; i++) {
+      p.p(46 + i * 2, 68 - i * 2, C.blue3);
+      p.p(48 + i * 2, 72 - i * 2, C.steel2);
+    }
+    // glove stitching + energy glints
+    for (const y of [82, 90, 98]) stitch(p, 50, y, 14, C.glove3);
+    for (const y of [96, 104, 112]) stitch(p, 100, y, 16, C.glove3);
+    p.p(58, 84, C.blue3); p.p(104, 100, C.blue3);
+  } else {
+    sleeveWeave(p, 28, 128, 66, 96, 28, 20, 1);
+    sleeveWeave(p, 164, 128, 124, 106, 32, 22, -1);
+    // core: radial filaments + rim glints
+    for (const [sx, sy] of [[96, 22], [86, 28], [106, 28], [80, 38],
+      [112, 38], [88, 50], [104, 50]]) p.p(sx, sy, C.green4);
+    p.p(96, 30, C.white); p.p(90, 38, C.green4); p.p(102, 38, C.green3);
+    p.line(96, 24, 96, 28, C.green4);
+    p.line(84, 38, 88, 38, C.green4);
+    p.line(104, 38, 108, 38, C.green4);
+    // frame plate screws
+    for (const [sx, sy] of [[40, 18], [64, 18], [124, 18], [148, 18],
+      [40, 76], [64, 76], [124, 76], [148, 76]]) screw(p, sx, sy);
+    // vent inner highlights
+    for (const y of [44, 50, 56]) {
+      p.line(44, y - 1, 56, y - 1, C.steel2);
+      p.line(136, y - 1, 148, y - 1, C.steel2);
+    }
+    // lower receiver stencil + hazard edge light
+    tiny(p, 86, 91, 'BFG', C.green4, C.green0);
+    p.line(60, 71, 132, 71, C.hazardHi ?? C.hazard);
+    // capacitor glass highlights + coil ticks
+    for (const cx of [54, 138]) {
+      p.line(cx - 4, 30, cx - 4, 52, C.green4);
+      for (let y = 34; y <= 50; y += 4) p.p(cx + 2, y, C.green3);
+    }
+    // cable braid dashes
+    for (let i = 0; i < 4; i++) {
+      p.p(152 + (i % 2), 72 + i * 3, C.green3);
+      p.p(150 - (i % 2), 88 + i * 2, C.steel2);
+    }
+    // glove stitching + core reflections
+    for (const y of [86, 94, 102]) stitch(p, 44, y, 16, C.glove3);
+    for (const y of [96, 104, 112]) stitch(p, 96, y, 16, C.glove3);
+    p.p(48, 84, C.green3); p.p(50, 86, C.green4);
+    p.p(98, 100, C.green3);
+  }
 }
 
 const spriteCache: Record<number, HTMLCanvasElement> = {};
@@ -1320,7 +1662,7 @@ export function getWeaponFlash(weapon: number, frame: number): HTMLCanvasElement
   let cv = flashCache[key];
   if (cv) return cv;
   const [canvas, ctx] = makeCanvas(WPN_ART_W, WPN_ART_H);
-  const p = new Pen(ctx);
+  const p = new Pen(ctx, 2);
   paintFlash(p, w, f);
   addOutline(ctx, WPN_ART_W, WPN_ART_H);
   flashCache[key] = canvas;
@@ -1332,26 +1674,39 @@ export function getWeaponSprite(weapon: number): HTMLCanvasElement {
   let cv = spriteCache[w];
   if (cv) return cv;
   const [canvas, ctx] = makeCanvas(WPN_ART_W, WPN_ART_H);
-  const p = new Pen(ctx);
+  const p = new Pen(ctx, 2);
   paintWeapon(p, w);
+  // 1px surface-detail pass on the native art grid (stencils, screws,
+  // stitching, weave, glints) before the silhouette outline.
+  paintDetails(new Pen(ctx, 1), w);
   addOutline(ctx, WPN_ART_W, WPN_ART_H);
   spriteCache[w] = canvas;
   return canvas;
 }
 
-// Debug/test hook: opaque pixel count and distinct colour count for each
-// cached weapon sprite (used by the smoke test to guard detail regressions).
-export function weaponArtStats(weapon: number): { opaque: number; colors: number } {
+// Debug/test hook: opaque pixel count, distinct colour count and the opaque
+// bounding box of each cached weapon sprite (used by the smoke test to guard
+// detail / footprint regressions).
+export function weaponArtStats(weapon: number):
+    { opaque: number; colors: number; minX: number; minY: number;
+      maxX: number; maxY: number; w: number; h: number } {
   const cv = getWeaponSprite(weapon);
   const ctx = cv.getContext('2d')!;
   const d = ctx.getImageData(0, 0, cv.width, cv.height).data;
   const colors = new Set<number>();
   let opaque = 0;
+  let minX = cv.width, minY = cv.height, maxX = -1, maxY = -1;
   for (let i = 0; i < d.length; i += 4) {
     if (d[i + 3] > 0) {
       opaque++;
       colors.add((d[i] << 16) | (d[i + 1] << 8) | d[i + 2]);
+      const p = i / 4, x = p % cv.width, y = (p - x) / cv.width;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
     }
   }
-  return { opaque, colors: colors.size };
+  return { opaque, colors: colors.size, minX, minY, maxX, maxY,
+    w: maxX - minX + 1, h: maxY - minY + 1 };
 }

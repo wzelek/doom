@@ -424,15 +424,16 @@ export class Renderer {
     ctx.restore();
   }
 
-  // Detailed first-person viewmodel: 96x64 procedural pixel-art weapon
-  // sprites (weaponart.ts) upscaled on the pixel grid, with figure-8 walk
+  // Detailed first-person viewmodel: 192x128 procedural pixel-art weapon
+  // sprites (weaponart.ts) blitted 1:1 onto the HUD grid, with figure-8 walk
   // bob, weighty recoil kick and flickering two-frame muzzle flashes.
   drawWeapon(player: Player) {
     const ctx = this.ctx;
     const w = Math.max(0, Math.min(6, player.currentWeapon | 0));
-    // Portrait phones keep the 2x HUD pixel grid so the gun does not swallow
-    // the narrow screen; desktop/landscape use the chunky 3x grid.
-    const S = RENDER_W < 440 ? 2 : 3;
+    // The art grid matches the HUD resolution 1:1 (the world layer runs at
+    // 2x), so every weapon keeps a compact ~1/3-screen footprint instead of
+    // the old 2x/3x blocky upscale that swallowed the scene.
+    const S = 1;
     const sprite = getWeaponSprite(w);
 
     // Walk bob: classic figure-8 sway (horizontal sin + vertical abs cos)

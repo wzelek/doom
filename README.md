@@ -30,7 +30,7 @@ No external asset libraries — textures, sprites, weapon viewmodels and sounds 
 - **15 wall types** — stone, brick, metal, planks, sandstone, bars, door, cobble, mossy cobble, log, animated lava, hedges, plus **procedurally scattered obstacles** (crates, chiselled blocks, barricades) placed deterministically with a connectivity guarantee
 - **Story campaign** — 5 chapters across all districts (fortress, forest, foundry, caldera, plaza), 3 named bosses (PROTOTYPE-9, ASH TYRANT, MATKA), goal types (survive timer, kill quota, reach beacons, boss fights), radio dialogue feed, chapter HUD with objective progress, boss health bar and reach-goal beacon, heavier weapon loadouts in later chapters, goal-level checkpoints on death, campaign progress persisted in `localStorage` (menu shows the current chapter / replay after completion), and a proper ending with an explicit **MAIN MENU** button
 - **13 cute critters, endless horde** — bunny, kitty, puppy, chick, piglet, hamster, panda, koala, penguin, fennec fox, owl, frog, red panda; **continuous spawn director**: monsters trickle in forever (no fixed roster to clear) and the pace ramps up the longer you survive; weapons/meds/ammo flow in the same way. Spawns land far from players and out of their sight, a spotting critter wakes the neighbourhood, every kill pops into a fountain of blood + fur, and after the opening minutes a giant **elite** critter (4x HP, hits harder, 1.7x size) joins the bursts — putting it down drops loot
-- **7 weapons, 6 stashes** — fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG; **every gun draws from its own ammo** (bullets / shells / belts / rockets / cells / BFG cores — the HUD labels the active stash), no more shared pool; each weapon has a procedural **96×64 pixel-art first-person viewmodel** with walk bob, recoil and two-frame muzzle flashes
+- **7 weapons, 6 stashes** — fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG; **every gun draws from its own ammo** (bullets / shells / belts / rockets / cells / BFG cores — the HUD labels the active stash), no more shared pool; each weapon has a procedural **192×128 pixel-art first-person viewmodel** (1px stencils, screws, stitching and wear) with walk bob, recoil and two-frame muzzle flashes
 - **Basic character physics** — momentum movement (acceleration + friction glide instead of instant stop/strafe), **circle-vs-square wall collision** (the body rounds convex corners smoothly instead of snagging on corner "air", movement is substepped so sprinting never tunnels, and a stuck or embedded body — explosion shove, crowd push, stray MP snapshot — steps itself free), solid-body collision with mobs (you and enemies push each other apart), knockback when hit and a blast shove from rocket explosions; mobs get crowd separation and hit knockback of their own
 - **Enemy AI** — detection, tracking, attacking, wall sidestep so obstacles never trap them, idle drift toward the player (no monsters standing around) and an unstick hop when wedged
 - **Projectiles** — rockets and plasma bolts with collision; rockets splash players in deathmatch
@@ -190,7 +190,7 @@ web/               # The game (TypeScript + Vite) + Capacitor Android app
 ├── src/
 │   ├── types.ts       # constants, weapon/critter stats, render resolution
 │   ├── textures.ts    # procedural 64×64 texture atlas + 13 critter sprites
-│   ├── weaponart.ts   # procedural 96×64 weapon viewmodels + muzzle flashes
+│   ├── weaponart.ts   # procedural 192×128 weapon viewmodels + muzzle flashes
 │   ├── map.ts         # 64×64 world generator, terrain heightfield, blobs, lava, spawn tables
 │   ├── scene3d.ts     # world renderer: walls, sky, terrain, vegetation, sprites, camera smoothing
 │   ├── renderer.ts    # 2D HUD overlay: pixel font, compact HUD icons, weapon viewmodel, minimap
@@ -229,13 +229,13 @@ The map is drawn as a pixel-art world (`web/src/scene3d.ts`):
 8. **HD pass** — the world layer renders at 2× the HUD resolution with MSAA, ACES filmic tone mapping and soft PCF sun shadows; wall/floor textures keep their pixel-art nearest sampling with nearest-mipmap minification so distant detail stops shimmering without blurring
 
 ### Retro pipeline
-The game stacks a WebGL canvas under a transparent 2D HUD canvas, both CSS-upscaled with `image-rendering: pixelated`. The HUD uses a 512×384 design grid (pixel font, compact icon plates, procedural weapon viewmodel at 1×/2×/3× integer scale), while the world renders at twice that resolution for a crisp scene inside the same retro frame. On phones the internal resolution follows the device aspect ratio (`setRenderAspect` + `relayout`), so nothing is stretched or letterboxed, and the HUD switches to its compact phone scale.
+The game stacks a WebGL canvas under a transparent 2D HUD canvas, both CSS-upscaled with `image-rendering: pixelated`. The HUD uses a 512×384 design grid (pixel font, compact icon plates, procedural weapon viewmodel blitted 1:1 on the same grid), while the world renders at twice that resolution for a crisp scene inside the same retro frame. On phones the internal resolution follows the device aspect ratio (`setRenderAspect` + `relayout`), so nothing is stretched or letterboxed, and the HUD switches to its compact phone scale.
 
 ### Procedural Textures
 All textures are generated mathematically in code on a 64×64 logical grid (256px texture, shape primitives instead of stacked blocks):
 - **Walls**: stone noise, brick patterns, riveted metal, planks, cobble, animated lava
 - **Critters**: 13 chunky pixel animals (bunny, kitty, puppy, chick, piglet, hamster, panda, koala, penguin, fennec, owl, frog, red panda) with 2-frame walk cycles and species-colored fluff for the death pop
-- **Weapons**: seven 96×64 first-person viewmodels (fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG) with two-frame muzzle flashes
+- **Weapons**: seven 192×128 first-person viewmodels (fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG) with two-frame muzzle flashes
 - **Pickups**: heart, chestplate, ammo crates (bullets/shells/belts/rockets/cells/BFG), guns, coin, pink crystal, blue diamond; projectiles: rocket, plasma ball
 
 ### Enemy AI

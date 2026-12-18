@@ -1,13 +1,14 @@
 # Doomcraft — agent handoff
 
-Last updated: 2026-12-18 (UI/HUD/campaign polish + docs increment).
+Last updated: 2026-12-18 (weapon viewmodel rescale increment).
 Session summary: forest-wood pixel menu + single main-menu language switch,
-compact icon HUD (no FPS) with clear phone layout, procedural 96×64 weapon
-viewmodels, campaign loadouts/beacons/retry fixes/end-screen MAIN MENU button,
-Space-jump/Ctrl-fire defaults with migration, authoritative lava burn and
-crystal-invulnerability melee routing, bilinear terrain + smoothed camera,
-pointer-lock/Escape guards, Android context-aware Back, README cleanup (no
-Three.js 3D framing); unit, smoke, mobile and MP suites green.
+compact icon HUD (no FPS) with clear phone layout, rescaled 192×128 weapon
+viewmodels with a 1px detail pass, campaign loadouts/beacons/retry fixes/
+end-screen MAIN MENU button, Space-jump/Ctrl-fire defaults with migration,
+authoritative lava burn and crystal-invulnerability melee routing, bilinear
+terrain + smoothed camera, pointer-lock/Escape guards, Android context-aware
+Back, README cleanup (no Three.js 3D framing); unit, smoke, mobile and MP
+suites green.
 
 This document is a starting point for another agent continuing development.
 Read it before touching the code.
@@ -665,6 +666,14 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     coverage, HUD icons/no-FPS, end-screen MAIN MENU click/keyboard/pause
     flows and Android back; mobile checks for portrait HUD stacking, touch
     MAIN MENU tap and crystal invulnerability.
+50. **Viewmodel rescale + detail pass** — the 96×64 viewmodel grid became
+    192×128 (`WPN_ART_W/H`) blitted 1:1 on the HUD canvas (was 2×/3× blocks,
+    ~56% of the screen width); the classic 96×64 compositions are kept but
+    the `Pen` rasterises polygons/ellipses natively on the 2× grid (1px
+    edges), panels/rivets get 1px bevels, and a `paintDetails` pass adds 1px
+    screws, stitches, sleeve weave, stencil serials (3×5 font), glints and
+    wear. `weaponArtStats` now returns the opaque bbox; the smoke check
+    asserts ≥4k opaque px, ≥28 colours and a ≤42%×40% footprint.
 
 ## 6. Conventions & gotchas
 

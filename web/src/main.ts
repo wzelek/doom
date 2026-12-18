@@ -4,6 +4,7 @@ import { hordeCap, spawnInterval } from './directors.js';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { Net } from './net.js';
 import { PROPS, PROP_SOLID, BLOBS, LAVA_POOLS } from './map.js';
+import { WPN_ART_W, WPN_ART_H } from './weaponart.js';
 import { MODE_COOP, MODE_SURVIVAL, MODE_DM, MODE_NAMES, setRenderAspect,
   setRenderScale, getRenderSize,
   DIFF_EASY, DIFF_NORMAL, DIFF_NIGHTMARE } from './types.js';
@@ -43,6 +44,8 @@ game.init(glCanvas, canvas);
 // resolution helpers for the smoke test's dynamic-resolution check
 (window as any).setRenderScale = setRenderScale;
 (window as any).getRenderSize = getRenderSize;
+// weapon viewmodel art grid for the smoke test's footprint check
+(window as any).WPN_ART = { w: WPN_ART_W, h: WPN_ART_H };
 // touch state for the mobile-test's joystick/look assertions
 (window as any).touch = touch;
 // director math for the smoke test's difficulty-scaling check
