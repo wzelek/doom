@@ -408,50 +408,110 @@ export class World3D {
     return t;
   }
 
-  // ---- static level geometry: wall cubes + baked terrain floor ----
+  // ---- static level geometry: merged shaped wall meshes + baked floor ----
+  // Walls are no longer stacked 1x1 cubes. Each wall type becomes one merged
+  // mesh with only its exposed faces, world-space UVs (patterns flow
+  // continuously along a run instead of resetting on every cube) and a
+  // chamfered top rim with mitered convex corners, so runs read as continuous
+  // masonry with bevelled edges and lone props keep a solid silhouette.
+  // Collision stays on the grid — this is purely visual.
   private buildWorld() {
-    const box = new THREE.BoxGeometry(1, 1, 1);
-    const counts = new Map<number, number>();
+    const CH = 0.1;                    // chamfer inset of the top rim
+    const types = new Set<number>();
     for (let y = 0; y < MAP_H; y++)
-      for (let x = 0; x < MAP_W; x++) {
-        const w = WALL_MAP[y][x];
-        if (w > 0) counts.set(w, (counts.get(w) ?? 0) + 1);
-      }
-    const mat4 = new THREE.Matrix4();
-    const col = new THREE.Color();
-    for (const [type, count] of counts) {
+      for (let x = 0; x < MAP_W; x++)
+        if (WALL_MAP[y][x] > 0) types.add(WALL_MAP[y][x]);
+    for (const type of types) {
       // wall types 1..15 map to atlas slots 0..14 (14 = hedge)
       const tex = this.mkTex(texCanvas(gTextures[TEX_WALL_BASE + Math.max(0, Math.min(14, type - 1))]),
-        true, type === WALL_LAVA, 8, true);
+        true, true, 8, true);
       const isLava = type === WALL_LAVA;
       // PBR: every solid surface is a standard material; metal/grate get a
       // metallic sheen, stone/brick/wood stay rough. Lava glows unlit.
       const pbr = WALL_PBR[type] ?? [0.92, 0.02];
       const mat = isLava
-        ? new THREE.MeshBasicMaterial({ map: tex })
+        ? new THREE.MeshBasicMaterial({ map: tex, vertexColors: true })
         : new THREE.MeshStandardMaterial({
-            map: tex, roughness: pbr[0], metalness: pbr[1],
+            map: tex, roughness: pbr[0], metalness: pbr[1], vertexColors: true,
           });
       if (isLava) { this.lavaTex = tex; this.lavaMat = mat as THREE.MeshBasicMaterial; }
-      const im = new THREE.InstancedMesh(box, mat, count);
-      let i = 0;
+      const pos: number[] = [], nor: number[] = [], uvs: number[] = [], cols: number[] = [];
+      // Emit a planar face (3 or 4 points). Winding is auto-oriented against a
+      // hint normal so hand-derived vertex orders can never face backwards.
+      const emit = (pts: number[][], uv: number[][], hint: number[], v: number) => {
+        let p = pts, u = uv;
+        const cr = (a: number[], b: number[]) =>
+          [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+        const n0 = cr([p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]],
+          [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]]);
+        if (n0[0] * hint[0] + n0[1] * hint[1] + n0[2] * hint[2] < 0) {
+          p = p.slice().reverse(); u = u.slice().reverse();
+        }
+        const n = cr([p[1][0] - p[0][0], p[1][1] - p[0][1], p[1][2] - p[0][2]],
+          [p[2][0] - p[0][0], p[2][1] - p[0][1], p[2][2] - p[0][2]]);
+        const len = Math.hypot(n[0], n[1], n[2]) || 1;
+        const seq = p.length === 3 ? p : [p[0], p[1], p[2], p[0], p[2], p[3]];
+        const uvSeq = p.length === 3 ? u : [u[0], u[1], u[2], u[0], u[2], u[3]];
+        for (let i = 0; i < seq.length; i++) {
+          pos.push(seq[i][0], seq[i][1], seq[i][2]);
+          nor.push(n[0] / len, n[1] / len, n[2] / len);
+          uvs.push(uvSeq[i][0], uvSeq[i][1]);
+          cols.push(v, v, v);
+        }
+      };
       for (let y = 0; y < MAP_H; y++)
         for (let x = 0; x < MAP_W; x++) {
           if (WALL_MAP[y][x] !== type) continue;
-          mat4.makeTranslation(x + 0.5, 0.5, y + 0.5);
-          im.setMatrixAt(i, mat4);
-          // per-cell brightness variation
+          // per-cell brightness variation (as the old instanced colors)
           const v = 1 + (hash(x, y, 41) - 0.5) * 0.16;
-          col.setRGB(v, v, v);
-          im.setColorAt(i, col);
-          i++;
+          const at = (xx: number, yy: number) =>
+            xx >= 0 && yy >= 0 && xx < MAP_W && yy < MAP_H && WALL_MAP[yy][xx] === type;
+          const exm = !at(x - 1, y), exp = !at(x + 1, y);
+          const eym = !at(x, y - 1), eyp = !at(x, y + 1);
+          const x0 = x + (exm ? CH : 0), x1 = x + 1 - (exp ? CH : 0);
+          const y0 = y + (eym ? CH : 0), y1 = y + 1 - (eyp ? CH : 0);
+          const h = 1 - CH;
+          // top face, inset by the chamfer on every exposed side
+          emit([[x0, 1, y0], [x1, 1, y0], [x1, 1, y1], [x0, 1, y1]],
+            [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], [0, 1, 0], v);
+          // chamfer rims: outer edge at h, inner edge on the top inset line
+          if (exm) emit([[x, h, y0], [x, h, y1], [x + CH, 1, y1], [x + CH, 1, y0]],
+            [[y0, h], [y1, h], [y1, 1], [y0, 1]], [-1, 1, 0], v);
+          if (exp) emit([[x + 1, h, y1], [x + 1, h, y0], [x + 1 - CH, 1, y0], [x + 1 - CH, 1, y1]],
+            [[y1, h], [y0, h], [y0, 1], [y1, 1]], [1, 1, 0], v);
+          if (eym) emit([[x1, h, y], [x0, h, y], [x0, 1, y + CH], [x1, 1, y + CH]],
+            [[x1, h], [x0, h], [x0, 1], [x1, 1]], [0, 1, -1], v);
+          if (eyp) emit([[x0, h, y + 1], [x1, h, y + 1], [x1, 1, y + 1 - CH], [x0, 1, y + 1 - CH]],
+            [[x0, h], [x1, h], [x1, 1], [x0, 1]], [0, 1, 1], v);
+          // miter triangles closing convex corners between two exposed rims
+          if (exm && eym) emit([[x + CH, 1, y + CH], [x + CH, h, y], [x, h, y + CH]],
+            [[x + CH, 1], [x + CH, h], [x, h]], [-1, 1, -1], v);
+          if (exm && eyp) emit([[x + CH, 1, y1], [x + CH, h, y + 1], [x, h, y1]],
+            [[x + CH, 1], [x + CH, h], [x, h]], [-1, 1, 1], v);
+          if (exp && eym) emit([[x1, 1, y0], [x1, h, y], [x + 1, h, y0]],
+            [[x1, 1], [x1, h], [x + 1, h]], [1, 1, -1], v);
+          if (exp && eyp) emit([[x1, 1, y1], [x1, h, y + 1], [x + 1, h, y1]],
+            [[x1, 1], [x1, h], [x + 1, h]], [1, 1, 1], v);
+          // vertical sides below the chamfer
+          if (exm) emit([[x, 0, y], [x, 0, y + 1], [x, h, y + 1], [x, h, y]],
+            [[y, 0], [y + 1, 0], [y + 1, 1], [y, 1]], [-1, 0, 0], v);
+          if (exp) emit([[x + 1, 0, y + 1], [x + 1, 0, y], [x + 1, h, y], [x + 1, h, y + 1]],
+            [[y + 1, 0], [y, 0], [y, 1], [y + 1, 1]], [1, 0, 0], v);
+          if (eym) emit([[x + 1, 0, y], [x, 0, y], [x, h, y], [x + 1, h, y]],
+            [[x + 1, 0], [x, 0], [x, 1], [x + 1, 1]], [0, 0, -1], v);
+          if (eyp) emit([[x, 0, y + 1], [x + 1, 0, y + 1], [x + 1, h, y + 1], [x, h, y + 1]],
+            [[x, 0], [x + 1, 0], [x + 1, 1], [x, 1]], [0, 0, 1], v);
         }
-      im.instanceMatrix.needsUpdate = true;
-      if (im.instanceColor) im.instanceColor.needsUpdate = true;
-      im.castShadow = true;
-      im.receiveShadow = true;
-      im.frustumCulled = false;
-      this.scene.add(im);
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+      geo.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
     }
     this.buildFloor();
     this.buildLavaLights();

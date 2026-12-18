@@ -509,6 +509,23 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     end-screen tap in touch.ts's look-drag branch and fixed the stale
     enemy row-format comment above `mpSendSnap`. Unit regressions:
     kill-credit reset / reposition / maxHealth derivation.
+34. **Finer pixel-art grid (64x64)** — user: the game shouldn't be built from
+    chunky blocks; "normal graphics with shapes", pixel style retained at a
+    finer grain. `TEX_LOGICAL` 16 → 64 and `TEX_SIZE` 128 → 256 (logical pixel
+    = 4x4 real px). `textures.ts` rewritten around shape primitives
+    (`rect`/`rrect`/`ellipse`/`disc`/`radial`) instead of stacked blocks:
+    rounded bricks, riveted metal panels, round-headed critters, gradient
+    projectiles. Gotcha that bit once: the logical-pixel writer must fill the
+    whole BxB real-pixel block (`lp`), not a single pixel — a single-pixel
+    version leaves 15/16 of every texture transparent (walls render black).
+35. **Shaped wall geometry** — walls are no longer stacked 1x1 cubes.
+    `World3D.buildWorld` merges each wall type into one mesh with only
+    exposed faces, world-space UVs (brick/metal patterns flow continuously
+    along a run instead of resetting per cube) and a chamfered top rim with
+    mitered convex corners; per-cell brightness moved to vertex colors.
+    Face winding is auto-oriented against a hint normal inside the emit
+    helper, so vertex orders can't face backwards. Collision stays on the
+    64x64 grid — purely a visual change.
 
 ## 6. Conventions & gotchas
 
