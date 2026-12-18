@@ -3,7 +3,8 @@
 // Failures throw / set process.exitCode; passes print a line per group.
 import {
   MAP_W, MAP_H, NUM_SPRITE_TYPES, DIFFICULTY_MUL, RES_STEPS,
-  ENEMY_STATS, ENEMY_SCALE, ENEMY_FLUFF,
+  ENEMY_STATS, ENEMY_SCALE, ENEMY_FLUFF, ENEMY_BUNNY,
+  ENTITY_DEAD, ENTITY_DYING, ENTITY_WALKING,
   TEX_ENEMY_BASE, TEX_PICKUP_BASE, TEX_PROJ_BASE, TEX_FLOOR_BASE,
   TEX_PLAYER_BASE, TEX_ATLAS_COUNT, TEX_WALL_BASE, NUM_WALL_TYPES,
 } from '../src/types.js';
@@ -492,7 +493,7 @@ ok('RES_STEPS descend within (0,1]',
   const g: any = {
     wave: 0,
     enemies: [{
-      inPlay: false, state: 4 /* DEAD */, type: 0, elite: false,
+      inPlay: false, state: ENTITY_DEAD, type: ENEMY_BUNNY, elite: false,
       x: 0, y: 0, health: 0, deathTimer: 0, hitFlash: 0, animPhase: 0,
     }],
     enSeen: new Uint8Array(1),
@@ -500,18 +501,37 @@ ok('RES_STEPS descend within (0,1]',
     remotes: [], projectiles: [], pickups: [], pkPending: new Set(),
     addMessage: () => {},
   };
-  mpApplySnap(g, { t: 'snap', ps: [], es: [[0, 5.5, 6.5, 1, 40, 0, 0]], pr: [] });
+  mpApplySnap(g, { t: 'snap', ps: [], es: [[0, 5.5, 6.5, ENTITY_WALKING, 40, ENEMY_BUNNY, 0]], pr: [] });
   const e = g.enemies[0];
   ok('mp snap revives a recycled enemy slot',
-    e.inPlay === true && e.state === 1 && e.deathTimer === 0 && e.health === 40);
+    e.inPlay === true && e.state === ENTITY_WALKING && e.deathTimer === 0 && e.health === 40);
   // a dying slot keeps its local death animation (state gate below DYING)
-  mpApplySnap(g, { t: 'snap', ps: [], es: [[0, 5.5, 6.5, 3, 0, 0, 0]], pr: [] });
+  mpApplySnap(g, { t: 'snap', ps: [], es: [[0, 5.5, 6.5, ENTITY_DYING, 0, ENEMY_BUNNY, 0]], pr: [] });
   ok('mp snap lets the host start a local death animation',
-    g.enemies[0].state === 3);
+    g.enemies[0].state === ENTITY_DYING);
   // and a slot missing from the snapshot dies again
   mpApplySnap(g, { t: 'snap', ps: [], es: [], pr: [] });
   ok('mp snap kills slots missing from the snapshot',
-    g.enemies[0].inPlay === false && g.enemies[0].state === 4);
+    g.enemies[0].inPlay === false && g.enemies[0].state === ENTITY_DEAD);
+  // a stale killCounted from the previous occupant must not swallow the new
+  // critter's kill credit (the 'dmg' handler gates kills++ on !killCounted)
+  g.enemies[0].killCounted = true;
+  g.enemies[0].x = 30; g.enemies[0].y = 30; // far-away corpse spot
+  mpApplySnap(g, { t: 'snap', ps: [], es: [[0, 5.5, 6.5, ENTITY_WALKING, 40, ENEMY_BUNNY, 0]], pr: [] });
+  ok('mp snap clears stale kill credit on a recycled slot',
+    g.enemies[0].killCounted === false);
+  // ...and the revive snaps to the host position instead of gliding in from
+  // the old corpse spot
+  g.enemies[0].state = ENTITY_DEAD;
+  g.enemies[0].x = 40; g.enemies[0].y = 40;
+  mpApplySnap(g, { t: 'snap', ps: [], es: [[0, 5.5, 6.5, ENTITY_WALKING, 40, ENEMY_BUNNY, 0]], pr: [] });
+  ok('mp snap repositions a recycled slot to the host position',
+    g.enemies[0].x === 5.5 && g.enemies[0].y === 6.5);
+  // clients never run Enemy.reset(): maxHealth is derived from the species
+  // (elite x4) so 3D health bars show the right fraction
+  mpApplySnap(g, { t: 'snap', ps: [], es: [[0, 5.5, 6.5, ENTITY_WALKING, 160, ENEMY_BUNNY, 1]], pr: [] });
+  ok('mp snap derives maxHealth from species (elite x4)',
+    g.enemies[0].maxHealth === ENEMY_STATS[ENEMY_BUNNY][0] * 4);
 }
 
 if (failures > 0) {

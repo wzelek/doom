@@ -10,6 +10,7 @@ import { Player } from './player.js';
 import { fireWeapon } from './combat.js';
 import {
   ENTITY_DYING, ENTITY_DEAD, ENTITY_WALKING, ENTITY_ATTACKING,
+  ENEMY_STATS, ENEMY_BUNNY,
   MODE_DM, MODE_SURVIVAL, MODE_COOP, MODE_NAMES, MAX_ENEMIES, FRAG_LIMIT,
   MAX_PLAYERS, MAP_W, MAP_H,
   DM_RESPAWN_DELAY, COOP_RESPAWN_DELAY, WEAPON_FIRE_RATE,
@@ -102,7 +103,7 @@ export function mpTickRemotes(g: Game, dt: number) {
 
   // Host: full-world snapshot over the fast channel.
   // Player row: [id, x, y, angle, hp, alive, name, frags]
-  // Enemy row:  [x, y, state, hp, hidden]  (hidden = pool slot not spawned)
+  // Enemy row:  [slot, x, y, state, hp, type, elite]  (sparse — see es below)
 export function mpSendSnap(g: Game, ) {
     const ps: any[][] = [];
     const all: (Player | RemotePlayer)[] = [g.player, ...g.remotes.filter(r => r.id !== g.myId)];
@@ -508,6 +509,11 @@ export function mpApplySnap(g: Game, msg: any) {
       e.inPlay = true;
       e.type = tp;                              // species + elite size sync
       e.elite = !!el;
+      // Clients never run Enemy.reset(): derive maxHealth from the species so
+      // 3D health bars show the right fraction (elite x4 mirrors applyElite;
+      // difficulty never scales HP, so base stats are exact).
+      e.maxHealth = Math.round(
+        (ENEMY_STATS[tp] ?? ENEMY_STATS[ENEMY_BUNNY])[0] * (el ? 4 : 1));
       if (first) { e.x = x; e.y = y; }
       g.enTgtX[i] = x; g.enTgtY[i] = y;
       if (e.state < ENTITY_DYING) e.state = st;
@@ -518,6 +524,12 @@ export function mpApplySnap(g: Game, msg: any) {
         // stays invisible on this client.
         e.state = st;
         e.deathTimer = 0;
+        // Fresh occupant: the previous killer's killCounted would swallow
+        // this critter's kill credit ('dmg' handler gates kills++ on it),
+        // and the slot should snap to the host position instead of gliding
+        // in from the old corpse spot (same threshold as remote players).
+        e.killCounted = false;
+        if ((e.x - x) * (e.x - x) + (e.y - y) * (e.y - y) > 4) { e.x = x; e.y = y; }
       }
       e.health = hp;
     }

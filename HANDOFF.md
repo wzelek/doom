@@ -494,6 +494,21 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     and its sprite never rendered. `mpApplySnap` now resets a stale death
     animation when the host row is live (`st < ENTITY_DYING`). Unit
     regression: revive / dying-gate / missing-slot checks.
+33. **MP slot-reuse review follow-ups** — code review of #32 found the same
+    class of stale-per-occupant state in adjacent fields of the revive path
+    in `mpApplySnap`: (a) `killCounted` was not cleared, so a client that
+    killed the previous occupant never got kill credit for the recycled
+    slot's next critter (the `'dmg'` handler gates `kills++` on
+    `!killCounted`); (b) the revived critter glided in from the old corpse
+    spot instead of snapping to the host position (> 2 units, same
+    threshold as remote players); (c) clients never run `Enemy.reset()`, so
+    `maxHealth` stayed at the 100 default and 3D health bars showed
+    fractions of a phantom max (a full-HP bunny rendered a 40% bar) — now
+    derived from `ENEMY_STATS` per row, elite x4 mirroring `applyElite`
+    (difficulty never scales HP). Also: dropped the unreachable
+    end-screen tap in touch.ts's look-drag branch and fixed the stale
+    enemy row-format comment above `mpSendSnap`. Unit regressions:
+    kill-credit reset / reposition / maxHealth derivation.
 
 ## 6. Conventions & gotchas
 

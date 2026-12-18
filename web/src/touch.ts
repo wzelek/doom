@@ -62,9 +62,8 @@ export function initTouchControls(game: Game) {
         base.style.top = (joyOY - JOY_R) + 'px';
         knob.style.transform = 'translate(-50%, -50%)';
       } else if (lookId === -1) {
-        // right side: look drag; on end screens a tap respawns/restarts
+        // right side: look drag (end-screen taps already restarted above)
         lookId = t.identifier; lastLX = t.clientX; lastLY = t.clientY;
-        if (endScreen) game.screenTap(t.clientX, t.clientY);
       }
     }
   });
