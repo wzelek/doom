@@ -22,6 +22,7 @@ const DICT: Record<string, [string, string]> = {
   'help.joy': ['Virtual joystick — move', 'Wirtualna gałka — ruch'],
   'help.drag': ['Drag — look around', 'Przeciąganie — rozglądanie'],
   'help.fire': ['Shoot (hold = auto)', 'Strzał (trzymanie = auto)'],
+  'help.jump': ['Jump — hop low masses', 'Skok — przeskocz niskie bryły'],
   'help.wpn': ['Weapon / menu', 'Broń / menu'],
   'btn.campaign': ['▶ CAMPAIGN', '▶ KAMPANIA'],
   'btn.solo': ['▶ SINGLE PLAYER', '▶ SOLO'],

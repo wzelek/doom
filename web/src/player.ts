@@ -1,9 +1,15 @@
 import { PI, PLAYER_SPEED, KEY_TURN_SPEED, WEAPON_PISTOL } from './types.js';
 import { bodyFree } from './map.js';
 
+const JUMP_V = 5.2;   // hop impulse (map units/s)
+const JUMP_G = 18;    // gravity (map units/s^2) — apex ~0.75, under wall height
+
 export class Player {
   x = 0; y = 0; angle = 0; speed = PLAYER_SPEED;
   vx = 0; vy = 0;           // world velocity (map units/s) — momentum physics
+  // Vertical: hop physics on top of the terrain heightfield (foot height
+  // above local ground; collision compares it against obstacle tops).
+  jumpZ = 0; jumpVZ = 0; grounded = true;
   health = 100; maxHealth = 100; armor = 0;
   // Every weapon draws from its own stash — no shared pool.
   bullets = 60;      // pistol (key 2)
@@ -33,6 +39,7 @@ export class Player {
     this.weaponTimer = 0; this.shootTimer = 0;
     this.bobPhase = 0; this.bobAmount = 0; this.moving = false;
     this.pitch = 0;
+    this.jumpZ = 0; this.jumpVZ = 0; this.grounded = true;
     this.kills = 0;
     this.frags = 0; this.deaths = 0;
     this.hurtTimer = 0;
@@ -71,8 +78,17 @@ export class Player {
   canMoveTo(nx: number, ny: number): boolean {
     // walls = cell squares tested circle-vs-rect, tree trunks = tight circles
     // around the bark (see map.bodyFree) — corners round off smoothly and
-    // nothing snags on the "air" beside visible geometry
-    return bodyFree(nx, ny, 0.3); // 0.3 = player-vs-mob collision radius
+    // nothing snags on the "air" beside visible geometry. jumpZ lets a hop
+    // clear low organic masses while walls stay solid at any height.
+    return bodyFree(nx, ny, 0.3, this.jumpZ); // 0.3 = player-vs-mob radius
+  }
+
+  // Hop: only from the ground; apex stays under wall height so walls remain
+  // hard cover at any point of the arc.
+  tryJump() {
+    if (!this.grounded) return;
+    this.grounded = false;
+    this.jumpVZ = JUMP_V;
   }
 
   // Recovery from an embedded position (explosion shove, crowd push, a stray
@@ -149,6 +165,13 @@ export class Player {
     if (hitX) this.vx = 0;
     if (hitY) this.vy = 0;
     this.unstick();
+
+    // Hop physics: gravity eases the arc back to the local ground height.
+    if (!this.grounded) {
+      this.jumpVZ -= JUMP_G * dt;
+      this.jumpZ += this.jumpVZ * dt;
+      if (this.jumpZ <= 0) { this.jumpZ = 0; this.jumpVZ = 0; this.grounded = true; }
+    }
 
     if (this.hurtTimer > 0) this.hurtTimer -= dt;
     if (this.hitDirT > 0) this.hitDirT -= dt;

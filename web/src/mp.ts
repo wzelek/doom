@@ -50,6 +50,7 @@ export function mpProcess(g: Game, dt: number) {
         const p = g.player;
         g.net!.send({
           t: 'pos', x: +p.x.toFixed(2), y: +p.y.toFixed(2), a: Math.round(p.angle),
+          j: +p.jumpZ.toFixed(2),
         });
       }
     }
@@ -115,7 +116,8 @@ export function mpSendSnap(g: Game, ) {
       ps.push([isLocal ? g.myId : (t as RemotePlayer).id,
         +t.x.toFixed(2), +t.y.toFixed(2), Math.round(t.angle * 10) / 10,
         Math.round(hp), alive ? 1 : 0,
-        isLocal ? g.myName : (t as RemotePlayer).name, frags]);
+        isLocal ? g.myName : (t as RemotePlayer).name, frags,
+        isLocal ? +g.player.jumpZ.toFixed(2) : +((t as RemotePlayer).jz || 0).toFixed(2)]);
     }
     // Sparse enemy rows: [slot, x, y, state, hp, type, elite] for live slots
     // only — the old format sent all 60 slots every tick (mostly dead), which
@@ -214,6 +216,8 @@ export function mpHostHandle(g: Game, id: number, msg: any) {
         g.mpLastPosT[id] = now;
         rp.x = x; rp.y = y; rp.angle = ((a % 360) + 360) % 360;
         rp.tx = x; rp.ty = y; // glide target for the host's rendering
+        // hop height for peers' rendering (0 when the packet predates hops)
+        rp.jz = typeof msg.j === 'number' ? msg.j : 0;
         break;
       }
       case 'shot': {
@@ -480,6 +484,7 @@ export function mpApplySnap(g: Game, msg: any) {
       }
       rm.hp = hp; rm.alive = !!alive; rm.angle = ang;
       if (typeof frags === 'number') rm.frags = frags;
+      rm.jz = typeof row[8] === 'number' ? row[8] : 0;
       if (first || (rm.tx - x) * (rm.tx - x) + (rm.ty - y) * (rm.ty - y) > 4) {
         rm.x = rm.px = rm.rx = rm.tx = x;
         rm.y = rm.py = rm.ry = rm.ty = y;

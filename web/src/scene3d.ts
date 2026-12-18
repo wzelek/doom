@@ -25,7 +25,7 @@ import {
 } from './types.js';
 import type { Player } from './player.js';
 import { Enemy, Projectile, Pickup, Particle } from './entities.js';
-import { WALL_MAP, PROPS } from './map.js';
+import { WALL_MAP, PROPS, terrainH } from './map.js';
 import { gTextures } from './textures.js';
 import { settings, QUALITY_LOW, QUALITY_MED } from './settings.js';
 
@@ -43,6 +43,7 @@ export interface RemoteSprite {
   x: number; y: number;
   hp: number;         // 0..100, for the health bar
   frame: number;      // walk frame 0..1
+  jz?: number;        // hop height above the local ground
 }
 
 function hash(x: number, y: number, seed = 0): number {
@@ -651,11 +652,20 @@ export class World3D {
     // flipY = true (default): canvas row 0 (map north) lands at v=1, which the
     // -90 deg X rotation points at -z -> the z=0 (north) edge of the plane
     const ftex = this.mkTex(cv, true, false, 8);
+    // Displace the plane onto the terrain heightfield (one segment per cell):
+    // the lawn stops being one flat sheet. The mask keeps ground flat next to
+    // walls, so baked wall-contact shadows still line up with the bases.
+    const fgeo = new THREE.PlaneGeometry(MAP_W, MAP_H, MAP_W, MAP_H);
+    fgeo.rotateX(-PI / 2);
+    fgeo.translate(MAP_W / 2, 0, MAP_H / 2);
+    const fp = fgeo.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < fp.count; i++)
+      fp.setY(i, terrainH(fp.getX(i), fp.getZ(i)));
+    fp.needsUpdate = true;
+    fgeo.computeVertexNormals();
     const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(MAP_W, MAP_H),
+      fgeo,
       new THREE.MeshStandardMaterial({ map: ftex, roughness: 0.96, metalness: 0 }));
-    floor.rotation.x = -PI / 2;
-    floor.position.set(MAP_W / 2, 0, MAP_H / 2);
     floor.receiveShadow = true;
     this.scene.add(floor);
   }
@@ -689,7 +699,7 @@ export class World3D {
     const trunks = instanced(new THREE.CylinderGeometry(0.09, 0.15, 1.15, 6), trunkMat, trees.length);
     if (trunks) {
       trees.forEach((p, i) => {
-        dummy.position.set(p.x, 0.575 * p.s, p.y);
+        dummy.position.set(p.x, 0.575 * p.s + terrainH(p.x, p.y), p.y);
         dummy.rotation.set(0, p.r, 0);
         dummy.scale.set(p.s, p.s, p.s);
         dummy.updateMatrix();
@@ -710,7 +720,7 @@ export class World3D {
       for (const p of broad) {
         const side = p.v > 0.5 ? 1 : -1;
         // main crown
-        dummy.position.set(p.x, 1.52 * p.s, p.y);
+        dummy.position.set(p.x, 1.52 * p.s + terrainH(p.x, p.y), p.y);
         dummy.rotation.set(p.r * 0.3, p.r, p.r * 0.2);
         dummy.scale.set(p.s, p.s * 0.92, p.s);
         dummy.updateMatrix();
@@ -719,7 +729,7 @@ export class World3D {
         canopies.setColorAt(i, col);
         i++;
         // side blob
-        dummy.position.set(p.x + 0.3 * side * p.s, 1.14 * p.s, p.y - 0.22 * side * p.s);
+        dummy.position.set(p.x + 0.3 * side * p.s, 1.14 * p.s + terrainH(p.x, p.y), p.y - 0.22 * side * p.s);
         dummy.rotation.set(p.r, p.r * 0.7, 0);
         dummy.scale.set(p.s * 0.62, p.s * 0.58, p.s * 0.62);
         dummy.updateMatrix();
@@ -740,7 +750,7 @@ export class World3D {
       for (const p of pines) {
         const shade = 0.8 + p.v * 0.4;
         // lower skirt
-        dummy.position.set(p.x, 0.98 * p.s, p.y);
+        dummy.position.set(p.x, 0.98 * p.s + terrainH(p.x, p.y), p.y);
         dummy.rotation.set(0, p.r, 0);
         dummy.scale.set(p.s * 1.12, p.s, p.s * 1.12);
         dummy.updateMatrix();
@@ -749,7 +759,7 @@ export class World3D {
         cones.setColorAt(i, col);
         i++;
         // upper spike
-        dummy.position.set(p.x, 1.72 * p.s, p.y);
+        dummy.position.set(p.x, 1.72 * p.s + terrainH(p.x, p.y), p.y);
         dummy.rotation.set(0, p.r + 0.4, 0);
         dummy.scale.set(p.s * 0.7, p.s * 0.82, p.s * 0.7);
         dummy.updateMatrix();
@@ -767,7 +777,7 @@ export class World3D {
     const bushMesh = instanced(new THREE.IcosahedronGeometry(0.34, 1), bushMat, bushes.length);
     if (bushMesh) {
       bushes.forEach((p, i) => {
-        dummy.position.set(p.x, 0.2 * p.s, p.y);
+        dummy.position.set(p.x, 0.2 * p.s + terrainH(p.x, p.y), p.y);
         dummy.rotation.set(0, p.r, 0);
         dummy.scale.set(p.s, p.s * 0.72, p.s);
         dummy.updateMatrix();
@@ -784,7 +794,7 @@ export class World3D {
     const rockMesh = instanced(new THREE.DodecahedronGeometry(0.3, 0), rockMat, rocks.length);
     if (rockMesh) {
       rocks.forEach((p, i) => {
-        dummy.position.set(p.x, 0.14 * p.s, p.y);
+        dummy.position.set(p.x, 0.14 * p.s + terrainH(p.x, p.y), p.y);
         dummy.rotation.set(p.r * 0.25, p.r, p.r * 0.15);
         dummy.scale.set(p.s, p.s * 0.8, p.s);
         dummy.updateMatrix();
@@ -810,12 +820,12 @@ export class World3D {
         [0.70, 0.45, 0.90],  // violet
       ];
       flowers.forEach((p, i) => {
-        dummy.position.set(p.x, 0.08 * p.s, p.y);
+        dummy.position.set(p.x, 0.08 * p.s + terrainH(p.x, p.y), p.y);
         dummy.rotation.set(0, p.r, 0);
         dummy.scale.set(p.s, p.s, p.s);
         dummy.updateMatrix();
         stems.setMatrixAt(i, dummy.matrix);
-        dummy.position.set(p.x, 0.17 * p.s, p.y);
+        dummy.position.set(p.x, 0.17 * p.s + terrainH(p.x, p.y), p.y);
         dummy.updateMatrix();
         blooms.setMatrixAt(i, dummy.matrix);
         const c = BLOOM[Math.floor(p.v * BLOOM.length) % BLOOM.length];
@@ -837,7 +847,7 @@ export class World3D {
     const boulderMesh = instanced(new THREE.IcosahedronGeometry(0.34, 0), boulderMat, boulders.length);
     if (boulderMesh) {
       boulders.forEach((p, i) => {
-        dummy.position.set(p.x, 0.2 * p.s, p.y);
+        dummy.position.set(p.x, 0.2 * p.s + terrainH(p.x, p.y), p.y);
         dummy.rotation.set(p.r * 0.3, p.r, p.r * 0.2);
         dummy.scale.set(p.s, p.s * 0.78, p.s * 1.08);
         dummy.updateMatrix();
@@ -855,7 +865,7 @@ export class World3D {
       new THREE.SphereGeometry(0.5, 7, 4, 0, Math.PI * 2, 0, Math.PI / 2), moundMat, mounds.length);
     if (moundMesh) {
       mounds.forEach((p, i) => {
-        dummy.position.set(p.x, 0, p.y);
+        dummy.position.set(p.x, terrainH(p.x, p.y), p.y);
         dummy.rotation.set(0, p.r, 0);
         dummy.scale.set(p.s * 0.9, p.s * 0.5, p.s * 0.9);
         dummy.updateMatrix();
@@ -874,7 +884,7 @@ export class World3D {
     const logMesh = instanced(new THREE.CylinderGeometry(0.2, 0.22, 1.5, 6), logMat, logs.length);
     if (logMesh) {
       logs.forEach((p, i) => {
-        dummy.position.set(p.x, 0.18 * p.s, p.y);
+        dummy.position.set(p.x, 0.18 * p.s + terrainH(p.x, p.y), p.y);
         dummy.rotation.set(0, Math.PI - p.r, Math.PI / 2);
         dummy.scale.set(p.s, p.s, p.s);
         dummy.updateMatrix();
@@ -894,7 +904,7 @@ export class World3D {
       for (const p of brambles) {
         for (let k = 0; k < 3; k++) {
           const a = p.r + k * 2.094;
-          dummy.position.set(p.x + Math.cos(a) * 0.22 * p.s, 0.16 * p.s, p.y + Math.sin(a) * 0.22 * p.s);
+          dummy.position.set(p.x + Math.cos(a) * 0.22 * p.s, 0.16 * p.s + terrainH(p.x, p.y), p.y + Math.sin(a) * 0.22 * p.s);
           dummy.rotation.set(0, p.r + k, 0);
           dummy.scale.set(p.s, p.s * 0.72, p.s);
           dummy.updateMatrix();
@@ -1058,7 +1068,7 @@ export class World3D {
   render(p: Player, enemies: Enemy[], projectiles: Projectile[], pickups: Pickup[],
          particles: Particle[], time: number, remotes: RemoteSprite[]) {
     this.setDayNight((time / DAY_LENGTH) % 1);
-    this.camera.position.set(p.x, EYE, p.y);
+    this.camera.position.set(p.x, EYE + terrainH(p.x, p.y) + p.jumpZ, p.y);
     this.camera.rotation.y = -p.angle * PI / 180 - PI / 2;
     // pitch is a screen-pixel horizon shift; convert to a look angle
     this.camera.rotation.x = Math.atan(p.pitch * 0.0025367);
@@ -1068,6 +1078,7 @@ export class World3D {
     // enemies: floor-anchored billboards, walk frames, flashes, death squash
     for (let i = 0; i < enemies.length && i < this.enemySprites.length; i++) {
       const e = enemies[i];
+      const g0 = terrainH(e.x, e.y);   // billboard stands on the local ground
       const s = this.enemySprites[i];
       const mat = this.enemyMats[i];
       const bar = this.hpBars[i];
@@ -1083,7 +1094,7 @@ export class World3D {
       mat.map = this.enemyTex[e.type][frame];
       const dying = e.state === ENTITY_DYING;
       const h = dying ? scale * 0.45 : scale;   // death squash, floor-anchored
-      s.position.set(e.x, h / 2, e.y);
+      s.position.set(e.x, g0 + h / 2, e.y);
       s.scale.set(scale, h, 1);
       // tint: white hit-flash / orange attack telegraph / red death fade
       let cr = 1, cg = 1, cb = 1;
@@ -1112,7 +1123,7 @@ export class World3D {
         const sh = this.shadows[shI++];
         sh.visible = true;
         const r = scale * 0.62;
-        sh.position.set(e.x, 0.02, e.y);
+        sh.position.set(e.x, g0 + 0.02, e.y);
         sh.scale.set(r, r, 1);
       }
     }
@@ -1129,7 +1140,7 @@ export class World3D {
       s.visible = true;
       const mat = s.material as THREE.SpriteMaterial;
       mat.map = this.projTex[Math.min(2, pj.type)];
-      s.position.set(pj.x, 0.50, pj.y);
+      s.position.set(pj.x, 0.50 + terrainH(pj.x, pj.y), pj.y);
       s.scale.set(0.16, 0.16, 1);
     }
     for (let i = projectiles.length; i < this.projSprites.length; i++)
@@ -1144,13 +1155,13 @@ export class World3D {
       const mat = s.material as THREE.SpriteMaterial;
       mat.map = this.pickupTex[Math.max(0, Math.min(13, pk.type - 1))];
       const bob = Math.sin(pk.bobPhase) * 0.05;
-      s.position.set(pk.x, 0.16 + bob, pk.y);
+      s.position.set(pk.x, 0.16 + bob + terrainH(pk.x, pk.y), pk.y);
       // spawn pop: pickups grow in over a quarter second when they appear
       const k = pk.popT > 0 ? 0.3 + 0.7 * (1 - pk.popT / 0.25) : 1;
       s.scale.set(0.32 * k, 0.32 * k, 1);
       const sh = this.shadows[shI++];
       sh.visible = true;
-      sh.position.set(pk.x, 0.02, pk.y);
+      sh.position.set(pk.x, 0.02 + terrainH(pk.x, pk.y), pk.y);
       sh.scale.set(0.24, 0.24, 1);
     }
 
@@ -1161,19 +1172,20 @@ export class World3D {
       const mat = s.material as THREE.SpriteMaterial;
       s.visible = true;
       mat.map = this.playerTex[Math.min(1, r.frame)];
-      s.position.set(r.x, 0.39, r.y);
+      const rg = terrainH(r.x, r.y) + (r.jz || 0);
+      s.position.set(r.x, 0.39 + rg, r.y);
       s.scale.set(0.78, 0.78, 1);
       const bar = this.hpBars[this.enemySprites.length + i];
       const frac = r.hp < 100 ? Math.max(0, r.hp / 100) : -1;
       if (frac >= 0) {
         this.drawBar(bar, frac);
         bar.sprite.visible = true;
-        bar.sprite.position.set(r.x, 0.88, r.y);
+        bar.sprite.position.set(r.x, 0.88 + rg, r.y);
         bar.sprite.scale.set(0.55, 0.075, 1);
       } else bar.sprite.visible = false;
       const sh = this.shadows[shI++];
       sh.visible = true;
-      sh.position.set(r.x, 0.02, r.y);
+      sh.position.set(r.x, 0.02 + terrainH(r.x, r.y), r.y);
       sh.scale.set(0.48, 0.48, 1);
     }
     // hide whatever shadow pool slots this frame did not use

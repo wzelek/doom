@@ -30,6 +30,7 @@ export function initTouchControls(game: Game) {
   const wpnBtn = document.getElementById('btn-weapon')!;
   const menuBtn = document.getElementById('btn-menu')!;
   const novaBtn = document.getElementById('btn-nova')!;
+  const jumpBtn = document.getElementById('btn-jump')!;
 
   let joyId = -1, joyOX = 0, joyOY = 0;   // floating joystick anchor
   let lookId = -1, lastLX = 0, lastLY = 0; // look-drag finger
@@ -112,4 +113,5 @@ export function initTouchControls(game: Game) {
   hold(wpnBtn, () => game.cycleWeapon());
   hold(menuBtn, () => game.togglePause());
   hold(novaBtn, () => game.useNova());
+  hold(jumpBtn, () => game.player.tryJump());
 }

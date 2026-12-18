@@ -222,6 +222,28 @@ if (!organic.ok) {
 }
 console.log('PASS organic collision', JSON.stringify(organic));
 
+// hop: the jump arc rises over the low masses and lands back on the ground.
+// Stepped synchronously through game.update (not the rAF loop): earlier
+// checks may have left the player dead or the page throttled, and this must
+// test the integration path deterministically.
+const hop = await page.evaluate(() => {
+  const g = window.game;
+  g.resetGame();
+  const p = g.player;
+  p.tryJump();
+  let apex = 0;
+  for (let i = 0; i < 240 && !p.grounded; i++) {
+    g.update(1 / 60);
+    apex = Math.max(apex, p.jumpZ);
+  }
+  return { apex: +apex.toFixed(2), grounded: p.grounded, z: +p.jumpZ.toFixed(2) };
+});
+if (!(hop.apex > 0.4 && hop.grounded && hop.z === 0)) {
+  console.log('FAIL hop', JSON.stringify(hop));
+  process.exit(1);
+}
+console.log('PASS hop', JSON.stringify(hop));
+
 // wall collision: circle-vs-square model — diagonal squeeze past a convex
 // corner is free (the old box test snagged on corner "air"), the radius is
 // measured to the wall face, and a knocked-back player never embeds

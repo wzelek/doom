@@ -309,6 +309,13 @@
       background: rgba(255,255,255,0.12);
       font-size: 12px;
     }
+    #btn-jump {
+      right: 128px; bottom: 30px;
+      width: 72px; height: 72px;
+      border: 2px solid rgba(120, 255, 160, 0.6);
+      background: rgba(40, 160, 80, 0.3);
+      font-size: 14px;
+    }
     #btn-nova {
       right: 10px; top: 96px;
       width: 52px; height: 52px;
@@ -356,6 +363,7 @@
         <div class="row"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span data-i18n="help.move">Move / strafe</span></div>
         <div class="row"><span class="keys"><kbd>Mouse</kbd><kbd>◀</kbd><kbd>▶</kbd></span><span data-i18n="help.look">Look around</span></div>
         <div class="row"><span class="keys"><kbd>Click</kbd><kbd>Space</kbd></span><span data-i18n="help.shoot">Shoot</span></div>
+        <div class="row"><span class="keys"><kbd>Q</kbd></span><span data-i18n="help.jump">Jump — hop low masses</span></div>
         <div class="row"><span class="keys"><kbd>1</kbd><kbd>…</kbd><kbd>7</kbd></span><span data-i18n="help.weapon">Select weapon</span></div>
         <div class="row"><span class="keys"><kbd>P</kbd><kbd>ESC</kbd></span><span data-i18n="help.menu">Menu / end game (ESC)</span></div>
         <div class="row"><span class="keys"><kbd>F</kbd><kbd>Tab</kbd></span><span data-i18n="help.fs">Fullscreen / scoreboard</span></div>
@@ -365,6 +373,7 @@
         <div class="row"><span class="keys"><kbd>Left half</kbd></span><span data-i18n="help.joy">Virtual joystick — move</span></div>
         <div class="row"><span class="keys"><kbd>Right half</kbd></span><span data-i18n="help.drag">Drag — look around</span></div>
         <div class="row"><span class="keys"><kbd>FIRE</kbd></span><span data-i18n="help.fire">Shoot (hold = auto)</span></div>
+        <div class="row"><span class="keys"><kbd>JUMP</kbd></span><span data-i18n="help.jump">Jump — hop low masses</span></div>
         <div class="row"><span class="keys"><kbd>WPN</kbd><kbd>MENU</kbd></span><span data-i18n="help.wpn">Weapon / menu</span></div>
         <div class="row"><span class="keys"><kbd>NVA</kbd></span><span data-i18n="help.nova">Nova blast (5 diamonds)</span></div>
       </div>
@@ -501,6 +510,7 @@
     <div id="btn-menu" class="tbtn">MENU</div>
     <div id="btn-weapon" class="tbtn">WPN</div>
     <div id="btn-fire" class="tbtn">FIRE</div>
+    <div id="btn-jump" class="tbtn">JUMP</div>
     <div id="btn-nova" class="tbtn">NVA</div>
   </div>
   <script type="module" src="/src/main.ts"></script>

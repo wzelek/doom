@@ -540,6 +540,24 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     strict footprint) or a small blob near a cell corner goes unlisted and
     `bodyFree` misses it; blobs stay below the eye line so line of sight
     (grid-based) intentionally ignores them.
+37. **Verticality: terrain heightfield + hop** — the ground is no longer one
+    flat plane. `map.ts` adds `terrainH(x, y)`: two octaves of value noise
+    (lattice 10 / 4.5, ±0.55) gated by a BFS mask that ramps 0 → 1 over four
+    cells away from walls/trunks and stays flat around the player start, so
+    wall bases and baked contact shadows never float. The floor plane is
+    displaced per cell segment and everything ground-bound (camera eye, enemy
+    billboards, pickups, projectiles, remotes, all vegetation, shadows) adds
+    the local height. Hop physics: `Player.tryJump` (keybind `jump`, default
+    Q; gamepad B; touch JUMP button) arcs at ~0.75 apex under wall height —
+    `bodyFree` gained a foot-height argument so organic masses (blob `h`
+    fields) are hop-able while walls (1) and trunks (1.1) stay solid at any
+    point of the arc; projectiles fly at z = 0.4 so shots pass over mounds and
+    die on boulders, matching what the eye sees. MP: hop height travels in
+    `pos.j` and snapshot row 9 so peers render jumps. Gotchas: the height mask
+    must read the build grid, not `solidAt` (WALL_MAP is assigned only after
+    buildWorld returns); smoke checks that need simulation must step
+    `game.update` synchronously — the rAF loop idles when the player is dead
+    or the game was never started.
 
 ## 6. Conventions & gotchas
 

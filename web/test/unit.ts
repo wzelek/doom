@@ -12,7 +12,7 @@ import {
   PROPS, PROP_SOLID, PICKUP_SPAWNS, ENEMY_SPAWNS, RESPAWN_POINTS,
   PLAYER_START, solidAt, bodyFree, zoneAt, WALL_MAP,
   ZONE_FORTRESS, ZONE_LAVA, ZONE_FOREST, ZONE_INDUSTRIAL, ZONE_PLAZA,
-  BLOBS, distToBlob,
+  BLOBS, distToBlob, terrainH, H_AMP,
 } from '../src/map.js';
 import { Player } from '../src/player.js';
 import { spawnInterval, hordeCap, applyElite } from '../src/directors.js';
@@ -577,6 +577,49 @@ ok('RES_STEPS descend within (0,1]',
     }
   }
   ok('bodyFree agrees with shape math at clean probes', expect > 0 && outside === expect);
+}
+
+// ---- terrain heightfield + hop physics ---------------------------------------
+// Hills live in the open country; the mask keeps walls' bases and the start
+// area flat, and a hop clears every organic mass but never a wall.
+{
+  ok('terrain is deterministic and bounded',
+    terrainH(12.3, 45.6) === terrainH(12.3, 45.6) &&
+    Math.abs(terrainH(12.3, 45.6)) <= H_AMP + 1e-6);
+  ok('terrain is flat at walls and the start',
+    terrainH(PLAYER_START.x, PLAYER_START.y) === 0 &&
+    terrainH(PLAYER_START.x + 1, PLAYER_START.y) === 0);
+  let hill = 0;
+  for (let y = 2; y < MAP_H; y += 3)
+    for (let x = 2; x < MAP_W; x += 3)
+      if (WALL_MAP[y][x] === 0 && Math.abs(terrainH(x + 0.5, y + 0.5)) > 0.05) hill++;
+  ok('open country actually rolls', hill > 50);
+  let clear = 0;
+  for (const b of BLOBS)
+    if (!bodyFree(b.x, b.y, 0.3, 0) && bodyFree(b.x, b.y, 0.3, 1.2)) clear++;
+  ok('hop clears every organic mass, walls stay solid',
+    clear === BLOBS.length && bodyFree(PLAYER_START.x, PLAYER_START.y, 0.3, 0.9));
+  // a point inside a wall cell stays blocked at hop height (walls are 1 tall)
+  let wallFound = 0, wallBlocked = true;
+  outer:
+  for (let y = 1; y < MAP_H - 1; y++)
+    for (let x = 1; x < MAP_W - 1; x++) {
+      if (WALL_MAP[y][x] === 0 || WALL_MAP[y][x + 1] !== 0) continue;
+      wallFound = 1;
+      if (bodyFree(x + 0.75, y + 0.5, 0.3, 0.9)) wallBlocked = false;
+      break outer;
+    }
+  ok('walls stay solid at hop height', wallFound > 0 && wallBlocked);
+  const pl = new Player();
+  pl.reset(PLAYER_START.x, PLAYER_START.y, 0);
+  pl.tryJump();
+  let apex = 0;
+  for (let i = 0; i < 240 && !pl.grounded; i++) {
+    pl.update(1 / 60, 0, 0, 0);
+    apex = Math.max(apex, pl.jumpZ);
+  }
+  ok('hop arcs near 0.75 and lands grounded',
+    apex > 0.6 && apex < 0.9 && pl.grounded && pl.jumpZ === 0);
 }
 
 if (failures > 0) {

@@ -50,6 +50,7 @@ interface Message { text: string; timer: number; color: number; }
 export class RemotePlayer {
   id: number; name: string;
   x = PLAYER_START.x; y = PLAYER_START.y; angle = 0;
+  jz = 0;                     // hop height (client-reported, rendered by peers)
   hp = 100; alive = true; weapon = WEAPON_PISTOL;
   frags = 0; deaths = 0;       // deathmatch scoreboard
   lastHitBy = 0;               // id of the last player that hurt this one
@@ -251,6 +252,9 @@ export class Game {
       if (edge(5)) this.cycleWeapon(1);
       if (edge(4)) this.cycleWeapon(-1);
       if (edge(2)) this.useNova();
+      // B: hop (same action as the jump keybind)
+      if (edge(1) && !this.deathScreen && !this.victoryScreen)
+        this.player.tryJump();
       if (!this.deathScreen && !this.victoryScreen) {
         if (pad.fire) this.shoot();
         if (pad.lookX !== 0 || pad.lookY !== 0) {
@@ -516,6 +520,11 @@ export class Game {
         this.onQuitToMenu?.();
       else
         this.togglePause();
+      return;
+    }
+    if (key === settings.keybinds.jump && this.gameActive && !this.paused &&
+        !this.deathScreen && !this.victoryScreen) {
+      this.player.tryJump();
       return;
     }
     if (key === 'p' || key === 'P') {
@@ -1550,7 +1559,7 @@ export class Game {
     if (this.mpActive) {
       for (const rm of this.remotes) {
         if (!rm.alive) continue;
-        remoteSprites.push({ x: rm.rx, y: rm.ry, hp: rm.hp, frame: rm.frame });
+        remoteSprites.push({ x: rm.rx, y: rm.ry, hp: rm.hp, frame: rm.frame, jz: rm.jz });
       }
     }
 

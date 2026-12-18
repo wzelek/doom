@@ -237,8 +237,10 @@ export class Projectile {
     const nx = this.x + this.dx * this.speed * dt;
     const ny = this.y + this.dy * this.speed * dt;
     // walls and tree trunks both stop projectiles (trunks by their bark
-    // circle, so shots skim past a thin trunk instead of dying on air)
-    if (!bodyFreeAt(nx, ny, 0.08)) {
+    // circle, so shots skim past a thin trunk instead of dying on air).
+    // z = 0.4 = flight height: shots pass over mounds / brambles / logs and
+    // die on boulders and walls, matching what the eye sees.
+    if (!bodyFreeAt(nx, ny, 0.08, 0.4)) {
       this.active = false; return;
     }
     this.x = nx; this.y = ny;

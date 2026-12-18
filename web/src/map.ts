@@ -274,7 +274,10 @@ export const TRUNK_R = 0.2;
 // instead of the old box test snagging on the "air" beside a corner. Tree
 // trunks block as tight circles around the cell centre (collision hugs the
 // visible bark). Out of bounds counts as solid, same recipe as solidAt().
-export function bodyFree(x: number, y: number, r: number): boolean {
+// z = foot height above the local ground (jump). Obstacles only block bodies
+// below their top: walls (1) and trunks (1.1) are never jumpable, organic
+// masses are, so a hop clears mounds / brambles / logs but not rocks or walls.
+export function bodyFree(x: number, y: number, r: number, z = 0): boolean {
   const x0 = Math.floor(x - r), x1 = Math.floor(x + r);
   const y0 = Math.floor(y - r), y1 = Math.floor(y + r);
   const rr = (TRUNK_R + r) * (TRUNK_R + r);
@@ -284,12 +287,14 @@ export function bodyFree(x: number, y: number, r: number): boolean {
     for (let gx = x0; gx <= x1; gx++) {
       if (gx < 0 || gx >= MAP_W) return false;
       if (WALL_MAP[gy][gx] > 0) {
+        if (z >= 1) continue;
         // circle vs. cell square: closest point of the rect to the centre
         const cx = x < gx ? gx : x > gx + 1 ? gx + 1 : x;
         const cy = y < gy ? gy : y > gy + 1 ? gy + 1 : y;
         const dx = x - cx, dy = y - cy;
         if (dx * dx + dy * dy < r2) return false;
       } else if (PROP_SOLID[gy * MAP_W + gx] === 1) {
+        if (z >= 1.1) continue;
         const tx = x - (gx + 0.5), ty = y - (gy + 0.5);
         if (tx * tx + ty * ty < rr) return false;
       }
@@ -307,6 +312,7 @@ export function bodyFree(x: number, y: number, r: number): boolean {
         if (blobStamp[bi] === blobStampTick) continue;
         blobStamp[bi] = blobStampTick;
         const b = BLOBS[bi];
+        if (z >= b.h) continue;
         const d = distToBlob(x, y, b);
         const rs = r + b.r;
         if (d * d < rs * rs) return false;
@@ -314,6 +320,71 @@ export function bodyFree(x: number, y: number, r: number): boolean {
     }
   }
   return true;
+}
+
+// ---- terrain heightfield -----------------------------------------------------
+// Gentle hills in the open country so the ground stops being one flat plane.
+// A precomputed mask keeps terrain flat next to walls / trunks (wall bases stay
+// grounded) and around the player start, so readability and the baked floor
+// shadows are untouched where they matter.
+const H_MASK = new Float32Array(MAP_W * MAP_H);
+export const H_AMP = 0.55;
+
+// Deterministic hash noise in [0,1) (same recipe as textures.ts).
+function hash(x: number, y: number, seed = 0): number {
+  let n = (x | 0) * 374761393 + (y | 0) * 668265263 + (seed | 0) * 1442695041;
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  n = n ^ (n >>> 16);
+  return (n >>> 0) / 4294967296;
+}
+
+function vnoise(x: number, y: number, lattice: number, seed: number): number {
+  const gx = Math.floor(x / lattice), gy = Math.floor(y / lattice);
+  const tx = x / lattice - gx, ty = y / lattice - gy;
+  const sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+  const a = hash(gx, gy, seed), b = hash(gx + 1, gy, seed);
+  const c = hash(gx, gy + 1, seed), d = hash(gx + 1, gy + 1, seed);
+  const top = a + (b - a) * sx, bot = c + (d - c) * sx;
+  return top + (bot - top) * sy;
+}
+
+export function terrainH(x: number, y: number): number {
+  const n = (vnoise(x, y, 10, 0x7E91) - 0.5)
+          + (vnoise(x + 3.7, y + 9.1, 4.5, 0x3C41) - 0.5) * 0.45;
+  const gx = Math.max(0, Math.min(MAP_W - 1, Math.floor(x)));
+  const gy = Math.max(0, Math.min(MAP_H - 1, Math.floor(y)));
+  return n * H_AMP * H_MASK[gy * MAP_W + gx];
+}
+
+function buildHeightMask(g: Grid) {
+  // Multi-source BFS over solid cells: mask ramps 0 -> 1 over 4 cells. Takes
+  // the grid directly — WALL_MAP is only assigned once buildWorld() returns.
+  const dist = new Int32Array(MAP_W * MAP_H).fill(-1);
+  const q: number[] = [];
+  for (let y = 0; y < MAP_H; y++)
+    for (let x = 0; x < MAP_W; x++)
+      if (g[y][x] > 0 || PROP_SOLID[y * MAP_W + x] === 1) {
+        dist[y * MAP_W + x] = 0; q.push(y * MAP_W + x);
+      }
+  let head = 0;
+  while (head < q.length) {
+    const i = q[head++];
+    const cx = i % MAP_W, cy = (i / MAP_W) | 0;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = cx + dx, ny = cy + dy;
+      if (nx < 0 || ny < 0 || nx >= MAP_W || ny >= MAP_H) continue;
+      const ni = ny * MAP_W + nx;
+      if (dist[ni] < 0) { dist[ni] = dist[i] + 1; q.push(ni); }
+    }
+  }
+  const sx = PLAYER_START.x | 0, sy = PLAYER_START.y | 0;
+  for (let y = 0; y < MAP_H; y++)
+    for (let x = 0; x < MAP_W; x++) {
+      let m = Math.max(0, Math.min(1, (dist[y * MAP_W + x] - 1) / 3));
+      const ds = Math.hypot(x - sx, y - sy);
+      m = Math.min(m, Math.max(0, Math.min(1, (ds - 1.5) / 2.5)));
+      H_MASK[y * MAP_W + x] = m;
+    }
 }
 
 // ---- organic solids: shape colliders off the grid ----------------------------
@@ -327,6 +398,7 @@ export interface Blob {
   x: number; y: number;   // circle centre / capsule start
   x2: number; y2: number; // capsule end (circles repeat the centre)
   r: number;
+  h: number;              // top height: bodies jumping above it hop over
 }
 export const BLOBS: Blob[] = [];
 
@@ -527,21 +599,21 @@ function placeOrganicSolids(g: Grid) {
           kind: 1,
           x: x - Math.cos(rot) * half, y: y - Math.sin(rot) * half,
           x2: x + Math.cos(rot) * half, y2: y + Math.sin(rot) * half,
-          r: 0.21 * s,
+          r: 0.21 * s, h: 0.38 * s,
         }];
       } else if (type === 8) {
         // bramble: a tight trio of circles (thorny bush cluster)
         blobs = [0, 1, 2].map(i => {
           const a = rot + i * 2.094;
           return {
-            kind: 0 as const, r: 0.26 * s,
+            kind: 0 as const, r: 0.26 * s, h: 0.35 * s,
             x: x + Math.cos(a) * 0.22 * s, y: y + Math.sin(a) * 0.22 * s,
             x2: x, y2: y,
           };
         });
       } else {
         const r = (type === 5 ? 0.34 : 0.45) * s;   // boulder / mound
-        blobs = [{ kind: 0, x, y, x2: x, y2: y, r }];
+        blobs = [{ kind: 0, x, y, x2: x, y2: y, r, h: (type === 5 ? 0.45 : 0.25) * s }];
       }
       if (!blobs.every(footprintFree)) continue;
       const cells: number[] = [];
@@ -689,6 +761,7 @@ function buildWorld(): Grid {
   placeProps(g);
   placeOrganicSolids(g);
   buildBlobIndex();
+  buildHeightMask(g);
   repairWorld(g);
   return g;
 }
