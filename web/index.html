@@ -416,22 +416,26 @@
       color: #fff;
       font-family: monospace;
     }
+    /* iOS / notched devices: keep the fixed touch buttons clear of the home
+       indicator, rounded corners and status-bar cutout (env() is 0 elsewhere). */
     #btn-fire {
-      right: 22px; bottom: 26px;
+      right: calc(22px + env(safe-area-inset-right, 0px));
+      bottom: calc(26px + env(safe-area-inset-bottom, 0px));
       width: 92px; height: 92px;
       border: 2px solid rgba(255,90,90,0.65);
       background: rgba(200,40,40,0.35);
       font-size: 18px;
     }
     #btn-weapon {
-      right: 36px; bottom: 134px;
+      right: calc(36px + env(safe-area-inset-right, 0px));
+      bottom: calc(134px + env(safe-area-inset-bottom, 0px));
       width: 64px; height: 64px;
       border: 2px solid rgba(120,200,255,0.6);
       background: rgba(40,90,200,0.3);
       font-size: 14px;
     }
     #btn-menu {
-      left: 50%; top: 10px;
+      left: 50%; top: calc(10px + env(safe-area-inset-top, 0px));
       transform: translateX(-50%);
       width: 64px; height: 44px;
       border: 2px solid rgba(255,255,255,0.4);
@@ -439,14 +443,16 @@
       font-size: 12px;
     }
     #btn-jump {
-      right: 128px; bottom: 30px;
+      right: calc(128px + env(safe-area-inset-right, 0px));
+      bottom: calc(30px + env(safe-area-inset-bottom, 0px));
       width: 72px; height: 72px;
       border: 2px solid rgba(120, 255, 160, 0.6);
       background: rgba(40, 160, 80, 0.3);
       font-size: 14px;
     }
     #btn-nova {
-      right: 10px; top: 96px;
+      right: calc(10px + env(safe-area-inset-right, 0px));
+      top: calc(96px + env(safe-area-inset-top, 0px));
       width: 52px; height: 52px;
       border: 2px solid rgba(90, 180, 255, 0.75);
       background: rgba(30, 110, 220, 0.4);

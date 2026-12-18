@@ -671,6 +671,13 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     192×128 blitted 1:1 on the HUD canvas (was 2×/3× blocks, ~56% of the
     screen width) with a 1px detail pass (screws, stitches, sleeve weave,
     stencil serials, glints). Superseded by #51 the same day.
+53. **iOS (Capacitor)** — added `@capacitor/ios` (v6, `--legacy-peer-deps`
+    because the lockfile pins core 6) and `npx cap add ios`; `web/ios` is an
+    Xcode workspace + Podfile. Touch buttons use `env(safe-area-inset-*)` and
+    the viewport is `viewport-fit=cover` for notches. New manual
+    `.github/workflows/ios.yml` builds an unsigned Simulator `.app` on a
+    macOS runner (device installs need Xcode signing). iOS is **not** built
+    in the Linux CI — it requires macOS/Xcode/CocoaPods.
 52. **Model quality + first-person arms** — critters/marine got layered faces
     (sclera+pupil+catchlight eyes, cheeks, muzzle, brow), feet with toes,
     stubby arms, species markings (whiskers, stripes, pouches, mask) and

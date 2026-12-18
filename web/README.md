@@ -42,6 +42,9 @@ self-contained `dist/index.html` to GitHub Pages.
 - **Android** — Capacitor shell with context-aware hardware Back (closes
   menus first, pauses/resumes, leaves end screens to the menu, exits only on
   the main menu)
+- **iOS** — Capacitor shell (WKWebView); touch controls respect safe-area
+  insets; the manual **iOS** workflow builds an unsigned Simulator `.app` on a
+  macOS runner (sign in Xcode for a device)
 - 100% procedural — textures, sprites, weapon viewmodels and sound are
   generated in code
 

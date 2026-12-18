@@ -1,9 +1,10 @@
-# Doomcraft — retro pixel-art FPS (web + Android)
+# Doomcraft — retro pixel-art FPS (web + Android + iOS)
 
 A classic Doom-style FPS with a **chunky pixel-art look**, built from scratch in TypeScript:
 
 - **Web / Vite** — first-person pixel-art world with perspective walls, sky dome, terrain and low-poly 3D critters. **Play in the browser: https://wzelek.github.io/doom/**
 - **Android** — the same build wrapped in Capacitor; debug APK produced by CI on every push
+- **iOS** — the same build wrapped in Capacitor; an unsigned Simulator build is produced by the manual **iOS** workflow (macOS runner); sign in Xcode for a device
 
 No external asset libraries — textures, sprites, weapon viewmodels and sounds are all generated procedurally in code.
 
@@ -46,6 +47,7 @@ No external asset libraries — textures, sprites, weapon viewmodels and sounds 
 - **Hit-direction arrow** — a red arrow around the crosshair points at whatever just hurt you (works through the multiplayer damage channel too)
 - **Multiplayer for up to 8 players** — three modes over WebRTC data channels: **CO-OP** (endless shared horde), **SURVIVAL** (endless monster waves, arcade respawn, game over when the whole team is down) and **DEATHMATCH** (players vs players, first to 15 frags wins; a kill never ends the game — the dead player respawns at a random safe spot). Quick match with a short room code (public broker pairs players, gameplay stays P2P), or manual copy-paste codes for zero-internet LAN. The host sanity-checks every client message (rate limit, position plausibility, fire-rate caps, shape checks), clients get a clear **HOST DISCONNECTED** screen when the room dies, holding **Tab** shows the scoreboard, and the deathmatch victory screen doubles as a **next-round mode vote** (keys 1-3 or tap; majority starts the new round). See [Multiplayer](#multiplayer)
 - **Android app** — Capacitor shell around the web build; debug APK built by CI; hardware/gesture Back closes menus first, pauses the run, returns from end screens to the main menu, and only exits the app from the main menu
+- **iOS app** — Capacitor shell around the same web build; touch controls respect the safe-area insets (notch / home indicator); landscape + portrait supported; CI builds an unsigned Simulator `.app` (sign in Xcode for a device)
 - **Single-file web build** — `dist/index.html` is fully self-contained and runs straight from disk (`file://`), no server needed
 
 ## 🛠 Building
@@ -158,6 +160,30 @@ cd android
 ./gradlew assembleDebug        # APK: app/build/outputs/apk/debug/app-debug.apk
 ```
 
+### iOS app (Capacitor)
+
+The same web build doubles as an iOS app (`web/ios`, Capacitor + WKWebView).
+The **iOS** workflow (manual, `workflow_dispatch`) runs on a macOS runner,
+syncs the bundle, runs `pod install` and builds an unsigned Simulator `.app`
+artifact (`doom-ios-simulator`). Installing on a physical device requires an
+Apple Developer signing identity — open `web/ios/App/App.xcworkspace` in Xcode
+on a Mac, set your team, and run. To build locally on macOS:
+
+```bash
+# requirements: Xcode + CocoaPods (macOS only)
+cd web
+npm install
+npm run build
+npx cap sync ios
+cd ios/App
+pod install
+open App.xcworkspace          # then Build & Run in Xcode
+```
+
+Touch controls use `env(safe-area-inset-*)` so the FIRE / JUMP / WPN / MENU /
+NVA buttons stay clear of the notch and home indicator, and the viewport uses
+`viewport-fit=cover` for full-bleed rendering.
+
 Install on a phone with `adb install app-debug.apk` or by copying the APK and
 opening it (allow install-from-unknown-sources). The app is fully offline —
 textures, sprites, weapon viewmodels and sounds are all generated in code.
@@ -210,9 +236,10 @@ web/               # The game (TypeScript + Vite) + Capacitor Android app
 │   └── main.ts        # canvas wiring, menus, language switch, pause/settings, Android back
 ├── scripts/           # E2E tests (mp/dm/survival/mobile/smoke/longrun), unit runner
 ├── android/           # Capacitor Android project
+├── ios/               # Capacitor iOS project (Xcode workspace + Podfile)
 ├── screenshot.ts      # Puppeteer screenshot generator
 └── screenshots/       # README screenshots
-.github/workflows/   # CI: web+APK build & release, GitHub Pages deploy
+.github/workflows/   # CI: web+APK+iOS build & release, GitHub Pages deploy
 ```
 
 ## 🔧 Architecture
