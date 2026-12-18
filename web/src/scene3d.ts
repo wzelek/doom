@@ -825,6 +825,88 @@ export class World3D {
       blooms.instanceMatrix.needsUpdate = true;
       if (blooms.instanceColor) blooms.instanceColor.needsUpdate = true;
     }
+
+    // organic solids (5-8): boulders / mounds / fallen logs / brambles. The
+    // shape colliders in map.ts match these silhouettes radius-for-radius.
+    const boulders = PROPS.filter(p => p.type === 5);
+    const mounds = PROPS.filter(p => p.type === 6);
+    const logs = PROPS.filter(p => p.type === 7);
+    const brambles = PROPS.filter(p => p.type === 8);
+
+    const boulderMat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0.02, flatShading: true });
+    const boulderMesh = instanced(new THREE.IcosahedronGeometry(0.34, 0), boulderMat, boulders.length);
+    if (boulderMesh) {
+      boulders.forEach((p, i) => {
+        dummy.position.set(p.x, 0.2 * p.s, p.y);
+        dummy.rotation.set(p.r * 0.3, p.r, p.r * 0.2);
+        dummy.scale.set(p.s, p.s * 0.78, p.s * 1.08);
+        dummy.updateMatrix();
+        boulderMesh.setMatrixAt(i, dummy.matrix);
+        const v = 0.66 + p.v * 0.45;
+        col.setRGB(0.5 * v, 0.5 * v, 0.53 * v);
+        boulderMesh.setColorAt(i, col);
+      });
+      boulderMesh.instanceMatrix.needsUpdate = true;
+      if (boulderMesh.instanceColor) boulderMesh.instanceColor.needsUpdate = true;
+    }
+
+    const moundMat = new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true });
+    const moundMesh = instanced(
+      new THREE.SphereGeometry(0.5, 7, 4, 0, Math.PI * 2, 0, Math.PI / 2), moundMat, mounds.length);
+    if (moundMesh) {
+      mounds.forEach((p, i) => {
+        dummy.position.set(p.x, 0, p.y);
+        dummy.rotation.set(0, p.r, 0);
+        dummy.scale.set(p.s * 0.9, p.s * 0.5, p.s * 0.9);
+        dummy.updateMatrix();
+        moundMesh.setMatrixAt(i, dummy.matrix);
+        const v = 0.85 + p.v * 0.3;
+        col.setRGB(0.34 * v, 0.52 * v, 0.22 * v);
+        moundMesh.setColorAt(i, col);
+      });
+      moundMesh.instanceMatrix.needsUpdate = true;
+      if (moundMesh.instanceColor) moundMesh.instanceColor.needsUpdate = true;
+    }
+
+    // Logs lie along their yaw: RZ(90°) lays the cylinder horizontal, then the
+    // yaw is PI - r so the long axis lands on the capsule direction (cos r, sin r).
+    const logMat = new THREE.MeshStandardMaterial({ roughness: 0.92, flatShading: true });
+    const logMesh = instanced(new THREE.CylinderGeometry(0.2, 0.22, 1.5, 6), logMat, logs.length);
+    if (logMesh) {
+      logs.forEach((p, i) => {
+        dummy.position.set(p.x, 0.18 * p.s, p.y);
+        dummy.rotation.set(0, Math.PI - p.r, Math.PI / 2);
+        dummy.scale.set(p.s, p.s, p.s);
+        dummy.updateMatrix();
+        logMesh.setMatrixAt(i, dummy.matrix);
+        const v = 0.8 + p.v * 0.35;
+        col.setRGB(0.42 * v, 0.31 * v, 0.2 * v);
+        logMesh.setColorAt(i, col);
+      });
+      logMesh.instanceMatrix.needsUpdate = true;
+      if (logMesh.instanceColor) logMesh.instanceColor.needsUpdate = true;
+    }
+
+    const brambleMat = new THREE.MeshStandardMaterial({ roughness: 0.85, flatShading: true });
+    const brambleMesh = instanced(new THREE.IcosahedronGeometry(0.26, 1), brambleMat, brambles.length * 3);
+    if (brambleMesh) {
+      let bi = 0;
+      for (const p of brambles) {
+        for (let k = 0; k < 3; k++) {
+          const a = p.r + k * 2.094;
+          dummy.position.set(p.x + Math.cos(a) * 0.22 * p.s, 0.16 * p.s, p.y + Math.sin(a) * 0.22 * p.s);
+          dummy.rotation.set(0, p.r + k, 0);
+          dummy.scale.set(p.s, p.s * 0.72, p.s);
+          dummy.updateMatrix();
+          brambleMesh.setMatrixAt(bi, dummy.matrix);
+          this.leafColor(col, p.v, 0.92);
+          brambleMesh.setColorAt(bi, col);
+          bi++;
+        }
+      }
+      brambleMesh.instanceMatrix.needsUpdate = true;
+      if (brambleMesh.instanceColor) brambleMesh.instanceColor.needsUpdate = true;
+    }
   }
 
   // Leafy green with per-prop hue jitter (some yellow-green, some deep)

@@ -203,6 +203,25 @@ if (!treeOk) {
 }
 console.log('PASS tree collision', JSON.stringify(treeCol));
 
+// organic solids: shape colliders block at the shape radius, not at a grid
+// cell — a circle blob must block just inside r and free just outside it
+const organic = await page.evaluate(() => {
+  const g = window.game;
+  const blobs = window.BLOBS || [];
+  for (const b of blobs) {
+    if (b.kind !== 0) continue;
+    const outer = g.player.canMoveTo(b.x + b.r + 0.35, b.y);
+    const inner = g.player.canMoveTo(b.x + b.r * 0.5, b.y);
+    if (outer === true && inner === false) return { ok: true, r: +b.r.toFixed(2) };
+  }
+  return { ok: false };
+});
+if (!organic.ok) {
+  console.log('FAIL organic collision', JSON.stringify(organic));
+  process.exit(1);
+}
+console.log('PASS organic collision', JSON.stringify(organic));
+
 // wall collision: circle-vs-square model — diagonal squeeze past a convex
 // corner is free (the old box test snagged on corner "air"), the radius is
 // measured to the wall face, and a knocked-back player never embeds

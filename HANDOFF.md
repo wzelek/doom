@@ -526,6 +526,20 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     Face winding is auto-oriented against a hint normal inside the emit
     helper, so vertex orders can't face backwards. Collision stays on the
     64x64 grid — purely a visual change.
+36. **Organic solids with shape collision** — the world gains boulders, grass
+    mounds, fallen logs and bramble clusters as real shapes instead of grid
+    cells: `map.ts` keeps a `BLOBS` registry (circles, logs are one capsule)
+    with a per-cell broadphase that `bodyFree` consults after the cell tests
+    (circle-vs-circle / circle-vs-capsule via `distToBlob`). Placement reuses
+    the trunk-scatter recipe — strict footprint off walls/props, wide footprint
+    (player-radius margin) off spawns/gates/start, and a connectivity check
+    per blob — and `scene3d` renders matching instanced silhouettes
+    (icosahedron boulders, hemisphere mounds, yawed cylinder logs, bramble
+    trios); collider radii match the meshes radius-for-radius. Gotchas: the
+    broadphase index needs a wide margin (cells within `b.r + 1.2`, not the
+    strict footprint) or a small blob near a cell corner goes unlisted and
+    `bodyFree` misses it; blobs stay below the eye line so line of sight
+    (grid-based) intentionally ignores them.
 
 ## 6. Conventions & gotchas
 

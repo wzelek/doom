@@ -12,6 +12,7 @@ import {
   PROPS, PROP_SOLID, PICKUP_SPAWNS, ENEMY_SPAWNS, RESPAWN_POINTS,
   PLAYER_START, solidAt, bodyFree, zoneAt, WALL_MAP,
   ZONE_FORTRESS, ZONE_LAVA, ZONE_FOREST, ZONE_INDUSTRIAL, ZONE_PLAZA,
+  BLOBS, distToBlob,
 } from '../src/map.js';
 import { Player } from '../src/player.js';
 import { spawnInterval, hordeCap, applyElite } from '../src/directors.js';
@@ -532,6 +533,50 @@ ok('RES_STEPS descend within (0,1]',
   mpApplySnap(g, { t: 'snap', ps: [], es: [[0, 5.5, 6.5, ENTITY_WALKING, 160, ENEMY_BUNNY, 1]], pr: [] });
   ok('mp snap derives maxHealth from species (elite x4)',
     g.enemies[0].maxHealth === ENEMY_STATS[ENEMY_BUNNY][0] * 4);
+}
+
+// ---- organic solids: shape colliders block movement -------------------------
+// Boulders / mounds / logs / brambles live outside the grid: BLOBS is the shape
+// registry bodyFree consults, so a body must never sit inside one while the
+// protected start area stays clear.
+{
+  ok('map scatters organic shape solids', BLOBS.length > 0);
+  let blocked = 0;
+  for (const b of BLOBS) if (!bodyFree(b.x, b.y, 0.3)) blocked++;
+  ok('bodyFree blocks inside every organic blob', blocked === BLOBS.length);
+  ok('start area stays free of organic blobs',
+    bodyFree(PLAYER_START.x, PLAYER_START.y, 0.3));
+  // log capsules: the midpoint of the segment is inside the shape too
+  const log = BLOBS.find(b => b.kind === 1);
+  ok('log capsule blocks at its midpoint',
+    !log || !bodyFree((log.x + log.x2) / 2, (log.y + log.y2) / 2, 0.3));
+  // and just outside the shape radius the body is free again. A probe counts
+  // only where the world is provably clear (no wall / trunk / other blob in
+  // the 5x5 neighbourhood), so the assertion is layout-independent.
+  let outside = 0, expect = 0;
+  for (const b of BLOBS) {
+    if (b.kind !== 0) continue;
+    for (let k = 0; k < 8; k++) {
+      const a = k * Math.PI / 4;
+      const px = b.x + Math.cos(a) * (b.r + 0.35), py = b.y + Math.sin(a) * (b.r + 0.35);
+      let clean = true;
+      for (const o of BLOBS)
+        if (o !== b && distToBlob(px, py, o) < o.r + 0.15) { clean = false; break; }
+      if (clean) {
+        const gx = Math.floor(px), gy = Math.floor(py);
+        for (let dy = -2; dy <= 2 && clean; dy++)
+          for (let dx = -2; dx <= 2; dx++) {
+            const xx = gx + dx, yy = gy + dy;
+            if (xx < 0 || yy < 0 || xx >= MAP_W || yy >= MAP_H ||
+                WALL_MAP[yy][xx] > 0 || PROP_SOLID[yy * MAP_W + xx]) { clean = false; break; }
+          }
+      }
+      if (!clean) continue;
+      expect++;
+      if (bodyFree(px, py, 0.05)) outside++;
+    }
+  }
+  ok('bodyFree agrees with shape math at clean probes', expect > 0 && outside === expect);
 }
 
 if (failures > 0) {

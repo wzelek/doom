@@ -247,7 +247,9 @@ function scatterObstacles(g: Grid) {
 
 export interface Prop {
   x: number; y: number;   // world position (cell centre)
-  type: number;           // 0 broadleaf tree, 1 pine, 2 bush, 3 rock, 4 flower
+  // 0 broadleaf tree, 1 pine, 2 bush, 3 rock, 4 flower,
+  // 5 boulder, 6 mound, 7 fallen log, 8 bramble (5-8 are solid shape blobs)
+  type: number;
   v: number;              // per-prop random 0..1 (colour/scale jitter)
   s: number;              // scale multiplier
   r: number;              // rotation (radians)
@@ -293,7 +295,81 @@ export function bodyFree(x: number, y: number, r: number): boolean {
       }
     }
   }
+  // Organic shape solids (boulders / mounds / logs / brambles): per-cell
+  // broadphase over the shape registry, circle-vs-circle / circle-vs-capsule.
+  blobStampTick++;
+  for (let gy = y0; gy <= y1; gy++) {
+    if (gy < 0 || gy >= MAP_H) continue;
+    for (let gx = x0; gx <= x1; gx++) {
+      if (gx < 0 || gx >= MAP_W) continue;
+      const list = blobCells[gy * MAP_W + gx];
+      for (const bi of list) {
+        if (blobStamp[bi] === blobStampTick) continue;
+        blobStamp[bi] = blobStampTick;
+        const b = BLOBS[bi];
+        const d = distToBlob(x, y, b);
+        const rs = r + b.r;
+        if (d * d < rs * rs) return false;
+      }
+    }
+  }
   return true;
+}
+
+// ---- organic solids: shape colliders off the grid ----------------------------
+// Boulders, mounds, fallen logs and brambles are real shapes (circles, logs
+// are one capsule) registered in BLOBS; bodyFree queries them through the
+// per-cell broadphase above instead of grid cells. The grid stays authoritative
+// for walls, line of sight and the connectivity baseline: blobs never block
+// sight (they stay low) and never replace a cell test.
+export interface Blob {
+  kind: 0 | 1;            // 0 = circle, 1 = capsule
+  x: number; y: number;   // circle centre / capsule start
+  x2: number; y2: number; // capsule end (circles repeat the centre)
+  r: number;
+}
+export const BLOBS: Blob[] = [];
+
+// Distance from a point to a blob surface metric (0 on the shape).
+export function distToBlob(px: number, py: number, b: Blob): number {
+  if (b.kind === 0) return Math.hypot(px - b.x, py - b.y);
+  const dx = b.x2 - b.x, dy = b.y2 - b.y;
+  const len2 = dx * dx + dy * dy || 1e-9;
+  const t = Math.max(0, Math.min(1, ((px - b.x) * dx + (py - b.y) * dy) / len2));
+  return Math.hypot(px - (b.x + dx * t), py - (b.y + dy * t));
+}
+
+// Cells whose centre falls within `m` of a blob (footprint: placement
+// validation and the broadphase index both derive from it).
+function blobFootprint(b: Blob, m = 0.02): number[] {
+  const cells: number[] = [];
+  const x0 = Math.floor(Math.min(b.x, b.x2) - b.r - m - 1), x1 = Math.floor(Math.max(b.x, b.x2) + b.r + m + 1);
+  const y0 = Math.floor(Math.min(b.y, b.y2) - b.r - m - 1), y1 = Math.floor(Math.max(b.y, b.y2) + b.r + m + 1);
+  for (let gy = y0; gy <= y1; gy++)
+    for (let gx = x0; gx <= x1; gx++) {
+      if (gx < 0 || gy < 0 || gx >= MAP_W || gy >= MAP_H) continue;
+      if (distToBlob(gx + 0.5, gy + 0.5, b) <= b.r + m) cells.push(gy * MAP_W + gx);
+    }
+  return cells;
+}
+
+// Validation scratch: cells covered while testing whether a blob cuts the map.
+const SHAPE_SOLID = new Uint8Array(MAP_W * MAP_H);
+// Broadphase: per-cell list of overlapping blob indices (built once after
+// placement). blobStamp de-duplicates a blob across the cells of one query.
+let blobCells: number[][] = [];
+let blobStamp = new Int32Array(0);
+let blobStampTick = 0;
+
+function buildBlobIndex() {
+  blobCells = Array.from({ length: MAP_W * MAP_H }, () => [] as number[]);
+  blobStamp = new Int32Array(Math.max(1, BLOBS.length));
+  BLOBS.forEach((b, i) => {
+    // Wide margin: a query of radius r <= 0.35 from any point of a cell can
+    // only block that cell if the blob reaches within r + 0.71 (corner) + r,
+    // so indexing cells within b.r + 1.2 of the shape covers every query.
+    for (const c of blobFootprint(b, 1.2)) blobCells[c].push(i);
+  });
 }
 
 // ---- districts (ambient audio + minimap hints) --------------------------------
@@ -395,6 +471,112 @@ function placeProps(g: Grid) {
   }
 }
 
+// Organic solid scatter: boulders / mounds / logs / brambles as shape blobs.
+// Same protection recipe as the trunk scatter — no overlap with walls, other
+// props, spawns or the start area, and never a cut vertex for the walkable map.
+function placeOrganicSolids(g: Grid) {
+  const rng = makeRng(0x5EEDB10B);
+  const occupied = new Uint8Array(MAP_W * MAP_H);
+  for (const p of PROPS) occupied[(p.y | 0) * MAP_W + (p.x | 0)] = 1;
+  const taken = new Uint8Array(MAP_W * MAP_H);
+  const markTaken = (x: number, y: number) => {
+    if (x >= 0 && x < MAP_W && y >= 0 && y < MAP_H) taken[y * MAP_W + x] = 1;
+  };
+  for (const [x, y] of ENEMY_SPAWNS) markTaken(x, y);
+  for (const [x, y] of PICKUP_SPAWNS) markTaken(x, y);
+  for (const [x, y] of RESPAWN_POINTS) markTaken(x, y);
+  for (const [x, y] of PROTECTED) markTaken(x, y);
+  const sx = PLAYER_START.x | 0, sy = PLAYER_START.y | 0;
+  for (let dy = -2; dy <= 2; dy++)
+    for (let dx = -2; dx <= 2; dx++) markTaken(sx + dx, sy + dy);
+
+  // The strict footprint stays off solids and other props; the wide footprint
+  // (player radius margin) stays off protected cells so no blob ever looms
+  // over a spawn, gate or the start area.
+  const footprintFree = (b: Blob): boolean => {
+    for (const c of blobFootprint(b)) {
+      const gx = c % MAP_W, gy = (c / MAP_W) | 0;
+      if (g[gy][gx] !== 0 || occupied[c] || PROP_SOLID[c]) return false;
+    }
+    for (const c of blobFootprint(b, 0.45))
+      if (taken[c]) return false;
+    return true;
+  };
+  // A blob may never cut the world: its own cells leave the reachable set,
+  // anything more is rejected (same recipe as the trunk scatter).
+  const keepsConnected = (cells: number[]): boolean => {
+    const before = countReachableFromStart(g);
+    for (const c of cells) SHAPE_SOLID[c] = 1;
+    const ok = countReachableFromStart(g) >= before - cells.length;
+    for (const c of cells) SHAPE_SOLID[c] = 0;
+    return ok;
+  };
+
+  const tryBlob = (zone: [number, number, number, number], type: number,
+                   count: number, sMin: number, sMax: number) => {
+    const [zx0, zy0, zx1, zy1] = zone;
+    let placed = 0;
+    for (let attempt = 0; attempt < count * 60 && placed < count; attempt++) {
+      const x = zx0 + rng.f() * (zx1 - zx0), y = zy0 + rng.f() * (zy1 - zy0);
+      const v = rng.f(), s = sMin + rng.f() * (sMax - sMin), rot = rng.f() * Math.PI * 2;
+      let blobs: Blob[];
+      if (type === 7) {
+        // fallen log: one capsule along the rotation
+        const half = 0.75 * s;
+        blobs = [{
+          kind: 1,
+          x: x - Math.cos(rot) * half, y: y - Math.sin(rot) * half,
+          x2: x + Math.cos(rot) * half, y2: y + Math.sin(rot) * half,
+          r: 0.21 * s,
+        }];
+      } else if (type === 8) {
+        // bramble: a tight trio of circles (thorny bush cluster)
+        blobs = [0, 1, 2].map(i => {
+          const a = rot + i * 2.094;
+          return {
+            kind: 0 as const, r: 0.26 * s,
+            x: x + Math.cos(a) * 0.22 * s, y: y + Math.sin(a) * 0.22 * s,
+            x2: x, y2: y,
+          };
+        });
+      } else {
+        const r = (type === 5 ? 0.34 : 0.45) * s;   // boulder / mound
+        blobs = [{ kind: 0, x, y, x2: x, y2: y, r }];
+      }
+      if (!blobs.every(footprintFree)) continue;
+      const cells: number[] = [];
+      for (const b of blobs) cells.push(...blobFootprint(b));
+      if (!keepsConnected(cells)) continue;
+      PROPS.push({ x, y, type, v, s, r: rot });
+      for (const b of blobs) BLOBS.push(b);
+      for (const c of cells) occupied[c] = 1;
+      placed++;
+    }
+  };
+
+  const forest: [number, number, number, number] = [3, 39, 26, 60];
+  tryBlob(forest, 6, 8, 0.8, 1.3);    // grass mounds
+  tryBlob(forest, 7, 6, 0.8, 1.2);    // fallen logs
+  tryBlob(forest, 8, 7, 0.8, 1.2);    // brambles
+  const lava: [number, number, number, number] = [37, 3, 60, 24];
+  tryBlob(lava, 5, 8, 0.8, 1.4);      // boulders
+  tryBlob(lava, 7, 3, 0.8, 1.1);
+  const ind: [number, number, number, number] = [37, 39, 60, 60];
+  tryBlob(ind, 5, 4, 0.8, 1.3);
+  const fields: [number, number, number, number][] = [
+    [27, 3, 36, 24],    // north-central field
+    [1, 25, 26, 38],    // west corridor
+    [37, 25, 62, 38],   // east field
+    [27, 37, 36, 62],   // south-central field
+  ];
+  for (const z of fields) {
+    tryBlob(z, 5, 2, 0.8, 1.2);
+    tryBlob(z, 6, 2, 0.8, 1.2);
+    tryBlob(z, 7, 1, 0.8, 1.1);
+    tryBlob(z, 8, 1, 0.8, 1.1);
+  }
+}
+
 // Would marking (x,y) as a solid trunk keep every start-reachable cell reachable?
 // Compares against the reachable count BEFORE this trunk (like the crate
 // scatter): the trunk's own cell leaves the set, anything more is a cut.
@@ -419,7 +601,7 @@ function countReachableFromStart(g: Grid): number {
       const nx = cx + dx, ny = cy + dy;
       if (nx < 0 || nx >= MAP_W || ny < 0 || ny >= MAP_H) continue;
       const ni = ny * MAP_W + nx;
-      if (seen[ni] || g[ny][nx] > 0 || PROP_SOLID[ni]) continue;
+      if (seen[ni] || g[ny][nx] > 0 || PROP_SOLID[ni] || SHAPE_SOLID[ni]) continue;
       seen[ni] = 1; count++;
       stack.push(ni);
     }
@@ -505,6 +687,8 @@ function buildWorld(): Grid {
   // baseline reachability from the start (with trunks = none placed yet)
   REACH_BASELINE = countReachableFromStart(g);
   placeProps(g);
+  placeOrganicSolids(g);
+  buildBlobIndex();
   repairWorld(g);
   return g;
 }
