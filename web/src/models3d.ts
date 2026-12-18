@@ -77,6 +77,66 @@ const merge = (geos: THREE.BufferGeometry[]): THREE.BufferGeometry => {
   return mergeGeometries(list, false)!;
 };
 
+// ---- detail helpers ---------------------------------------------------------
+
+// Oriented box stretched between two points (used for limbs / arms).
+function limbBox(p: THREE.BufferGeometry[], x0: number, y0: number, z0: number,
+                 x1: number, y1: number, z1: number, thick: number, c: RGB) {
+  const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
+  const len = Math.hypot(dx, dy, dz) || 0.001;
+  const g = new THREE.BoxGeometry(thick, thick, len);
+  g.rotateX(-Math.asin(dy / len));
+  g.rotateY(Math.atan2(dx, dz));
+  g.translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+  p.push(paint(g, c));
+}
+
+// Layered eye: sclera + pupil + catchlight (reads as a face at any distance).
+function eye(p: THREE.BufferGeometry[], x: number, y: number, z: number,
+             sclera: RGB, pupil: RGB) {
+  p.push(box(0.10, 0.11, 0.04, x, y, z, sclera));
+  p.push(box(0.055, 0.065, 0.03, x, y - 0.005, z + 0.02, pupil));
+  p.push(box(0.025, 0.025, 0.02, x - 0.02, y + 0.028, z + 0.035, [255, 255, 255]));
+}
+
+// Leg with foot + two toes (origin at the hip so it swings).
+function legGeo(c: RGB, foot: RGB): THREE.BufferGeometry {
+  return merge([
+    box(0.13, 0.22, 0.16, 0, -0.11, 0, c),
+    box(0.15, 0.07, 0.20, 0, -0.24, 0.03, foot),
+    box(0.05, 0.05, 0.06, -0.045, -0.26, 0.13, foot),
+    box(0.05, 0.05, 0.06, 0.045, -0.26, 0.13, foot),
+  ]);
+}
+
+// Player forearm + gloved hand reaching from a shoulder anchor to a grip,
+// with a cuff and three finger knobs wrapping it. Used by the viewmodels so
+// the first-person body (arms/hands) is visible holding each weapon.
+function playerArm(p: THREE.BufferGeometry[], glow: THREE.BufferGeometry[],
+                   sx: number, sy: number, sz: number,
+                   hx: number, hy: number, hz: number) {
+  const sleeve: RGB = [46, 87, 48];
+  const sleeveHi: RGB = [119, 178, 87];
+  const glove: RGB = [88, 73, 47];
+  const gloveHi: RGB = [123, 103, 65];
+  // elbow midway, slightly out and down for a natural bend
+  const ex = (sx + hx) / 2 + (sx > 0 ? 0.05 : -0.05);
+  const ey = (sy + hy) / 2 - 0.06;
+  const ez = (sz + hz) / 2 + 0.04;
+  limbBox(p, sx, sy, sz, ex, ey, ez, 0.11, sleeve);
+  limbBox(p, ex, ey, ez, hx, hy, hz, 0.09, sleeve);
+  // lit edge stripe along the forearm
+  limbBox(p, ex + 0.03, ey + 0.03, ez, hx + 0.03, hy + 0.03, hz, 0.03, sleeveHi);
+  // cuff ring at the wrist
+  p.push(box(0.10, 0.05, 0.10, hx, hy + 0.02, hz, [30, 58, 32]));
+  // gloved palm + fingers wrapping the grip
+  p.push(box(0.09, 0.09, 0.09, hx, hy, hz, glove));
+  for (let i = -1; i <= 1; i++)
+    p.push(box(0.03, 0.05, 0.03, hx + i * 0.03, hy - 0.05, hz + 0.04, gloveHi));
+  p.push(box(0.03, 0.06, 0.03, hx + (sx > 0 ? -0.05 : 0.05), hy, hz + 0.02, glove)); // thumb
+  void glow;
+}
+
 // ---- characters (critters + marine) ---------------------------------------
 
 export interface CharRig {
@@ -133,42 +193,77 @@ function buildCritterGeo(type: number) {
   const earC = (sp.earColor ?? fur) as RGB;
   const earIn = (sp.earInner ?? fur) as RGB;
   const dark: RGB = [34, 28, 24];
+  const black = (sp.black ?? dark) as RGB;
+  const hi = shade(fur, 1.25);
+  const lo = shade(fur, 0.7);
+  const paw = (sp.legs ?? shade(fur, 1.05)) as RGB;
   const p: THREE.BufferGeometry[] = [];
 
-  // torso + belly plate
+  // ---- torso: main + belly + back + chest highlight + side shading ----
   p.push(box(0.42, 0.36, 0.32, 0, 0.44, 0, fur));
   p.push(box(0.26, 0.20, 0.05, 0, 0.42, 0.17, belly));
-  // head
+  p.push(box(0.30, 0.24, 0.05, 0, 0.46, -0.17, lo));          // back
+  p.push(box(0.16, 0.10, 0.04, 0, 0.56, 0.17, hi));           // chest gloss
+  p.push(box(0.05, 0.26, 0.26, -0.22, 0.44, 0, lo));          // side shade L
+  p.push(box(0.05, 0.26, 0.26, 0.22, 0.44, 0, lo));           // side shade R
+  p.push(box(0.40, 0.06, 0.30, 0, 0.30, 0, lo));              // under-belly
+
+  // ---- head: main + muzzle base + cheeks + brow ----
   p.push(box(0.46, 0.36, 0.36, 0, 0.80, 0, fur));
-  // eyes
-  p.push(box(0.07, 0.09, 0.03, -0.11, 0.84, 0.19, dark));
-  p.push(box(0.07, 0.09, 0.03, 0.11, 0.84, 0.19, dark));
-  if (sp.eyePatch) {
-    p.push(box(0.14, 0.14, 0.03, -0.11, 0.84, 0.18, sp.eyePatch as RGB));
-    p.push(box(0.14, 0.14, 0.03, 0.11, 0.84, 0.18, sp.eyePatch as RGB));
+  p.push(box(0.30, 0.16, 0.06, 0, 0.70, 0.19, belly));        // muzzle base
+  p.push(box(0.08, 0.08, 0.05, -0.20, 0.72, 0.17, hi));       // cheek L
+  p.push(box(0.08, 0.08, 0.05, 0.20, 0.72, 0.17, hi));        // cheek R
+  p.push(box(0.44, 0.06, 0.30, 0, 0.97, 0, hi));              // brow / crown
+
+  // ---- eyes: layered sclera/pupil/catchlight ----
+  const frog = type === 11;
+  if (frog) {
+    // eyes perched on top of the head
+    p.push(box(0.14, 0.12, 0.14, -0.14, 1.00, 0.06, fur));
+    p.push(box(0.14, 0.12, 0.14, 0.14, 1.00, 0.06, fur));
+    eye(p, -0.14, 1.02, 0.13, [250, 250, 240], dark);
+    eye(p, 0.14, 1.02, 0.13, [250, 250, 240], dark);
+    p.push(box(0.20, 0.03, 0.03, 0, 0.70, 0.19, dark));       // wide mouth line
+  } else {
+    if (sp.eyePatch) {
+      p.push(box(0.15, 0.15, 0.04, -0.11, 0.84, 0.17, sp.eyePatch as RGB));
+      p.push(box(0.15, 0.15, 0.04, 0.11, 0.84, 0.17, sp.eyePatch as RGB));
+    }
+    eye(p, -0.11, 0.84, 0.185, [250, 250, 244], dark);
+    eye(p, 0.11, 0.84, 0.185, [250, 250, 244], dark);
+    // small mouth
+    p.push(box(0.08, 0.03, 0.02, 0, 0.66, 0.19, dark));
   }
 
-  // ears
+  // ---- ears ----
   switch (sp.ear) {
     case 'long':
       p.push(box(0.10, 0.34, 0.10, -0.12, 1.12, 0, fur, 0.12));
       p.push(box(0.10, 0.34, 0.10, 0.12, 1.12, 0, fur, -0.12));
       p.push(box(0.05, 0.22, 0.03, -0.12, 1.12, 0.06, earIn, 0.12));
       p.push(box(0.05, 0.22, 0.03, 0.12, 1.12, 0.06, earIn, -0.12));
+      p.push(box(0.11, 0.06, 0.11, -0.14, 1.28, 0, lo, 0.12));
+      p.push(box(0.11, 0.06, 0.11, 0.14, 1.28, 0, lo, -0.12));
       break;
     case 'point':
       p.push(cone(0.10, 0.20, 4, -0.16, 1.06, 0, earC));
       p.push(cone(0.10, 0.20, 4, 0.16, 1.06, 0, earC));
       p.push(cone(0.05, 0.10, 4, -0.16, 1.04, 0.03, earIn));
       p.push(cone(0.05, 0.10, 4, 0.16, 1.04, 0.03, earIn));
+      p.push(box(0.12, 0.05, 0.12, -0.16, 0.98, 0, lo));
+      p.push(box(0.12, 0.05, 0.12, 0.16, 0.98, 0, lo));
       break;
     case 'floppy':
       p.push(box(0.09, 0.22, 0.13, -0.27, 0.84, 0, earC, 0.25));
       p.push(box(0.09, 0.22, 0.13, 0.27, 0.84, 0, earC, -0.25));
+      p.push(box(0.07, 0.10, 0.11, -0.29, 0.72, 0, shade(earC, 0.8), 0.25));
+      p.push(box(0.07, 0.10, 0.11, 0.29, 0.72, 0, shade(earC, 0.8), -0.25));
       break;
     case 'round':
       p.push(box(0.13, 0.13, 0.09, -0.21, 1.02, 0, earC));
       p.push(box(0.13, 0.13, 0.09, 0.21, 1.02, 0, earC));
+      p.push(box(0.07, 0.07, 0.04, -0.21, 1.02, 0.05, earIn));
+      p.push(box(0.07, 0.07, 0.04, 0.21, 1.02, 0.05, earIn));
       break;
     case 'huge':
       p.push(box(0.15, 0.32, 0.10, -0.21, 1.14, 0, earC, 0.2));
@@ -179,50 +274,89 @@ function buildCritterGeo(type: number) {
     default: break;
   }
 
-  // face bits
-  if (sp.beak) p.push(cone(0.06, 0.14, 4, 0, 0.76, 0.22, sp.beak as RGB, Math.PI / 2));
+  // ---- face bits: beak / snout / nose ----
+  if (sp.beak) {
+    p.push(cone(0.06, 0.14, 4, 0, 0.76, 0.22, sp.beak as RGB, Math.PI / 2));
+    p.push(cone(0.04, 0.08, 4, 0, 0.74, 0.20, shade(sp.beak as RGB, 0.8), Math.PI / 2));
+  }
   if (sp.snout) {
     p.push(box(0.16, 0.12, 0.07, 0, 0.74, 0.20, sp.snout as RGB));
     p.push(box(0.03, 0.04, 0.02, -0.04, 0.74, 0.24, dark));
     p.push(box(0.03, 0.04, 0.02, 0.04, 0.74, 0.24, dark));
   }
-  if (sp.nose && !sp.snout) p.push(box(0.08, 0.06, 0.04, 0, 0.78, 0.20, sp.nose as RGB));
+  if (sp.nose && !sp.snout) {
+    p.push(box(0.08, 0.06, 0.04, 0, 0.78, 0.20, sp.nose as RGB));
+    p.push(box(0.03, 0.02, 0.02, 0, 0.80, 0.22, [255, 255, 255]));
+  }
 
-  // wings / flippers
+  // ---- arms / wings ----
   if (sp.wing) {
     p.push(box(0.06, 0.26, 0.22, -0.24, 0.46, 0, sp.wing as RGB));
     p.push(box(0.06, 0.26, 0.22, 0.24, 0.46, 0, sp.wing as RGB));
+    p.push(box(0.04, 0.16, 0.14, -0.25, 0.44, 0.04, shade(sp.wing as RGB, 1.2)));
+    p.push(box(0.04, 0.16, 0.14, 0.25, 0.44, 0.04, shade(sp.wing as RGB, 1.2)));
+  } else if (!frog) {
+    // stubby arms with paws (panda uses black limbs)
+    const armC = sp.black ? black : fur;
+    p.push(box(0.10, 0.20, 0.12, -0.26, 0.50, 0, armC));
+    p.push(box(0.10, 0.20, 0.12, 0.26, 0.50, 0, armC));
+    p.push(box(0.09, 0.09, 0.11, -0.26, 0.38, 0.02, sp.black ? black : paw));
+    p.push(box(0.09, 0.09, 0.11, 0.26, 0.38, 0.02, sp.black ? black : paw));
   }
 
-  // tail
+  // ---- tail ----
   if (sp.tail === 'stub') {
-    p.push(box(0.09, 0.09, 0.18, 0, 0.44, -0.22, (sp.tailColor ?? fur) as RGB));
+    p.push(box(0.09, 0.09, 0.16, 0, 0.46, -0.22, (sp.tailColor ?? fur) as RGB));
+    p.push(box(0.07, 0.07, 0.10, 0, 0.52, -0.30, shade((sp.tailColor ?? fur) as RGB, 1.1)));
   } else if (sp.tail === 'fluff') {
-    p.push(ico(0.10, 0, 0.46, -0.24, (sp.tailColor ?? fur) as RGB));
-    if (type === 12) { // red panda: striped ringed tail
-      p.push(box(0.11, 0.11, 0.06, 0, 0.46, -0.30, (sp.stripes ?? belly) as RGB));
-      p.push(box(0.11, 0.11, 0.06, 0, 0.46, -0.38, (sp.tailColor ?? fur) as RGB));
+    if (type === 12) { // red panda: ringed striped tail
+      p.push(ico(0.10, 0, 0.46, -0.24, (sp.tailColor ?? fur) as RGB));
+      p.push(box(0.12, 0.12, 0.07, 0, 0.48, -0.32, (sp.stripes ?? belly) as RGB));
+      p.push(ico(0.09, 0, 0.52, -0.40, (sp.tailColor ?? fur) as RGB));
+      p.push(box(0.10, 0.10, 0.06, 0, 0.54, -0.46, (sp.stripes ?? belly) as RGB));
+    } else {
+      p.push(ico(0.10, 0, 0.46, -0.24, (sp.tailColor ?? fur) as RGB));
+      p.push(ico(0.06, 0, 0.50, -0.30, shade((sp.tailColor ?? fur) as RGB, 1.15)));
     }
   }
 
-  // stripes (tabby head stripes / red panda tail band)
-  if (sp.stripes && type === 1) {
-    p.push(box(0.30, 0.05, 0.05, 0, 0.96, 0.10, sp.stripes as RGB));
-    p.push(box(0.05, 0.05, 0.30, 0, 0.98, 0, sp.stripes as RGB));
+  // ---- species markings ----
+  if (type === 1) { // tabby: head stripes + whiskers + tail rings
+    p.push(box(0.30, 0.05, 0.05, 0, 0.96, 0.12, sp.stripes as RGB));
+    p.push(box(0.05, 0.05, 0.28, 0, 0.98, 0, sp.stripes as RGB));
+    p.push(box(0.05, 0.05, 0.20, 0, 0.86, -0.10, sp.stripes as RGB));
+    for (const s of [-1, 1]) {
+      p.push(box(0.10, 0.015, 0.015, s * 0.20, 0.72, 0.20, [240, 240, 240]));
+      p.push(box(0.10, 0.015, 0.015, s * 0.20, 0.68, 0.20, [240, 240, 240]));
+    }
   }
-
-  // frog: squat body, eyes perched on top
-  if (type === 11) {
-    p.push(box(0.12, 0.10, 0.12, -0.14, 1.00, 0.08, fur));
-    p.push(box(0.12, 0.10, 0.12, 0.14, 1.00, 0.08, fur));
-    p.push(box(0.06, 0.06, 0.03, -0.14, 1.02, 0.15, dark));
-    p.push(box(0.06, 0.06, 0.03, 0.14, 1.02, 0.15, dark));
+  if (type === 5 || type === 9) { // hamster / fennec: cheek pouches + spots
+    p.push(box(0.06, 0.06, 0.04, -0.18, 0.74, 0.18, hi));
+    p.push(box(0.06, 0.06, 0.04, 0.18, 0.74, 0.18, hi));
+  }
+  if (type === 6) { // panda: black shoulder bands
+    p.push(box(0.10, 0.16, 0.12, -0.26, 0.52, 0, black));
+    p.push(box(0.10, 0.16, 0.12, 0.26, 0.52, 0, black));
+  }
+  if (type === 10) { // owl: facial disc + tufts
+    p.push(box(0.34, 0.26, 0.04, 0, 0.82, 0.18, belly));
+    p.push(cone(0.05, 0.12, 4, -0.16, 1.02, 0, earC));
+    p.push(cone(0.05, 0.12, 4, 0.16, 1.02, 0, earC));
+  }
+  if (type === 12) { // red panda: face mask stripes
+    p.push(box(0.06, 0.10, 0.04, -0.16, 0.86, 0.18, (sp.stripes ?? belly) as RGB));
+    p.push(box(0.06, 0.10, 0.04, 0.16, 0.86, 0.18, (sp.stripes ?? belly) as RGB));
+  }
+  if (type === 4) { // piglet: curly tail tip + blush
+    p.push(ico(0.05, 0, 0.50, -0.30, (sp.tailColor ?? fur) as RGB));
+    p.push(box(0.05, 0.04, 0.02, -0.16, 0.72, 0.19, [250, 150, 160]));
+    p.push(box(0.05, 0.04, 0.02, 0.16, 0.72, 0.19, [250, 150, 160]));
   }
 
   const bodyGeo = merge(p);
-  // leg geometry origin sits at the hip so rotation.x swings like a pendulum
-  const lg = box(0.13, 0.26, 0.16, 0, -0.13, 0, legsC);
-  const rg = box(0.13, 0.26, 0.16, 0, -0.13, 0, legsC);
+  // legs with feet + toes; origin at the hip so rotation.x swings
+  const lg = legGeo(legsC, type === 3 || type === 8 ? (sp.beak ?? legsC) : legsC);
+  const rg = legGeo(legsC, type === 3 || type === 8 ? (sp.beak ?? legsC) : legsC);
   return { body: bodyGeo, legL: lg, legR: rg };
 }
 
@@ -231,29 +365,56 @@ export function buildMarine(): CharRig {
   const armorHi: RGB = [96, 156, 226];
   const armorLo: RGB = [28, 62, 122];
   const pants: RGB = [40, 48, 66];
+  const pantsHi: RGB = [58, 68, 92];
   const skin: RGB = [232, 196, 168];
+  const steel: RGB = [120, 128, 140];
   const p: THREE.BufferGeometry[] = [];
-  // torso + chest plate + belt
+  // torso + chest plate + collar + belt + buckle + pouches
   p.push(box(0.40, 0.40, 0.28, 0, 0.52, 0, armor));
   p.push(box(0.26, 0.20, 0.05, 0, 0.56, 0.15, armorHi));
-  p.push(box(0.40, 0.07, 0.28, 0, 0.34, 0, armorLo));
-  // shoulder pads + arms
+  p.push(box(0.10, 0.10, 0.04, 0, 0.60, 0.18, [240, 240, 244]));   // chest emblem
+  p.push(box(0.40, 0.06, 0.28, 0, 0.70, 0, armorLo));              // collar
+  p.push(box(0.40, 0.07, 0.28, 0, 0.34, 0, armorLo));              // belt
+  p.push(box(0.08, 0.06, 0.04, 0, 0.34, 0.16, steel));             // buckle
+  p.push(box(0.10, 0.08, 0.06, -0.14, 0.34, 0.14, armorLo));       // pouch L
+  p.push(box(0.10, 0.08, 0.06, 0.14, 0.34, 0.14, armorLo));        // pouch R
+  p.push(box(0.05, 0.30, 0.24, -0.21, 0.52, 0, armorLo));          // side shade L
+  p.push(box(0.05, 0.30, 0.24, 0.21, 0.52, 0, armorLo));           // side shade R
+  // shoulder pads + trim + arms + elbows + gloves
   p.push(box(0.14, 0.12, 0.20, -0.26, 0.68, 0, armorLo));
   p.push(box(0.14, 0.12, 0.20, 0.26, 0.68, 0, armorLo));
-  p.push(box(0.10, 0.28, 0.12, -0.28, 0.50, 0, armor));
-  p.push(box(0.10, 0.28, 0.12, 0.28, 0.50, 0, armor));
-  p.push(box(0.09, 0.08, 0.10, -0.28, 0.34, 0, skin));
-  p.push(box(0.09, 0.08, 0.10, 0.28, 0.34, 0, skin));
-  // backpack
+  p.push(box(0.15, 0.04, 0.21, -0.26, 0.74, 0, armorHi));
+  p.push(box(0.15, 0.04, 0.21, 0.26, 0.74, 0, armorHi));
+  p.push(box(0.10, 0.16, 0.12, -0.28, 0.56, 0, armor));
+  p.push(box(0.10, 0.16, 0.12, 0.28, 0.56, 0, armor));
+  p.push(box(0.09, 0.06, 0.11, -0.28, 0.46, 0, armorLo));          // elbow L
+  p.push(box(0.09, 0.06, 0.11, 0.28, 0.46, 0, armorLo));
+  p.push(box(0.09, 0.14, 0.11, -0.28, 0.38, 0, armor));
+  p.push(box(0.09, 0.14, 0.11, 0.28, 0.38, 0, armor));
+  p.push(box(0.08, 0.08, 0.10, -0.28, 0.28, 0.01, skin));          // hands
+  p.push(box(0.08, 0.08, 0.10, 0.28, 0.28, 0.01, skin));
+  // backpack + tank + antenna
   p.push(box(0.26, 0.24, 0.10, 0, 0.56, -0.18, armorLo));
-  // helmet + visor
+  p.push(cyl(0.05, 0.05, 0.20, 10, -0.08, 0.58, -0.24, steel));
+  p.push(cyl(0.05, 0.05, 0.20, 10, 0.08, 0.58, -0.24, steel));
+  p.push(box(0.02, 0.16, 0.02, 0.10, 0.76, -0.20, steel));         // antenna
+  p.push(box(0.03, 0.03, 0.03, 0.10, 0.85, -0.20, [240, 80, 60])); // beacon
+  // helmet + visor + glow strip + crest
   p.push(box(0.30, 0.26, 0.30, 0, 0.92, 0, armor));
   p.push(box(0.22, 0.10, 0.04, 0, 0.92, 0.16, [24, 40, 52]));
+  p.push(box(0.18, 0.03, 0.02, 0, 0.92, 0.18, [98, 194, 255]));    // visor glow
   p.push(box(0.30, 0.06, 0.30, 0, 1.06, 0, armorHi));
+  p.push(box(0.06, 0.06, 0.30, 0, 1.08, 0, armorHi));              // crest
+  p.push(box(0.04, 0.10, 0.04, -0.16, 0.94, 0, armorLo));         // ear pods
+  p.push(box(0.04, 0.10, 0.04, 0.16, 0.94, 0, armorLo));
   const bodyGeo = merge(p);
-  const lg = box(0.14, 0.30, 0.16, 0, -0.15, 0, pants);
-  const rg = box(0.14, 0.30, 0.16, 0, -0.15, 0, pants);
-  return makeRig(bodyGeo, lg, rg, critterMat());
+  // legs with knee pad + boot
+  const mkLeg = (): THREE.BufferGeometry => merge([
+    box(0.14, 0.18, 0.16, 0, -0.09, 0, pants),
+    box(0.12, 0.06, 0.14, 0, -0.20, 0.02, pantsHi),
+    box(0.14, 0.10, 0.18, 0, -0.28, 0.02, [30, 34, 44]),
+  ]);
+  return makeRig(bodyGeo, mkLeg(), mkLeg(), critterMat());
 }
 
 // ---- pickups (single merged mesh each, vertex colors) ----------------------
@@ -325,10 +486,10 @@ function buildPickupGeo(type: number): GeoMat {
       p.push(box(0.16, 0.04, 0.04, 0, 0.14, 0, [100, 223, 110]));
       break;
     case 10: // shells: two red hulls with brass bases
-      p.push(cyl(0.04, 0.04, 0.16, 8, -0.05, 0.10, 0, [212, 60, 48]));
-      p.push(cyl(0.04, 0.04, 0.16, 8, 0.05, 0.10, 0, [212, 60, 48]));
-      p.push(cyl(0.045, 0.045, 0.05, 8, -0.05, 0.03, 0, [207, 147, 52]));
-      p.push(cyl(0.045, 0.045, 0.05, 8, 0.05, 0.03, 0, [207, 147, 52]));
+      p.push(cyl(0.04, 0.04, 0.16, 10, -0.05, 0.10, 0, [212, 60, 48]));
+      p.push(cyl(0.04, 0.04, 0.16, 10, 0.05, 0.10, 0, [212, 60, 48]));
+      p.push(cyl(0.045, 0.045, 0.05, 10, -0.05, 0.03, 0, [207, 147, 52]));
+      p.push(cyl(0.045, 0.045, 0.05, 10, 0.05, 0.03, 0, [207, 147, 52]));
       break;
     case 11: // belts: brass link strip
       p.push(box(0.24, 0.06, 0.10, 0, 0.08, 0, [207, 147, 52]));
@@ -336,8 +497,8 @@ function buildPickupGeo(type: number): GeoMat {
       p.push(box(0.06, 0.06, 0.10, 0.08, 0.08, 0, ink));
       break;
     case 12: // coin
-      p.push(cyl(0.11, 0.11, 0.04, 12, 0, 0.14, 0, [245, 198, 60], Math.PI / 2));
-      p.push(cyl(0.06, 0.06, 0.05, 10, 0, 0.14, 0, [255, 245, 176], Math.PI / 2));
+      p.push(cyl(0.11, 0.11, 0.04, 18, 0, 0.14, 0, [245, 198, 60], Math.PI / 2));
+      p.push(cyl(0.06, 0.06, 0.05, 14, 0, 0.14, 0, [255, 245, 176], Math.PI / 2));
       break;
     case 13: // crystal
       p.push(octa(0.13, 0, 0.15, 0, [255, 108, 208]));
@@ -358,8 +519,8 @@ function buildPickupGeo(type: number): GeoMat {
 function buildProjectileGeo(type: number): GeoMat {
   const p: THREE.BufferGeometry[] = [];
   if (type === 0) { // rocket: steel body + red nose + fins
-    p.push(cyl(0.05, 0.05, 0.22, 8, 0, 0, 0, [196, 204, 214], Math.PI / 2));
-    p.push(cone(0.05, 0.10, 8, 0, 0, 0.16, [212, 60, 48], Math.PI / 2));
+    p.push(cyl(0.05, 0.05, 0.22, 10, 0, 0, 0, [196, 204, 214], Math.PI / 2));
+    p.push(cone(0.05, 0.10, 10, 0, 0, 0.16, [212, 60, 48], Math.PI / 2));
     p.push(box(0.12, 0.02, 0.06, 0, 0, -0.09, [120, 128, 140]));
   } else if (type === 1) { // plasma bolt
     p.push(ico(0.07, 0, 0, 0, [98, 194, 255]));
@@ -402,6 +563,9 @@ function wpnFist(): WParts {
   const glow: THREE.BufferGeometry[] = [
     box(0.05, 0.05, 0.03, 0, 0.02, -0.14, [100, 223, 110]),
   ];
+  // both forearms reach in from the bottom corners to the gauntlet
+  playerArm(body, glow, 0.30, -0.44, 0.34, 0.05, -0.02, 0.02);
+  playerArm(body, glow, -0.30, -0.44, 0.34, -0.05, -0.02, 0.02);
   return { body, glow, flashAt: [0, 0.02, -0.18] };
 }
 
@@ -418,14 +582,17 @@ function wpnPistol(): WParts {
   const glow: THREE.BufferGeometry[] = [
     box(0.015, 0.015, 0.015, 0, 0.11, -0.28, [100, 223, 110]),
   ];
+  // right hand on the grip, left hand cradling it
+  playerArm(body, glow, 0.30, -0.44, 0.34, 0.02, -0.10, 0.04);
+  playerArm(body, glow, -0.30, -0.44, 0.34, -0.05, -0.10, 0.02);
   return { body, glow, flashAt: [0, 0.05, -0.32] };
 }
 
 function wpnShotgun(): WParts {
   const steel: RGB = [70, 76, 88], wood: RGB = [116, 73, 35];
   const body: THREE.BufferGeometry[] = [
-    cyl(0.028, 0.028, 0.34, 8, -0.032, 0.06, -0.18, steel, Math.PI / 2),
-    cyl(0.028, 0.028, 0.34, 8, 0.032, 0.06, -0.18, steel, Math.PI / 2),
+    cyl(0.028, 0.028, 0.34, 12, -0.032, 0.06, -0.18, steel, Math.PI / 2),
+    cyl(0.028, 0.028, 0.34, 12, 0.032, 0.06, -0.18, steel, Math.PI / 2),
     box(0.09, 0.07, 0.12, 0, 0.00, -0.02, steel),
     box(0.07, 0.05, 0.12, 0, 0.01, -0.14, wood),
     box(0.05, 0.12, 0.16, 0, -0.08, 0.06, wood, 0.4),
@@ -433,6 +600,9 @@ function wpnShotgun(): WParts {
   const glow: THREE.BufferGeometry[] = [
     box(0.015, 0.015, 0.015, 0, 0.10, -0.30, [244, 207, 104]),
   ];
+  // left hand pumps, right hand on the stock wrist
+  playerArm(body, glow, -0.30, -0.44, 0.34, 0.0, 0.01, -0.14);
+  playerArm(body, glow, 0.30, -0.44, 0.34, 0.0, -0.08, 0.06);
   return { body, glow, flashAt: [0, 0.06, -0.36] };
 }
 
@@ -445,27 +615,33 @@ function wpnChaingun(): WParts {
   // six-barrel cluster
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
-    body.push(cyl(0.02, 0.02, 0.30, 6, Math.cos(a) * 0.045, 0.04 + Math.sin(a) * 0.045,
+    body.push(cyl(0.02, 0.02, 0.30, 10, Math.cos(a) * 0.045, 0.04 + Math.sin(a) * 0.045,
       -0.16, steelHi, Math.PI / 2));
   }
-  body.push(cyl(0.05, 0.05, 0.04, 10, 0, 0.04, -0.30, steel, Math.PI / 2));
+  body.push(cyl(0.05, 0.05, 0.04, 14, 0, 0.04, -0.30, steel, Math.PI / 2));
   const glow: THREE.BufferGeometry[] = [
     box(0.03, 0.02, 0.02, 0.05, -0.02, 0.06, [255, 120, 60]),
   ];
+  // both hands on the spade grips
+  playerArm(body, glow, 0.30, -0.44, 0.34, 0.05, -0.10, 0.06);
+  playerArm(body, glow, -0.30, -0.44, 0.34, -0.05, -0.10, 0.06);
   return { body, glow, flashAt: [0, 0.04, -0.34] };
 }
 
 function wpnRocket(): WParts {
   const olive: RGB = [102, 116, 50], steel: RGB = [85, 92, 105];
   const body: THREE.BufferGeometry[] = [
-    cyl(0.06, 0.06, 0.34, 10, 0, 0.04, -0.14, olive, Math.PI / 2),
-    cyl(0.07, 0.07, 0.04, 10, 0, 0.04, -0.30, steel, Math.PI / 2),
+    cyl(0.06, 0.06, 0.34, 14, 0, 0.04, -0.14, olive, Math.PI / 2),
+    cyl(0.07, 0.07, 0.04, 14, 0, 0.04, -0.30, steel, Math.PI / 2),
     box(0.05, 0.12, 0.06, 0, -0.08, 0.02, [40, 36, 30], 0.3),
     box(0.04, 0.04, 0.10, 0.07, 0.06, -0.10, steel),
   ];
   const glow: THREE.BufferGeometry[] = [
     cone(0.04, 0.08, 8, 0, 0.04, -0.34, [212, 60, 48], -Math.PI / 2),
   ];
+  // left foregrip, right trigger grip
+  playerArm(body, glow, -0.30, -0.44, 0.34, 0.0, -0.08, -0.10);
+  playerArm(body, glow, 0.30, -0.44, 0.34, 0.0, -0.08, 0.02);
   return { body, glow, flashAt: [0, 0.04, -0.40] };
 }
 
@@ -477,10 +653,12 @@ function wpnPlasma(): WParts {
     box(0.06, 0.06, 0.08, 0, 0.06, -0.24, [46, 84, 152]),
   ];
   const glow: THREE.BufferGeometry[] = [
-    cyl(0.035, 0.035, 0.16, 8, 0, 0.06, -0.16, [98, 194, 255], Math.PI / 2),
+    cyl(0.035, 0.035, 0.16, 12, 0, 0.06, -0.16, [98, 194, 255], Math.PI / 2),
     box(0.02, 0.02, 0.06, 0.05, 0.02, -0.10, [98, 194, 255]),
     box(0.02, 0.02, 0.06, -0.05, 0.02, -0.10, [98, 194, 255]),
   ];
+  playerArm(body, glow, -0.30, -0.44, 0.34, 0.0, -0.06, -0.10);
+  playerArm(body, glow, 0.30, -0.44, 0.34, 0.0, -0.08, 0.02);
   return { body, glow, flashAt: [0, 0.06, -0.30] };
 }
 
@@ -493,9 +671,11 @@ function wpnBfg(): WParts {
     box(0.05, 0.05, 0.16, 0.10, 0.04, -0.12, steel),
   ];
   const glow: THREE.BufferGeometry[] = [
-    cyl(0.06, 0.06, 0.06, 12, 0, 0.04, -0.24, [100, 223, 110], Math.PI / 2),
+    cyl(0.06, 0.06, 0.06, 16, 0, 0.04, -0.24, [100, 223, 110], Math.PI / 2),
     box(0.03, 0.03, 0.03, 0, 0.10, -0.20, [192, 255, 182]),
   ];
+  playerArm(body, glow, -0.30, -0.44, 0.34, 0.0, -0.06, -0.10);
+  playerArm(body, glow, 0.30, -0.44, 0.34, 0.0, -0.08, 0.04);
   return { body, glow, flashAt: [0, 0.04, -0.30] };
 }
 

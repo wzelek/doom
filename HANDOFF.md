@@ -1,6 +1,6 @@
 # Doomcraft — agent handoff
 
-Last updated: 2026-12-18 (3D characters + 3D weapon increment).
+Last updated: 2026-12-18 (3D detail + first-person arms increment).
 Session summary: forest-wood pixel menu + single main-menu language switch,
 compact icon HUD (no FPS) with clear phone layout, full 3D rebuild of
 characters / pickups / projectiles / first-person weapons (models3d.ts),
@@ -671,6 +671,13 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     192×128 blitted 1:1 on the HUD canvas (was 2×/3× blocks, ~56% of the
     screen width) with a 1px detail pass (screws, stitches, sleeve weave,
     stencil serials, glints). Superseded by #51 the same day.
+52. **Model quality + first-person arms** — critters/marine got layered faces
+    (sclera+pupil+catchlight eyes, cheeks, muzzle, brow), feet with toes,
+    stubby arms, species markings (whiskers, stripes, pouches, mask) and
+    stronger top-light/belly shading; weapons now show the player's arms and
+    gloved hands reaching from the bottom corners to each grip
+    (`playerArm`), and all tubes/barrels/coins use higher radial segments for
+    smoother silhouettes. `weaponModelStats` tris rose accordingly.
 51. **3D rebuild (characters + weapons + props)** — new `src/models3d.ts`
     replaces every billboard with real low-poly geometry: 13 critter rigs and
     the marine rig are merged vertex-colored bodies (one draw call) + two
