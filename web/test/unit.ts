@@ -12,7 +12,7 @@ import {
   PROPS, PROP_SOLID, PICKUP_SPAWNS, ENEMY_SPAWNS, RESPAWN_POINTS,
   PLAYER_START, solidAt, bodyFree, zoneAt, WALL_MAP,
   ZONE_FORTRESS, ZONE_LAVA, ZONE_FOREST, ZONE_INDUSTRIAL, ZONE_PLAZA,
-  BLOBS, distToBlob, terrainH, H_AMP,
+  BLOBS, distToBlob, terrainH, H_AMP, LAVA_POOLS, lavaAt,
 } from '../src/map.js';
 import { Player } from '../src/player.js';
 import { spawnInterval, hordeCap, applyElite } from '../src/directors.js';
@@ -26,6 +26,7 @@ import {
   PAD_SENS_MIN, FOV_MIN, FOV_MAX,
 } from '../src/settings.js';
 import { mapGamepad, deadzone } from '../src/gamepad.js';
+import { hitscanFrom } from '../src/combat.js';
 import { mpApplySnap } from '../src/mp.js';
 import {
   CHAPTERS, STORY_KEY, newStoryState, startChapter, startCampaign, retryChapter,
@@ -620,6 +621,30 @@ ok('RES_STEPS descend within (0,1]',
   }
   ok('hop arcs near 0.75 and lands grounded',
     apex > 0.6 && apex < 0.9 && pl.grounded && pl.jumpZ === 0);
+}
+
+// ---- ground lava + single-target hitscan -------------------------------------
+{
+  ok('lava pools exist and stay localised',
+    LAVA_POOLS.length > 0 && lavaAt(LAVA_POOLS[0].x, LAVA_POOLS[0].y) &&
+    !lavaAt(PLAYER_START.x, PLAYER_START.y));
+  // a shot stops at the nearest critter: the one behind takes nothing
+  const mk = (x: number, hp: number) => ({
+    inPlay: true, state: 0, x, y: 0, health: hp, elite: false, killCounted: false,
+    takeDamage(d: number) { this.health -= d; if (this.health <= 0) this.state = 3; },
+  });
+  const e1 = mk(3, 30), e2 = mk(6, 30);
+  const g: any = {
+    enemies: [e1, e2], myId: 1, mpActive: false,
+    lineOfSight: () => true,
+    player: { shotsFired: 0, shotsHit: 0, kills: 0, hitMarker: 0 },
+    soundManager: { playHit() {}, playEnemyDeathAt() {} },
+    spawnBlood() {}, spawnCritterPop() {},
+    story: { active: false },
+  };
+  hitscanFrom(g, 0, 0, 0, 10, 20, 20, 1);
+  ok('hitscan stops at the nearest enemy',
+    e1.health === 10 && e2.health === 30);
 }
 
 if (failures > 0) {

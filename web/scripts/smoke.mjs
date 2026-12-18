@@ -244,6 +244,26 @@ if (!(hop.apex > 0.4 && hop.grounded && hop.z === 0)) {
 }
 console.log('PASS hop', JSON.stringify(hop));
 
+// ground lava: standing in melt burns, stepping out stops the cadence
+const lava = await page.evaluate(() => {
+  const g = window.game;
+  g.resetGame();
+  const p = g.player;
+  const pool = window.LAVA_POOLS[0];
+  p.x = pool.x; p.y = pool.y;
+  const hp0 = p.health;
+  for (let i = 0; i < 90; i++) g.update(1 / 60);   // 1.5 s in the melt
+  const burned = p.health < hp0;
+  p.x = 32; p.y = 34;                              // step out onto the plaza
+  g.update(1 / 60);
+  return { burned, stopped: g.lavaBurnT === 0, hp0, hp1: p.health };
+});
+if (!(lava.burned && lava.stopped)) {
+  console.log('FAIL lava burn', JSON.stringify(lava));
+  process.exit(1);
+}
+console.log('PASS lava burn', JSON.stringify(lava));
+
 // wall collision: circle-vs-square model — diagonal squeeze past a convex
 // corner is free (the old box test snagged on corner "air"), the radius is
 // measured to the wall face, and a knocked-back player never embeds

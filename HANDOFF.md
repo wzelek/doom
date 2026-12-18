@@ -558,6 +558,19 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     buildWorld returns); smoke checks that need simulation must step
     `game.update` synchronously — the rAF loop idles when the player is dead
     or the game was never started.
+38. **Ground lava + single-target hitscan** — two user reports. (a) Stacked
+    lava cubes read as weird orange blocks: melt is now ground hazard —
+    `LAVA_POOLS` (ellipse decals: four district pools + two occasional
+    puddles) rendered as terrain-displaced emissive discs sharing the
+    animated lava texture and the warm point lights; `lavaAt(x, y)` drives
+    burn damage (12 per 0.5 s for the local player, 40/s for enemies on the
+    host/SP side; environmental damage is per-peer and not synced). The lava
+    district is open country now — walls removed, validation flags named
+    points sitting in melt. (b) Hitscan pierced: a shot damaged every enemy
+    in the cone, so shooting one critter with another behind it hurt both —
+    `hitscanFrom` now picks the nearest enemy in the cone and stops (same
+    single-target rule for DM players). Gotcha: named-point validation reads
+    cell ints, `lavaAt` wants world coords (+0.5).
 
 ## 6. Conventions & gotchas
 

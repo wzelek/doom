@@ -15,7 +15,7 @@ import { RENDER_W, RENDER_H, PI, MAP_W, MAP_H, MAX_ENEMIES, MAX_PLAYERS, MOUSE_S
 import { Player } from './player.js';
 import { Enemy, Projectile, Pickup, Particle, separateEnemies } from './entities.js';
 import { Map, WALL_MAP, PLAYER_START, ENEMY_SPAWNS,
-  PICKUP_SPAWNS, RESPAWN_POINTS, solidAt, zoneAt } from './map.js';
+  PICKUP_SPAWNS, RESPAWN_POINTS, solidAt, zoneAt, lavaAt } from './map.js';
 import { World3D, RemoteSprite } from './scene3d.js';
 import { Renderer } from './renderer.js';
 import { SoundManager } from './sound.js';
@@ -111,6 +111,7 @@ export class Game {
   public deathScreen = false;
   public victoryScreen = false;
   public gameOverScreen = false;   // survival: every player is down
+  public lavaBurnT = 0;            // burn cadence while standing in melt
   public started = false;
   public touchDevice = false; // touch UI: swap "PRESS R" hints for taps
   private _loopRunning = false;
@@ -1029,6 +1030,27 @@ export class Game {
     this.player.update(dt, fwd, strafe, turn, sprint);
     // positional audio listener: world sounds pan/attenuate from here
     this.soundManager.setListener(this.player.x, this.player.y, this.player.angle);
+
+    // Ground lava burns whoever stands in it (environmental damage is local
+    // per peer; enemies burn on the host/SP side only, they are simulated
+    // there). Leaving the melt resets the burn cadence.
+    if (!this.deathScreen && !this.victoryScreen &&
+        lavaAt(this.player.x, this.player.y)) {
+      this.lavaBurnT -= dt;
+      if (this.lavaBurnT <= 0) {
+        this.lavaBurnT = 0.5;
+        this.damagePlayer(12, this.player.x, this.player.y, 0);
+      }
+    } else {
+      this.lavaBurnT = 0;
+    }
+    if (!this.mpActive || this.mpHost) {
+      for (let i = 0; i < this.enemies.length; i++) {
+        const e = this.enemies[i];
+        if (e.inPlay && e.state < ENTITY_DYING && lavaAt(e.x, e.y))
+          applyEnemyDamage(this, i, 40 * dt, 0);
+      }
+    }
 
     // ambient mix (P2 #13): district crossfade + night drone, 2 Hz is plenty
     this.ambientTimer -= dt;

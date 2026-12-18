@@ -25,7 +25,7 @@ import {
 } from './types.js';
 import type { Player } from './player.js';
 import { Enemy, Projectile, Pickup, Particle } from './entities.js';
-import { WALL_MAP, PROPS, terrainH } from './map.js';
+import { WALL_MAP, PROPS, terrainH, LAVA_POOLS } from './map.js';
 import { gTextures } from './textures.js';
 import { settings, QUALITY_LOW, QUALITY_MED } from './settings.js';
 
@@ -515,7 +515,31 @@ export class World3D {
       this.scene.add(mesh);
     }
     this.buildFloor();
+    this.buildLavaPools();
     this.buildLavaLights();
+  }
+
+  // Ground lava: flat melt decals displaced onto the terrain, sharing one
+  // animated emissive texture (render() scrolls lavaTex and pulses lavaMat).
+  private buildLavaPools() {
+    if (!LAVA_POOLS.length) return;
+    const tex = this.mkTex(texCanvas(gTextures[TEX_WALL_BASE + 10]), true, true, 8);
+    const mat = new THREE.MeshBasicMaterial({ map: tex });
+    this.lavaTex = tex;
+    this.lavaMat = mat;
+    for (const p of LAVA_POOLS) {
+      const geo = new THREE.CircleGeometry(1, 28);
+      geo.rotateX(-PI / 2);
+      const pos = geo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < pos.count; i++)
+        pos.setY(i, terrainH(p.x + pos.getX(i) * p.rx, p.y + pos.getZ(i) * p.ry) + 0.04);
+      pos.needsUpdate = true;
+      geo.computeVertexNormals();
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(p.x, 0, p.y);
+      m.scale.set(p.rx, 1, p.ry);
+      this.scene.add(m);
+    }
   }
 
   // Warm flickering glow over the two biggest lava pools
@@ -561,10 +585,10 @@ export class World3D {
   }
 
   private buildLavaLights() {
-    const spots: [number, number][] = [[46, 19], [43, 8]];
-    for (const [x, y] of spots) {
+    // one warm glow over the four district pools
+    for (const p of LAVA_POOLS.slice(0, 4)) {
       const l = new THREE.PointLight(0xff5a1e, 9, 13, 2);
-      l.position.set(x, 0.7, y);
+      l.position.set(p.x, 0.7, p.y);
       this.scene.add(l);
       this.lavaLights.push(l);
     }

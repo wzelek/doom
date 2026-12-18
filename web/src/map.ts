@@ -54,6 +54,19 @@ function makeRng(seed: number) {
   };
 }
 
+// Ground lava: pools are ellipse hazards you can walk into (and regret).
+// Declared before the district builders because buildWorld pushes into it.
+export interface LavaPool { x: number; y: number; rx: number; ry: number; }
+export const LAVA_POOLS: LavaPool[] = [];
+
+export function lavaAt(x: number, y: number): boolean {
+  for (const p of LAVA_POOLS) {
+    const dx = (x - p.x) / p.rx, dy = (y - p.y) / p.ry;
+    if (dx * dx + dy * dy <= 1) return true;
+  }
+  return false;
+}
+
 // Cells that must always stay walkable (gates, doors): no scatter, no props.
 const PROTECTED: [number, number][] = [
   // fortress gates
@@ -108,18 +121,18 @@ function buildBase(): Grid {
   g[12][12] = WALL_CORNER_OUT; g[15][17] = WALL_CORNER_OUT;
 
   // ---- NE lava fields (x37..60 y3..24) ----
+  // Melt lives on the ground now: pools are walkable hazard decals, not wall
+  // cubes (stacked lava cubes read as weird orange blocks). Occasional
+  // puddles dot the open country too.
   const blob = (cx: number, cy: number, rx: number, ry: number) => {
-    for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++)
-      for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
-        const dx = (x - cx) / rx, dy = (y - cy) / ry;
-        if (dx * dx + dy * dy <= 1 && x > 1 && x < MAP_W - 2 && y > 1 && y < MAP_H - 2)
-          g[y][x] = WALL_LAVA;
-      }
+    LAVA_POOLS.push({ x: cx, y: cy, rx, ry });
   };
   blob(43, 8, 3.4, 2.6);
   blob(54, 10, 2.6, 3.2);
   blob(46, 19, 3.6, 2.2);
   blob(57, 20, 2.2, 2.8);
+  blob(30, 21, 1.2, 0.9);
+  blob(50, 30, 1.1, 0.8);
   // stone ruins
   fill(g, 39, 13, 43, 13, WALL_STONE); carve(g, 41, 13);
   fill(g, 50, 15, 50, 19, WALL_STONE); carve(g, 50, 17);
@@ -136,7 +149,7 @@ function buildBase(): Grid {
     let nearLava = false;
     for (let dy = -1; dy <= 1 && !nearLava; dy++)
       for (let dx = -1; dx <= 1; dx++)
-        if (g[y + dy]?.[x + dx] === WALL_LAVA) { nearLava = true; break; }
+        if (lavaAt(x + 0.5 + dx, y + 0.5 + dy)) { nearLava = true; break; }
     if (nearLava) continue;
     g[y][x] = WALL_TALL; pillars++;
   }
@@ -810,6 +823,7 @@ export function validateWorld(): string[] {
     for (const [x, y] of list) {
       if (x < 0 || x >= MAP_W || y < 0 || y >= MAP_H) { issues.push(`${name} (${x},${y}) out of bounds`); continue; }
       if (solidAt(x, y)) issues.push(`${name} (${x},${y}) is solid`);
+      else if (lavaAt(x + 0.5, y + 0.5)) issues.push(`${name} (${x},${y}) sits in lava`);
       else if (!seen[y * MAP_W + x]) issues.push(`${name} (${x},${y}) unreachable`);
     }
   };

@@ -3,7 +3,7 @@ import { isTouchDevice, initTouchControls, touch } from './touch.js';
 import { hordeCap, spawnInterval } from './directors.js';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { Net } from './net.js';
-import { PROPS, PROP_SOLID, BLOBS } from './map.js';
+import { PROPS, PROP_SOLID, BLOBS, LAVA_POOLS } from './map.js';
 import { MODE_COOP, MODE_SURVIVAL, MODE_DM, MODE_NAMES, setRenderAspect,
   setRenderScale, getRenderSize,
   DIFF_EASY, DIFF_NORMAL, DIFF_NIGHTMARE } from './types.js';
@@ -39,6 +39,7 @@ game.init(glCanvas, canvas);
 (window as any).PROPS = PROPS;
 (window as any).PROP_SOLID = PROP_SOLID;
 (window as any).BLOBS = BLOBS;
+(window as any).LAVA_POOLS = LAVA_POOLS;
 // resolution helpers for the smoke test's dynamic-resolution check
 (window as any).setRenderScale = setRenderScale;
 (window as any).getRenderSize = getRenderSize;

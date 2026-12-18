@@ -80,6 +80,9 @@ export function hitscanFrom(g: Game, ox: number, oy: number, angleDeg: number,
   const cosA = Math.cos(rad), sinA = Math.sin(rad);
   const local = shooterId === g.myId;
   if (local) g.player.shotsFired++;
+  // Single target per shot: the shot stops at the nearest critter in the
+  // cone — a second one standing behind the first no longer takes the hit.
+  let bestI = -1, bestD = Infinity;
   for (let i = 0; i < g.enemies.length; i++) {
     const e = g.enemies[i];
     if (!e.inPlay || e.state === ENTITY_DEAD) continue;
@@ -88,19 +91,26 @@ export function hitscanFrom(g: Game, ox: number, oy: number, angleDeg: number,
     if (edist > range || edist < 0.01) continue;
     const dot = (edx * cosA + edy * sinA) / edist;
     const angDiff = Math.acos(Math.max(-1, Math.min(1, dot))) * 180 / PI;
-    if (angDiff <= halfAngleDeg && g.lineOfSight(ox, oy, e.x, e.y)) {
-      applyEnemyDamage(g, i, damage, shooterId, ox, oy);
-      if (local) {
-        g.player.shotsHit++;
-        g.hitMarker = 0.18;
-        g.soundManager.playHit();
-      }
-      g.spawnBlood(e.x, e.y, 6);
+    if (angDiff <= halfAngleDeg && edist < bestD && g.lineOfSight(ox, oy, e.x, e.y)) {
+      bestD = edist; bestI = i;
     }
+  }
+  if (bestI >= 0) {
+    const e = g.enemies[bestI];
+    applyEnemyDamage(g, bestI, damage, shooterId, ox, oy);
+    if (local) {
+      g.player.shotsHit++;
+      g.hitMarker = 0.18;
+      g.soundManager.playHit();
+    }
+    g.spawnBlood(e.x, e.y, 6);
   }
   // deathmatch: players in the cone take the hit too (host-authoritative;
   // victims learn about it through phit / dmkill events)
   if (g.mpActive && g.mpMode === MODE_DM) {
+    // same single-target rule for players: the nearest one in the cone eats it
+    let bestT: Player | RemotePlayer | null = null;
+    let bestTd = Infinity;
     for (const tgt of pvpTargets(g, shooterId)) {
       const tx = tgt.x, ty = tgt.y;
       const tdx = tx - ox, tdy = ty - oy;
@@ -109,9 +119,13 @@ export function hitscanFrom(g: Game, ox: number, oy: number, angleDeg: number,
       const dot = (tdx * cosA + tdy * sinA) / td;
       const angDiff = Math.acos(Math.max(-1, Math.min(1, dot))) * 180 / PI;
       if (angDiff > halfAngleDeg) continue;
+      if (td >= bestTd) continue;
       if (!g.lineOfSight(ox, oy, tx, ty)) continue;
-      pvpDamage(g, tgt, damage, shooterId, ox, oy);
-      g.spawnBlood(tx, ty, 5);
+      bestTd = td; bestT = tgt;
+    }
+    if (bestT) {
+      pvpDamage(g, bestT, damage, shooterId, ox, oy);
+      g.spawnBlood(bestT.x, bestT.y, 5);
       if (local) {
         g.player.shotsHit++;
         g.hitMarker = 0.18;
