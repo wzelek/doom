@@ -1,6 +1,10 @@
 // Procedural pixel-art textures.
-// Textures are 128x128 but designed on a 16x16 logical grid (each logical
-// pixel is an 8x8 block), giving the chunky blocky pixel look.
+// Textures are TEX_SIZE^2 real pixels designed on a TEX_LOGICAL^2 logical grid
+// (each logical pixel is a BxB block of real pixels). The fine 64x64 logical
+// grid plus shape primitives (discs, ellipses, rounded rects, gradients) means
+// shapes are drawn as real shapes — round heads, curved bricks, bevelled
+// plates — while still quantizing to chunky pixels: the retro look at a finer
+// grain instead of everything being stacked squares.
 // Pixel format: Uint32 ABGR (little-endian) — directly usable as ImageData.
 
 import {
@@ -10,6 +14,8 @@ import {
 } from './types.js';
 
 export type Texture = Uint32Array;
+
+type RGB = [number, number, number];
 
 const B = TEX_SIZE / TEX_LOGICAL; // block size: logical pixel -> BxB real pixels
 
@@ -27,11 +33,12 @@ function px(t: Texture, x: number, y: number, r: number, g: number, b: number, a
   t[y * TEX_SIZE + x] = (a << 24) | (b << 16) | (g << 8) | r;
 }
 
-// Fill a logical-pixel block (lx, ly in 0..15)
-function blk(t: Texture, lx: number, ly: number, r: number, g: number, b: number, a = 255) {
+// One logical pixel: fills its BxB real-pixel block (the shape primitives
+// quantize to this grid, so shapes keep the chunky pixel grain).
+function lp(t: Texture, lx: number, ly: number, c: RGB, a = 255) {
   for (let dy = 0; dy < B; dy++)
     for (let dx = 0; dx < B; dx++)
-      px(t, lx * B + dx, ly * B + dy, r, g, b, a);
+      px(t, lx * B + dx, ly * B + dy, c[0], c[1], c[2], a);
 }
 
 // Deterministic hash noise in [0,1)
@@ -42,15 +49,64 @@ function hash(x: number, y: number, seed = 0): number {
   return (n >>> 0) / 4294967296;
 }
 
-function eachLogical(fn: (lx: number, ly: number) => void) {
+function shade(c: RGB, f: number): RGB { return [c[0] * f, c[1] * f, c[2] * f]; }
+// Per-pixel noise jitter so flat shape fills keep a hand-painted grain.
+function ncol(c: RGB, lx: number, ly: number, seed: number, amp: number): RGB {
+  if (!amp) return c;
+  const n = (hash(lx, ly, seed) - 0.5) * 2 * amp;
+  return [c[0] + n, c[1] + n, c[2] + n];
+}
+
+// ---- shape primitives (logical coords, fractional centres allowed) --------
+
+function rect(t: Texture, x0: number, y0: number, x1: number, y1: number,
+              c: RGB, seed = 0, amp = 0) {
+  for (let ly = y0; ly <= y1; ly++)
+    for (let lx = x0; lx <= x1; lx++)
+      lp(t, lx, ly, ncol(c, lx, ly, seed, amp));
+}
+
+// Rounded rect: x0..x1 / y0..y1 inclusive bounds, corner radius in logical px.
+function rrect(t: Texture, x0: number, y0: number, x1: number, y1: number,
+               rad: number, c: RGB, seed = 0, amp = 0) {
+  const cx = (x0 + x1 + 1) / 2, cy = (y0 + y1 + 1) / 2;
+  const hw = (x1 - x0 + 1) / 2, hh = (y1 - y0 + 1) / 2;
+  for (let ly = y0; ly <= y1; ly++)
+    for (let lx = x0; lx <= x1; lx++) {
+      const qx = Math.max(Math.abs(lx + 0.5 - cx) - (hw - rad), 0);
+      const qy = Math.max(Math.abs(ly + 0.5 - cy) - (hh - rad), 0);
+      if (qx * qx + qy * qy <= rad * rad) lp(t, lx, ly, ncol(c, lx, ly, seed, amp));
+    }
+}
+
+function ellipse(t: Texture, cx: number, cy: number, rx: number, ry: number,
+                 c: RGB, seed = 0, amp = 0) {
+  for (let ly = Math.floor(cy - ry); ly <= Math.ceil(cy + ry); ly++)
+    for (let lx = Math.floor(cx - rx); lx <= Math.ceil(cx + rx); lx++) {
+      const dx = (lx + 0.5 - cx) / rx, dy = (ly + 0.5 - cy) / ry;
+      if (dx * dx + dy * dy <= 1) lp(t, lx, ly, ncol(c, lx, ly, seed, amp));
+    }
+}
+
+function disc(t: Texture, cx: number, cy: number, r: number,
+              c: RGB, seed = 0, amp = 0) {
+  ellipse(t, cx, cy, r, r, c, seed, amp);
+}
+
+// Radial gradient disc: rings of colour from the centre out.
+function radial(t: Texture, cx: number, cy: number, rings: [number, RGB][]) {
   for (let ly = 0; ly < TEX_LOGICAL; ly++)
-    for (let lx = 0; lx < TEX_LOGICAL; lx++) fn(lx, ly);
+    for (let lx = 0; lx < TEX_LOGICAL; lx++) {
+      const d = Math.hypot(lx + 0.5 - cx, ly + 0.5 - cy);
+      for (let i = rings.length - 1; i >= 0; i--)
+        if (d <= rings[i][0]) { lp(t, lx, ly, rings[i][1]); break; }
+    }
 }
 
 // Relief pass: emboss the texture from its own luminance gradient (light from
-// the top-left). Textures are built from constant 8x8 blocks, so the gradient
-// lives on block borders — the result reads as raised/chiselled pixels without
-// touching any of the generators. Applied in place.
+// the top-left). Shape fills still have hard logical-pixel borders, so the
+// gradient reads as raised/chiselled edges without touching any generator.
+// Applied in place.
 function emboss(t: Texture, k: number): void {
   const lum = new Float32Array(TEX_SIZE * TEX_SIZE);
   for (let i = 0; i < lum.length; i++) {
@@ -66,11 +122,11 @@ function emboss(t: Texture, k: number): void {
     for (let x = 0; x < TEX_SIZE; x++) {
       const i = y * TEX_SIZE + x;
       const c = t[i];
-      const shade = (at(x - 1, y) - at(x + 1, y) + at(x, y - 1) - at(x, y + 1)) * k;
+      const sh = (at(x - 1, y) - at(x + 1, y) + at(x, y - 1) - at(x, y + 1)) * k;
       const cl = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : v) | 0;
-      const r = cl((c & 255) + shade);
-      const g = cl(((c >> 8) & 255) + shade);
-      const b = cl(((c >> 16) & 255) + shade);
+      const r = cl((c & 255) + sh);
+      const g = cl(((c >> 8) & 255) + sh);
+      const b = cl(((c >> 16) & 255) + sh);
       t[i] = (c & 0xff000000) | (b << 16) | (g << 8) | r;
     }
   }
@@ -78,346 +134,308 @@ function emboss(t: Texture, k: number): void {
 
 // ---- wall textures ---------------------------------------------------------
 
-// 1. Stone (gray speckled noise)
+// 1. Stone (gray speckled noise with broad tonal drift)
 function genStone(): Texture {
   const t = newTex();
-  eachLogical((lx, ly) => {
-    let v = 118 + (hash(lx, ly, 1) - 0.5) * 34;
-    if (hash(lx, ly, 2) > 0.9) v -= 26;          // dark speckles
-    else if (hash(lx, ly, 3) > 0.92) v += 18;    // light speckles
-    for (let dy = 0; dy < B; dy++)
-      for (let dx = 0; dx < B; dx++)
-        px(t, lx * B + dx, ly * B + dy, v, v, v + 3);
-  });
+  for (let ly = 0; ly < TEX_LOGICAL; ly++)
+    for (let lx = 0; lx < TEX_LOGICAL; lx++) {
+      let v = 118 + (hash(lx, ly, 1) - 0.5) * 34;
+      if (hash(lx, ly, 2) > 0.93) v -= 26;          // dark speckles
+      else if (hash(lx, ly, 3) > 0.95) v += 18;     // light speckles
+      v += (hash(lx >> 3, ly >> 3, 7) - 0.5) * 12;  // broad drift
+      lp(t, lx, ly, [v, v, v + 3]);
+    }
   return t;
 }
 
-// 2. Brick (red bricks with light mortar)
+// 2. Brick (rounded red bricks with light mortar, running bond)
 function genBrick(): Texture {
   const t = newTex();
-  eachLogical((lx, ly) => {
-    const row = Math.floor(ly / 4);
-    const mortarRow = ly % 4 === 3;
-    const off = (row % 2) * 4;
-    const mortarCol = (lx + off) % 8 === 7;
-    let r: number, g: number, b: number;
-    if (mortarRow || mortarCol) {
-      const m = 165 + (hash(lx, ly, 4) - 0.5) * 16;
-      r = m; g = m - 6; b = m - 10;
-    } else {
-      const n = (hash(lx, ly, 5) - 0.5) * 26;
-      r = 152 + n; g = 84 + n * 0.6; b = 62 + n * 0.5;
+  const mortar: RGB = [168, 160, 152];
+  rect(t, 0, 0, TEX_LOGICAL - 1, TEX_LOGICAL - 1, mortar, 4, 8);
+  for (let row = 0; row < 8; row++) {
+    const y0 = row * 8, off = (row % 2) * 8;
+    for (let bx = -1; bx < 4; bx++) {
+      const x0 = bx * 16 + off, x1 = x0 + 14;
+      const brick: RGB = [152 + (hash(row, bx, 5) - 0.5) * 26, 84, 62];
+      rrect(t, x0, y0, x1, y0 + 6, 1.5, brick, 5, 13);
+      // top shine / bottom shade inside the brick
+      for (let lx = Math.max(0, x0 + 1); lx <= Math.min(TEX_LOGICAL - 1, x1 - 1); lx++) {
+        lp(t, lx, y0 + 1, shade(brick, 1.12));
+        lp(t, lx, y0 + 6, shade(brick, 0.86));
+      }
     }
-    for (let dy = 0; dy < B; dy++)
-      for (let dx = 0; dx < B; dx++)
-        px(t, lx * B + dx, ly * B + dy, r, g, b);
-  });
+  }
   return t;
 }
 
-// 3. Metal panel (iron block with rivets)
+// 3. Metal panel (brushed iron plate with corner rivets)
 function genMetal(): Texture {
   const t = newTex();
-  eachLogical((lx, ly) => {
-    const border = lx === 0 || ly === 0 || lx === 15 || ly === 15;
-    const rivet = (lx === 2 || lx === 13) && (ly === 2 || ly === 13);
-    let r: number, g: number, b: number;
-    if (rivet) { r = 88; g = 88; b = 96; }
-    else if (border) { r = 118; g = 118; b = 126; }
-    else {
-      const n = (hash(lx, ly, 6) - 0.5) * 14;
-      r = 162 + n; g = 162 + n; b = 170 + n;
-      if (lx === 1 || ly === 1) { r += 14; g += 14; b += 14; } // top-left shine
-    }
-    for (let dy = 0; dy < B; dy++)
-      for (let dx = 0; dx < B; dx++)
-        px(t, lx * B + dx, ly * B + dy, r, g, b);
-  });
+  rect(t, 0, 0, TEX_LOGICAL - 1, TEX_LOGICAL - 1, [118, 118, 126], 6, 7);
+  rrect(t, 3, 3, TEX_LOGICAL - 4, TEX_LOGICAL - 4, 2, [162, 162, 170], 6, 7);
+  // brushed streaks
+  for (let ly = 4; ly < TEX_LOGICAL - 4; ly++)
+    for (let lx = 4; lx < TEX_LOGICAL - 4; lx++)
+      if (hash(lx >> 1, ly, 8) > 0.86) lp(t, lx, ly, [148, 148, 156]);
+  // top-left shine on the plate edge
+  for (let i = 4; i < TEX_LOGICAL - 4; i++) { lp(t, i, 3, [176, 176, 184]); lp(t, 3, i, [176, 176, 184]); }
+  // rivets: round heads with a shine pixel
+  for (const [rx, ry] of [[7, 7], [TEX_LOGICAL - 8, 7], [7, TEX_LOGICAL - 8], [TEX_LOGICAL - 8, TEX_LOGICAL - 8]]) {
+    disc(t, rx, ry, 2.5, [88, 88, 96], 9, 0);
+    lp(t, rx - 1, ry - 1, [150, 150, 158]);
+  }
   return t;
 }
 
-// 4. Wood planks (oak planks with grain)
+// 4. Wood planks (horizontal boards with grain and seams)
 function genPlanks(): Texture {
   const t = newTex();
-  eachLogical((lx, ly) => {
-    const seam = ly % 4 === 0;
-    const rowShade = (hash(0, Math.floor(ly / 4), 7) - 0.5) * 18;
-    const grain = hash(lx, Math.floor(ly / 2), 8) > 0.82 ? -26 : 0;
-    const n = (hash(lx, ly, 9) - 0.5) * 12;
-    let r = 162 + rowShade + grain + n;
-    let g = 126 + rowShade * 0.8 + grain + n;
-    let b = 74 + rowShade * 0.5 + grain * 0.6 + n;
-    if (seam) { r *= 0.68; g *= 0.68; b *= 0.68; }
-    for (let dy = 0; dy < B; dy++)
-      for (let dx = 0; dx < B; dx++)
-        px(t, lx * B + dx, ly * B + dy, r, g, b);
-  });
+  for (let row = 0; row < 8; row++) {
+    const y0 = row * 8;
+    const rowShade = (hash(0, row, 7) - 0.5) * 18;
+    for (let ly = y0; ly < y0 + 8; ly++)
+      for (let lx = 0; lx < TEX_LOGICAL; lx++) {
+        const grain = hash(lx, row * 8 + ly, 8) > 0.84 ? -26 : 0;
+        const n = (hash(lx, ly, 9) - 0.5) * 12;
+        let r = 162 + rowShade + grain + n;
+        let g = 126 + rowShade * 0.8 + grain + n;
+        let b = 74 + rowShade * 0.5 + grain * 0.6 + n;
+        if (ly === y0) { r *= 0.68; g *= 0.68; b *= 0.68; }        // seam
+        else if (ly === y0 + 1) { r *= 1.1; g *= 1.1; b *= 1.1; }   // shine under seam
+        lp(t, lx, ly, [r, g, b]);
+      }
+  }
   return t;
 }
 
 // 5. Sandstone (banded warm sand)
 function genSandstone(): Texture {
   const t = newTex();
-  eachLogical((lx, ly) => {
-    let r = 214, g = 202, b = 150;
-    const n = (hash(lx, ly, 10) - 0.5) * 14;
-    r += n; g += n; b += n;
-    if (ly % 5 === 4) { r -= 26; g -= 24; b -= 18; }        // band lines
-    if (ly < 2) { r += 10; g += 10; b += 8; }               // lighter top
-    for (let dy = 0; dy < B; dy++)
-      for (let dx = 0; dx < B; dx++)
-        px(t, lx * B + dx, ly * B + dy, r, g, b);
-  });
+  for (let ly = 0; ly < TEX_LOGICAL; ly++)
+    for (let lx = 0; lx < TEX_LOGICAL; lx++) {
+      let r = 214, g = 202, b = 150;
+      const n = (hash(lx, ly, 10) - 0.5) * 14;
+      r += n; g += n; b += n;
+      if (ly % 8 === 7) { r -= 26; g -= 24; b -= 18; }   // band lines
+      if (ly < 3) { r += 10; g += 10; b += 8; }          // lighter top
+      lp(t, lx, ly, [r, g, b]);
+    }
   return t;
 }
 
-// 6. Iron bars (vertical bars over dark background)
+// 6. Iron bars (rounded vertical bars over a dark recess, two rails)
 function genBars(): Texture {
   const t = newTex();
-  eachLogical((lx, ly) => {
-    const isBar = lx % 4 === 0;
-    const isRail = ly === 7 || ly === 8;
-    let r: number, g: number, b: number;
-    if (isBar || isRail) {
-      const n = (hash(lx, ly, 11) - 0.5) * 18;
-      r = 148 + n; g = 148 + n; b = 156 + n;
-      if (lx % 4 === 0 && !isRail) { r += 24; g += 24; b += 24; } // bar shine
-    } else {
-      const n = (hash(lx, ly, 12) - 0.5) * 8;
-      r = 26 + n; g = 27 + n; b = 32 + n;
-    }
-    for (let dy = 0; dy < B; dy++)
-      for (let dx = 0; dx < B; dx++)
-        px(t, lx * B + dx, ly * B + dy, r, g, b);
-  });
+  rect(t, 0, 0, TEX_LOGICAL - 1, TEX_LOGICAL - 1, [26, 27, 32], 12, 8);
+  for (let bx = 0; bx < TEX_LOGICAL; bx += 8) {
+    rrect(t, bx, 0, bx + 3, TEX_LOGICAL - 1, 1.5, [148, 148, 156], 11, 9);
+    for (let ly = 0; ly < TEX_LOGICAL; ly++) lp(t, bx, ly, [172, 172, 180]); // bar shine
+  }
+  for (const ry of [28, 32])
+    rrect(t, 0, ry, TEX_LOGICAL - 1, ry + 3, 1.5, [140, 140, 148], 13, 9);
   return t;
 }
-// 7. Wooden door (vertical planks, frame, handle)
+
+// 7. Wooden door (planks, frame, round handle)
 function genDoor(): Texture {
   const t = newTex();
-  eachLogical((lx, ly) => {
-    const frame = lx === 0 || ly === 0 || lx === 15 || ly === 15;
-    const seam = lx % 4 === 0;
-    const handle = (lx === 12 || lx === 13) && (ly === 7 || ly === 8);
-    let r: number, g: number, b: number;
-    if (frame) { r = 108; g = 80; b = 46; }
-    else if (handle) { r = 66; g = 66; b = 72; if (lx === 12 && ly === 7) { r = 190; g = 190; b = 200; } }
-    else {
-      const n = (hash(lx, ly, 13) - 0.5) * 14;
-      r = 156 + n; g = 118 + n; b = 66 + n;
-      if (seam) { r *= 0.72; g *= 0.72; b *= 0.72; }
-    }
-    for (let dy = 0; dy < B; dy++)
-      for (let dx = 0; dx < B; dx++)
-        px(t, lx * B + dx, ly * B + dy, r, g, b);
-  });
+  rect(t, 0, 0, TEX_LOGICAL - 1, TEX_LOGICAL - 1, [108, 80, 46], 14, 8);
+  for (let bx = 4; bx < TEX_LOGICAL - 4; bx += 8) {
+    rrect(t, bx, 4, bx + 6, TEX_LOGICAL - 5, 1, [156, 118, 66], 13, 7);
+    for (let ly = 4; ly < TEX_LOGICAL - 4; ly++) lp(t, bx + 6, ly, shade([156, 118, 66], 0.72));
+  }
+  disc(t, 50, 32, 2.5, [66, 66, 72], 15, 0);
+  lp(t, 49, 31, [190, 190, 200]);
   return t;
 }
 
-// 8. Cobblestone (irregular stones with dark mortar)
+// 8. Cobblestone (rounded irregular stones over dark mortar)
 function genCobble(): Texture {
   const t = newTex();
-  eachLogical((lx, ly) => {
-    const off = (Math.floor(ly / 4) % 2) * 2;
-    const cellX = Math.floor((lx + off) / 4);
-    const cellY = Math.floor(ly / 4);
-    const mortar = ly % 4 === 0 || (lx + off) % 4 === 0;
-    let r: number, g: number, b: number;
-    if (mortar) {
-      const m = 58 + (hash(lx, ly, 14) - 0.5) * 14;
-      r = m; g = m; b = m + 2;
-    } else {
-      const base = 92 + hash(cellX, cellY, 15) * 52;
-      const n = (hash(lx, ly, 16) - 0.5) * 16;
-      r = base + n; g = base + n; b = base + n + 3;
+  rect(t, 0, 0, TEX_LOGICAL - 1, TEX_LOGICAL - 1, [58, 58, 60], 14, 14);
+  for (let cy = 0; cy < 8; cy++)
+    for (let cx = 0; cx < 8; cx++) {
+      const off = (cy % 2) * 4;
+      const x0 = cx * 8 + off - (off >= 8 ? 8 : 0), y0 = cy * 8;
+      const base = 92 + hash(cx, cy, 15) * 52;
+      rrect(t, x0 + 1, y0 + 1, x0 + 6, y0 + 6, 2, [base, base, base + 3], 16, 8);
+      lp(t, x0 + 2, y0 + 2, shade([base, base, base + 3], 1.15)); // stone top shine
     }
-    for (let dy = 0; dy < B; dy++)
-      for (let dx = 0; dx < B; dx++)
-        px(t, lx * B + dx, ly * B + dy, r, g, b);
-  });
   return t;
 }
 
-// 9. Mossy cobblestone
+// 9. Mossy cobblestone (cobble + moss blobs growing over it)
 function genMossyCobble(): Texture {
   const t = genCobble();
-  eachLogical((lx, ly) => {
-    if (hash(lx, ly, 17) > 0.6) {
-      // blend toward moss green
-      for (let dy = 0; dy < B; dy++)
-        for (let dx = 0; dx < B; dx++) {
-          const i = ((ly * B + dy) * TEX_SIZE + lx * B + dx);
-          const p = t[i];
-          const r = p & 0xff, g = (p >> 8) & 0xff, b = (p >> 16) & 0xff;
-          const mr = 88 + (hash(lx, ly, 18) - 0.5) * 30;
-          const mg = 122 + (hash(lx, ly, 19) - 0.5) * 30;
-          const mb = 58;
-          px(t, lx * B + dx, ly * B + dy,
-             r * 0.45 + mr * 0.55, g * 0.45 + mg * 0.55, b * 0.45 + mb * 0.55);
+  for (let i = 0; i < 26; i++) {
+    const cx = hash(i, 1, 17) * TEX_LOGICAL, cy = hash(i, 2, 18) * TEX_LOGICAL;
+    const r = 2 + hash(i, 3, 19) * 3;
+    const mr = 88 + (hash(i, 4, 20) - 0.5) * 30;
+    const mg = 122 + (hash(i, 5, 21) - 0.5) * 30;
+    disc(t, cx, cy, r, [mr, mg, 58], 0, 0);
+    // soften: blend the rim toward what was under the moss
+    for (let ly = Math.floor(cy - r); ly <= Math.ceil(cy + r); ly++)
+      for (let lx = Math.floor(cx - r); lx <= Math.ceil(cx + r); lx++) {
+        if (lx < 0 || ly < 0 || lx >= TEX_LOGICAL || ly >= TEX_LOGICAL) continue;
+        const d = Math.hypot(lx + 0.5 - cx, ly + 0.5 - cy);
+        if (d > r - 1.2 && d <= r) {
+          const i2 = ly * TEX_SIZE + lx;
+          const p = t[i2];
+          t[i2] = (p & 0xff000000) |
+            ((((p >> 16) & 255) * 0.5 + 58 * 0.5) << 16) |
+            ((((p >> 8) & 255) * 0.5 + mg * 0.5) << 8) |
+            (((p & 255) * 0.5 + mr * 0.5) | 0);
         }
-    }
-  });
+      }
+  }
   return t;
 }
 
-// 10. Log side (vertical bark streaks)
+// 10. Log side (vertical bark streaks with knots)
 function genLog(): Texture {
   const t = newTex();
-  eachLogical((lx, ly) => {
+  for (let lx = 0; lx < TEX_LOGICAL; lx++) {
     const colShade = (hash(lx, 0, 20) - 0.5) * 30;
-    let r = 106 + colShade;
-    let g = 82 + colShade * 0.8;
-    let b = 50 + colShade * 0.5;
-    const n = (hash(lx, ly, 21) - 0.5) * 12;
-    r += n; g += n; b += n;
-    if (hash(lx, Math.floor(ly / 2), 22) > 0.8) { r *= 0.72; g *= 0.72; b *= 0.72; }
-    for (let dy = 0; dy < B; dy++)
-      for (let dx = 0; dx < B; dx++)
-        px(t, lx * B + dx, ly * B + dy, r, g, b);
-  });
+    for (let ly = 0; ly < TEX_LOGICAL; ly++) {
+      let r = 106 + colShade, g = 82 + colShade * 0.8, b = 50 + colShade * 0.5;
+      const n = (hash(lx, ly, 21) - 0.5) * 12;
+      r += n; g += n; b += n;
+      if (hash(lx, ly >> 1, 22) > 0.82) { r *= 0.72; g *= 0.72; b *= 0.72; }
+      lp(t, lx, ly, [r, g, b]);
+    }
+  }
+  for (const [kx, ky] of [[20, 24], [44, 46]]) {
+    disc(t, kx, ky, 2.5, [70, 52, 32], 23, 0);
+    disc(t, kx, ky, 1.2, [52, 38, 24], 0, 0);
+  }
   return t;
 }
 
 // 11. Lava — cracked basalt plates with glowing seams and hot spots
 function genLava(): Texture {
   const t = newTex();
-  eachLogical((lx, ly) => {
-    const inX = lx % 5, inY = ly % 5;             // position inside the crust plate
-    const pid = hash(Math.floor(lx / 5), Math.floor(ly / 5), 33); // plate identity
-    let r: number, g: number, b: number;
-    if (inX === 0 || inY === 0) {                 // seam: white-hot melt between plates
-      const heat = hash(lx, ly, 34);
-      r = 255; g = 158 + heat * 84; b = 34 + heat * 60;
-    } else if (inX === 1 || inY === 1) {          // plate edge cooling towards the seam
-      const heat = hash(lx, ly, 35);
-      r = 232 + heat * 22; g = 96 + heat * 58; b = 14;
-    } else {                                      // crust plate: dark basalt
-      const n = (hash(lx, ly, 36) - 0.5) * 26;
-      r = 116 + n + pid * 34; g = 40 + n * 0.5 + pid * 12; b = 12;
-      if (pid > 0.8 && hash(lx, ly, 37) > 0.5) { r = 226; g = 112; b = 20; } // hot spot
+  for (let ly = 0; ly < TEX_LOGICAL; ly++)
+    for (let lx = 0; lx < TEX_LOGICAL; lx++) {
+      const inX = lx % 16, inY = ly % 16;            // position inside the plate
+      const pid = hash(Math.floor(lx / 16), Math.floor(ly / 16), 33);
+      let r: number, g: number, b: number;
+      if (inX === 0 || inY === 0) {                  // seam: white-hot melt
+        const heat = hash(lx, ly, 34);
+        r = 255; g = 158 + heat * 84; b = 34 + heat * 60;
+      } else if (inX === 1 || inY === 1) {           // edge cooling towards it
+        const heat = hash(lx, ly, 35);
+        r = 232 + heat * 22; g = 96 + heat * 58; b = 14;
+      } else if (inX === 2 || inY === 2) {
+        const heat = hash(lx, ly, 36);
+        r = 200 + heat * 30; g = 70 + heat * 40; b = 12;
+      } else {                                       // crust plate: dark basalt
+        const n = (hash(lx, ly, 37) - 0.5) * 26;
+        r = 116 + n + pid * 34; g = 40 + n * 0.5 + pid * 12; b = 12;
+        if (pid > 0.8 && hash(lx, ly, 38) > 0.5) { r = 226; g = 112; b = 20; }
+      }
+      lp(t, lx, ly, [r, g, b]);
     }
-    for (let dy = 0; dy < B; dy++)
-      for (let dx = 0; dx < B; dx++)
-        px(t, lx * B + dx, ly * B + dy, r, g, b);
-  });
   return t;
 }
 
-// 12. Crate (wooden shipping crate: dark frame, cross braces, metal corners)
+// 12. Crate (rounded wooden shipping crate: frame, X braces, metal corners)
 function genCrate(): Texture {
   const t = newTex();
-  eachLogical((lx, ly) => {
-    const metalCorner = (lx <= 2 || lx >= 13) && (ly <= 2 || ly >= 13);
-    const diag = lx === ly || lx + ly === 15;   // X braces
-    let r: number, g: number, b: number;
-    if (metalCorner) {
-      const n = (hash(lx, ly, 61) - 0.5) * 10;
-      r = 112 + n; g = 112 + n; b = 120 + n;
-    } else if (lx <= 1 || ly <= 1 || lx >= 14 || ly >= 14) {
-      const n = (hash(lx, ly, 62) - 0.5) * 12;  // outer dark frame
-      r = 96 + n; g = 66 + n; b = 38 + n;
-    } else if (diag) {
-      const n = (hash(lx, ly, 63) - 0.5) * 14;  // braces catch the light
-      r = 182 + n; g = 132 + n * 0.7; b = 72 + n * 0.5;
-    } else {
-      const n = (hash(lx, ly, 64) - 0.5) * 18;
-      r = 150 + n; g = 108 + n * 0.7; b = 60 + n * 0.5;
+  rrect(t, 0, 0, TEX_LOGICAL - 1, TEX_LOGICAL - 1, 2, [96, 66, 38], 62, 12);
+  rrect(t, 3, 3, TEX_LOGICAL - 4, TEX_LOGICAL - 4, 1.5, [150, 108, 60], 64, 9);
+  // X braces catch the light
+  for (let i = 4; i < TEX_LOGICAL - 4; i++) {
+    for (const [bx, by] of [[i, i], [i, TEX_LOGICAL - 1 - i]]) {
+      if (bx >= 4 && bx < TEX_LOGICAL - 4 && by >= 4 && by < TEX_LOGICAL - 4) {
+        lp(t, bx, by, [182, 132, 72], 255);
+        lp(t, bx + 1, by, [166, 120, 66]);
+        lp(t, bx, by + 1, [166, 120, 66]);
+      }
     }
-    for (let dy = 0; dy < B; dy++)
-      for (let dx = 0; dx < B; dx++)
-        px(t, lx * B + dx, ly * B + dy, r, g, b);
-  });
+  }
+  for (const [cx0, cy0] of [[0, 0], [TEX_LOGICAL - 8, 0], [0, TEX_LOGICAL - 8], [TEX_LOGICAL - 8, TEX_LOGICAL - 8]])
+    rrect(t, cx0, cy0, cx0 + 7, cy0 + 7, 2, [112, 112, 120], 61, 10);
   return t;
 }
 
 // 13. Block (chiselled stone block: raised rim, carved groove, speckled fill)
 function genBlock(): Texture {
   const t = newTex();
-  eachLogical((lx, ly) => {
-    const rim = lx === 1 || ly === 1 || lx === 14 || ly === 14;
-    const groove = lx === 4 || ly === 4 || lx === 11 || ly === 11;
-    const inner = lx > 4 && lx < 11 && ly > 4 && ly < 11;
-    let v = 128 + (hash(lx, ly, 65) - 0.5) * 16;
-    if (lx === 0 || ly === 0 || lx === 15 || ly === 15) v -= 36;   // mortar edges
-    else if (rim) v += 16;
-    else if (groove) v -= 24;
-    else if (inner) v += 6;
-    if (hash(lx, ly, 66) > 0.92) v -= 14;                          // speckles
-    for (let dy = 0; dy < B; dy++)
-      for (let dx = 0; dx < B; dx++)
-        px(t, lx * B + dx, ly * B + dy, v, v, v + 4);
-  });
+  rect(t, 0, 0, TEX_LOGICAL - 1, TEX_LOGICAL - 1, [92, 92, 96], 66, 8);
+  rrect(t, 2, 2, TEX_LOGICAL - 3, TEX_LOGICAL - 3, 1.5, [128, 128, 132], 65, 8);
+  rrect(t, 8, 8, TEX_LOGICAL - 9, TEX_LOGICAL - 9, 1.5, [134, 134, 138], 67, 8);
+  rrect(t, 10, 10, TEX_LOGICAL - 11, TEX_LOGICAL - 11, 1, [122, 122, 126], 68, 8);
+  for (let ly = 0; ly < TEX_LOGICAL; ly++)
+    for (let lx = 0; lx < TEX_LOGICAL; lx++)
+      if (hash(lx, ly, 69) > 0.92) lp(t, lx, ly, shade([128, 128, 132], 0.86));
+  for (let i = 2; i < TEX_LOGICAL - 2; i++) {  // rim shine top/left, shade bottom/right
+    lp(t, i, 2, [144, 144, 148]); lp(t, 2, i, [144, 144, 148]);
+    lp(t, i, TEX_LOGICAL - 3, [104, 104, 108]); lp(t, TEX_LOGICAL - 3, i, [104, 104, 108]);
+  }
   return t;
 }
 
-// 14. Barricade (two horizontal planks nailed over vertical posts)
+// 14. Barricade (two planks nailed over vertical posts)
 function genBarricade(): Texture {
   const t = newTex();
-  eachLogical((lx, ly) => {
-    const post = lx === 2 || lx === 3 || lx === 12 || lx === 13;
-    const plankA = ly >= 3 && ly <= 6;
-    const plankB = ly >= 9 && ly <= 12;
-    let r: number, g: number, b: number;
-    if (plankA || plankB) {
-      const n = (hash(lx, ly, 67) - 0.5) * 16;
-      r = 170 + n; g = 124 + n * 0.7; b = 68 + n * 0.5;
-      if (ly === (plankA ? 3 : 9)) { r += 18; g += 14; b += 8; }   // top shine
-      if (ly === (plankA ? 6 : 12)) { r -= 30; g -= 22; b -= 12; } // bottom shade
-    } else if (post) {
-      const n = (hash(lx, ly, 68) - 0.5) * 10;
-      r = 108 + n; g = 78 + n; b = 46 + n;
-    } else {
-      const n = (hash(lx, ly, 69) - 0.5) * 12;                     // dark backing
-      r = 50 + n; g = 42 + n; b = 36 + n;
+  rect(t, 0, 0, TEX_LOGICAL - 1, TEX_LOGICAL - 1, [50, 42, 36], 69, 12);
+  for (const px0 of [8, TEX_LOGICAL - 15])
+    rrect(t, px0, 0, px0 + 7, TEX_LOGICAL - 1, 1, [108, 78, 46], 68, 10);
+  for (const [py0, py1] of [[12, 27], [36, 51]]) {
+    rrect(t, 0, py0, TEX_LOGICAL - 1, py1, 1.5, [170, 124, 68], 67, 8);
+    for (let lx = 1; lx < TEX_LOGICAL - 1; lx++) {
+      lp(t, lx, py0 + 1, [188, 138, 76]);
+      lp(t, lx, py1 - 1, [140, 102, 56]);
     }
-    // nails where the planks cross the posts
-    if (post && (plankA || plankB) && (lx === 2 || lx === 13) && (ly === 4 || ly === 5 || ly === 10 || ly === 11)) {
-      r = 156; g = 156; b = 164;
-    }
-    for (let dy = 0; dy < B; dy++)
-      for (let dx = 0; dx < B; dx++)
-        px(t, lx * B + dx, ly * B + dy, r, g, b);
-  });
+    for (const nx of [10, TEX_LOGICAL - 11])
+      for (const ny of [py0 + 3, py1 - 3])
+        disc(t, nx, ny, 1.5, [156, 156, 164], 0, 0);
+  }
   return t;
 }
 
-// 15. Hedge (dense leafy wall: layered greens, sun-lit tips, deep shade, berries)
+// 15. Hedge (leaf clumps as rounded blobs, sun-lit tips, berries)
 function genHedge(): Texture {
   const t = newTex();
-  eachLogical((lx, ly) => {
-    let r = 58, g = 112, b = 42;
-    const n = (hash(lx, ly, 71) - 0.5) * 30;
-    r += n * 0.5; g += n; b += n * 0.4;
-    // broad tonal drift so leaves read in clumps, not noise
-    const m = (hash(lx >> 2, ly >> 2, 75) - 0.5) * 22;
-    r += m * 0.4; g += m * 0.8; b -= m * 0.3;
-    if (hash(lx, ly, 72) > 0.86) { r += 36; g += 32; b += 14; }        // sun-lit tips
-    else if (hash(lx, ly, 73) < 0.10) { r -= 16; g -= 22; b -= 8; }    // deep shade
-    if (hash(lx, ly, 74) > 0.965) { r = 178; g = 46; b = 54; }         // berry
-    for (let dy = 0; dy < B; dy++)
-      for (let dx = 0; dx < B; dx++)
-        px(t, lx * B + dx, ly * B + dy, r, g, b);
-  });
+  rect(t, 0, 0, TEX_LOGICAL - 1, TEX_LOGICAL - 1, [52, 100, 40], 71, 14);
+  for (let i = 0; i < 90; i++) {
+    const cx = hash(i, 1, 72) * TEX_LOGICAL, cy = hash(i, 2, 73) * TEX_LOGICAL;
+    const r = 1.5 + hash(i, 3, 74) * 2.5;
+    const drift = (hash(i >> 2, 4, 75) - 0.5) * 22;
+    const lit = hash(i, 5, 76) > 0.7;
+    const c: RGB = lit
+      ? [58 + drift * 0.4, 112 + drift + 32, 42 + 14]
+      : [58 + drift * 0.5, 112 + drift, 42 + drift * 0.4];
+    disc(t, cx, cy, r, c, 71, 10);
+  }
+  for (let i = 0; i < 10; i++) {
+    const cx = hash(i, 6, 77) * TEX_LOGICAL, cy = hash(i, 7, 78) * TEX_LOGICAL;
+    disc(t, cx, cy, 1.2, [178, 46, 54], 0, 0);   // berries
+  }
   return t;
 }
 
-// Floor: grass top — layered noise, dark blades and
-// sun-lit tips so close-up ground reads as meadow, not flat green.
+// Floor: grass top — fine blade noise plus leafy clumps so close-up ground
+// reads as meadow, not flat green.
 function genGrass(): Texture {
   const t = newTex();
-  eachLogical((lx, ly) => {
-    let r = 104, g = 160, b = 66;
-    const n = (hash(lx, ly, 25) - 0.5) * 36;
-    r += n * 0.6; g += n; b += n * 0.5;
-    // broad tonal drift so neighbouring blades differ in hue, not just value
-    const m = (hash(lx >> 2, ly >> 2, 26) - 0.5) * 14;
-    r += m * 0.5; g += m * 0.3; b -= m * 0.4;
-    if (hash(lx, ly, 27) < 0.08) { r -= 18; g -= 22; b -= 10; } // dark blades
-    else if (hash(lx, ly, 28) > 0.90) { r += 26; g += 30; b += 6; } // sun-lit tips
-    for (let dy = 0; dy < B; dy++)
-      for (let dx = 0; dx < B; dx++)
-        px(t, lx * B + dx, ly * B + dy, r, g, b);
-  });
+  for (let ly = 0; ly < TEX_LOGICAL; ly++)
+    for (let lx = 0; lx < TEX_LOGICAL; lx++) {
+      let r = 104, g = 160, b = 66;
+      const n = (hash(lx, ly, 25) - 0.5) * 36;
+      r += n * 0.6; g += n; b += n * 0.5;
+      const m = (hash(lx >> 2, ly >> 2, 26) - 0.5) * 14;
+      r += m * 0.5; g += m * 0.3; b -= m * 0.4;
+      if (hash(lx, ly, 27) < 0.08) { r -= 18; g -= 22; b -= 10; } // dark blades
+      else if (hash(lx, ly, 28) > 0.90) { r += 26; g += 30; b += 6; } // sun-lit tips
+      lp(t, lx, ly, [r, g, b]);
+    }
+  for (let i = 0; i < 40; i++) {  // broad tonal clumps
+    const cx = hash(i, 8, 29) * TEX_LOGICAL, cy = hash(i, 9, 30) * TEX_LOGICAL;
+    const drift = (hash(i, 10, 31) - 0.5) * 16;
+    disc(t, cx, cy, 2 + hash(i, 11, 32) * 3, [104 + drift * 0.5, 160 + drift, 66 - drift * 0.4], 0, 8);
+  }
   return t;
 }
 
@@ -448,82 +466,61 @@ function makeGrassMip(src: Texture, gridN: number): Texture {
   return t;
 }
 
-// ---- enemy sprites (blocky pixel-art mobs) ---------------------------------
-
-type RGB = [number, number, number];
+// ---- enemy sprites (shape-drawn pixel-art mobs) ----------------------------
 
 interface MobPalette {
   skin: RGB; shirt: RGB; pants: RGB; eye: RGB; mouth: RGB;
 }
 
-// Fill a logical box with noisy color
-function box(t: Texture, x0: number, y0: number, x1: number, y1: number,
-             c: RGB, seed: number, noise = 10) {
-  for (let ly = y0; ly <= y1; ly++)
-    for (let lx = x0; lx <= x1; lx++) {
-      const n = (hash(lx, ly, seed) - 0.5) * 2 * noise;
-      blk(t, lx, ly, c[0] + n, c[1] + n, c[2] + n);
-    }
-}
-
-function scaled(c: RGB, f: number): RGB { return [c[0] * f, c[1] * f, c[2] * f]; }
-
-// Generic humanoid: head, eyes, mouth, body, arms, legs
+// Generic humanoid: rounded head, eyes, mouth, torso, arms, legs.
 function genHumanoid(t: Texture, pal: MobPalette, seedBase: number,
                      opts: { horns?: boolean; brows?: boolean; teeth?: boolean; bareChest?: boolean } = {},
                      walk = false) {
   const { skin, shirt, pants, eye, mouth } = pal;
   const s = seedBase;
-  // Walk frame: left leg raised 1 block, arms swing opposite (diagonal stride)
-  const legL = walk ? -1 : 0;
-  const armL = walk ? 1 : 0, armR = walk ? -1 : 0;
+  // Walk frame: left leg raised, arms swing opposite (diagonal stride)
+  const legL = walk ? -4 : 0;
+  const armL = walk ? 3 : 0, armR = walk ? -3 : 0;
 
-  // Head (x4..11, y1..6)
-  box(t, 4, 1, 11, 6, skin, s + 1, 9);
-  // Head bottom shade
-  box(t, 4, 6, 11, 6, scaled(skin, 0.82), s + 2, 6);
-  // Eyes (2x1 each)
-  box(t, 5, 3, 6, 3, eye, s + 3, 0);
-  box(t, 9, 3, 10, 3, eye, s + 4, 0);
-  // Mouth
-  box(t, 6, 5, 9, 5, mouth, s + 5, 0);
-
-  if (opts.teeth) {
-    // alternating white teeth over the mouth line
-    for (const tx of [6, 8]) box(t, tx, 5, tx, 5, [235, 235, 225], s + 6, 0);
-  }
+  // Head (rounded box) + chin shade
+  rrect(t, 20, 4, 43, 26, 5, skin, s + 1, 9);
+  rrect(t, 22, 24, 41, 26, 3, shade(skin, 0.82), s + 2, 6);
+  // Eyes + mouth
+  rect(t, 25, 13, 29, 15, eye, s + 3, 0);
+  rect(t, 34, 13, 38, 15, eye, s + 4, 0);
+  rect(t, 28, 19, 35, 20, mouth, s + 5, 0);
+  if (opts.teeth)
+    for (const tx of [29, 32]) rect(t, tx, 19, tx, 20, [235, 235, 225], s + 6, 0);
   if (opts.brows) {
-    box(t, 5, 2, 6, 2, scaled(eye, 0.55), s + 7, 0);
-    box(t, 9, 2, 10, 2, scaled(eye, 0.55), s + 8, 0);
+    rect(t, 25, 11, 29, 12, shade(eye, 0.55), s + 7, 0);
+    rect(t, 34, 11, 38, 12, shade(eye, 0.55), s + 8, 0);
   }
   if (opts.horns) {
-    box(t, 4, 0, 4, 0, [62, 38, 20], s + 9, 0);
-    box(t, 11, 0, 11, 0, [62, 38, 20], s + 10, 0);
+    rrect(t, 19, 2, 22, 6, 1, [62, 38, 20], s + 9, 0);
+    rrect(t, 41, 2, 44, 6, 1, [62, 38, 20], s + 10, 0);
   }
 
-  // Body (x5..10, y7..11)
-  const bodyC = opts.bareChest ? scaled(skin, 0.9) : shirt;
-  box(t, 5, 7, 10, 11, bodyC, s + 11, 9);
-  // Belt
-  box(t, 5, 11, 10, 11, scaled(pants, 0.7), s + 12, 4);
+  // Torso + belt
+  const bodyC = opts.bareChest ? shade(skin, 0.9) : shirt;
+  rrect(t, 20, 28, 43, 47, 3, bodyC, s + 11, 9);
+  rect(t, 20, 45, 43, 47, shade(pants, 0.7), s + 12, 4);
 
-  // Arms (x3..4 and x11..12) — sleeves + hands (swing with walk frame)
-  box(t, 3, 7 + armL, 4, 11 + armL, scaled(bodyC, 0.85), s + 13, 8);
-  box(t, 11, 7 + armR, 12, 11 + armR, scaled(bodyC, 0.85), s + 14, 8);
-  box(t, 3, 10 + armL, 4, 11 + armL, skin, s + 15, 6);
-  box(t, 11, 10 + armR, 12, 11 + armR, skin, s + 16, 6);
+  // Arms (sleeves + hands, swinging with the walk frame)
+  rrect(t, 14, 28 + armL, 19, 46 + armL, 2, shade(bodyC, 0.85), s + 13, 8);
+  rrect(t, 44, 28 + armR, 49, 46 + armR, 2, shade(bodyC, 0.85), s + 14, 8);
+  rrect(t, 14, 42 + armL, 19, 46 + armL, 2, skin, s + 15, 6);
+  rrect(t, 44, 42 + armR, 49, 46 + armR, 2, skin, s + 16, 6);
 
-  // Legs (x5..6 and x9..10, y12..15)
-  box(t, 5, 12 + legL, 6, 15 + legL, pants, s + 17, 8);
-  box(t, 9, 12, 10, 15, pants, s + 18, 8);
-  // Shoes
-  box(t, 5, 15 + legL, 6, 15 + legL, scaled(pants, 0.6), s + 19, 4);
-  box(t, 9, 15, 10, 15, scaled(pants, 0.6), s + 20, 4);
+  // Legs + shoes
+  rrect(t, 24, 48 + legL, 29, 61 + legL, 2, pants, s + 17, 8);
+  rrect(t, 34, 48, 39, 61, 2, pants, s + 18, 8);
+  rrect(t, 24, 60 + legL, 29, 61 + legL, 1, shade(pants, 0.6), s + 19, 4);
+  rrect(t, 34, 60, 39, 61, 1, shade(pants, 0.6), s + 20, 4);
 }
 
 // ---- enemy sprites: thirteen universally-adored critters -------------------
-// Chunky pixel-art animals (big heads, big eyes, stubby legs) drawn on the
-// same 16x16 logical grid. Two walk frames: the front leg lifts mid-stride.
+// Shape-drawn pixel-art animals (big round heads, big eyes, stubby legs) on
+// the 64x64 logical grid. Two walk frames: the front leg lifts mid-stride.
 
 interface CritterSpec {
   fur: RGB;
@@ -592,90 +589,97 @@ function genCritter(type: number, walk = false): Texture {
   const t = newTex(); // fully transparent
   const sp = CRITTERS[type] ?? CRITTERS[0];
   const s = 900 + type * 40;
-  const legL = walk ? -1 : 0;                  // front leg lifts on walk frame
-  const legs = sp.legs ?? scaled(sp.fur, 0.8);
+  const legL = walk ? -4 : 0;                  // front leg lifts on walk frame
+  const legs = sp.legs ?? shade(sp.fur, 0.8);
   const earC = sp.earColor ?? sp.fur;
+  const earIn = sp.earInner ?? sp.fur;
 
   // ---- ears (above the head line) ----
   switch (sp.ear) {
     case 'long':
-      box(t, 5, 0, 6, 3, sp.fur, s + 1, 6);
-      box(t, 9, 0, 10, 3, sp.fur, s + 2, 6);
-      box(t, 5, 1, 6, 2, sp.earInner ?? sp.fur, s + 3, 0);
-      box(t, 9, 1, 10, 2, sp.earInner ?? sp.fur, s + 4, 0);
+      rrect(t, 21, 2, 26, 20, 2.5, sp.fur, s + 1, 6);
+      rrect(t, 37, 2, 42, 20, 2.5, sp.fur, s + 2, 6);
+      rrect(t, 22, 5, 25, 17, 2, earIn, s + 3, 0);
+      rrect(t, 38, 5, 41, 17, 2, earIn, s + 4, 0);
       break;
     case 'huge':
-      box(t, 2, 0, 4, 3, sp.fur, s + 5, 6);
-      box(t, 11, 0, 13, 3, sp.fur, s + 6, 6);
-      box(t, 3, 1, 3, 2, sp.earInner ?? sp.fur, s + 7, 0);
-      box(t, 12, 1, 12, 2, sp.earInner ?? sp.fur, s + 8, 0);
+      rrect(t, 14, 2, 23, 20, 3.5, sp.fur, s + 5, 6);
+      rrect(t, 40, 2, 49, 20, 3.5, sp.fur, s + 6, 6);
+      rrect(t, 17, 6, 21, 17, 2.5, earIn, s + 7, 0);
+      rrect(t, 42, 6, 46, 17, 2.5, earIn, s + 8, 0);
       break;
     case 'point':
-      box(t, 3, 1, 4, 2, sp.fur, s + 9, 6);
-      box(t, 11, 1, 12, 2, sp.fur, s + 10, 6);
+      ellipse(t, 23, 9, 3, 5, sp.fur, s + 9, 6);
+      ellipse(t, 40, 9, 3, 5, sp.fur, s + 10, 6);
       if (sp.earInner) {
-        box(t, 4, 2, 4, 2, sp.earInner, s + 11, 0);
-        box(t, 11, 2, 11, 2, sp.earInner, s + 12, 0);
+        ellipse(t, 23, 10, 1.5, 2.5, earIn, s + 11, 0);
+        ellipse(t, 40, 10, 1.5, 2.5, earIn, s + 12, 0);
       }
       break;
     case 'floppy':
-      box(t, 2, 3, 3, 7, earC, s + 13, 6);
-      box(t, 12, 3, 13, 7, earC, s + 14, 6);
+      ellipse(t, 19, 24, 4, 8, earC, s + 13, 6);
+      ellipse(t, 44, 24, 4, 8, earC, s + 14, 6);
       break;
     case 'round':
-      box(t, 3, 1, 5, 2, earC, s + 15, 6);
-      box(t, 10, 1, 12, 2, earC, s + 16, 6);
+      disc(t, 21, 10, 4.5, earC, s + 15, 6);
+      disc(t, 42, 10, 4.5, earC, s + 16, 6);
       if (sp.earInner) {
-        box(t, 4, 1, 4, 1, sp.earInner, s + 17, 0);
-        box(t, 11, 1, 11, 1, sp.earInner, s + 18, 0);
+        disc(t, 21, 10, 2, earIn, s + 17, 0);
+        disc(t, 42, 10, 2, earIn, s + 18, 0);
       }
       break;
   }
 
-  // ---- head (big = cute) ----
-  box(t, 3, 3, 12, 8, sp.fur, s + 19, 8);
-  box(t, 3, 8, 12, 8, scaled(sp.fur, 0.86), s + 20, 5);
+  // ---- head (big round = cute) ----
+  ellipse(t, 32, 26, 15, 12, sp.fur, s + 19, 8);
+  ellipse(t, 32, 32, 12, 5, shade(sp.fur, 0.86), s + 20, 5); // chin shade
   if (sp.eyePatch) {
-    box(t, 4, 4, 6, 7, sp.eyePatch, s + 21, 0);
-    box(t, 9, 4, 11, 7, sp.eyePatch, s + 22, 0);
+    ellipse(t, 26, 24, 5, 5.5, sp.eyePatch, s + 21, 0);
+    ellipse(t, 38, 24, 5, 5.5, sp.eyePatch, s + 22, 0);
   }
   // big eyes with a shine pixel
-  box(t, 5, 4, 6, 5, [26, 26, 30], s + 23, 0);
-  box(t, 9, 4, 10, 5, [26, 26, 30], s + 24, 0);
-  box(t, 5, 4, 5, 4, [250, 250, 250], s + 25, 0);
-  box(t, 9, 4, 9, 4, [250, 250, 250], s + 26, 0);
+  disc(t, 26, 24, 3, [26, 26, 30], s + 23, 0);
+  disc(t, 38, 24, 3, [26, 26, 30], s + 24, 0);
+  disc(t, 25, 23, 1, [250, 250, 250], s + 25, 0);
+  disc(t, 37, 23, 1, [250, 250, 250], s + 26, 0);
 
   // ---- nose / beak / snout ----
-  if (sp.beak) box(t, 7, 6, 8, 7, sp.beak, s + 27, 4);
-  else if (sp.snout) {
-    box(t, 6, 6, 9, 7, sp.snout, s + 28, 4);
-    box(t, 6, 6, 6, 6, scaled(sp.snout, 0.55), s + 29, 0);
-    box(t, 9, 6, 9, 6, scaled(sp.snout, 0.55), s + 30, 0);
-  } else box(t, 7, 6, 8, 6, sp.nose ?? scaled(sp.fur, 0.5), s + 31, 0);
+  if (sp.beak) {
+    ellipse(t, 32, 30, 3, 2.5, sp.beak, s + 27, 4);
+    ellipse(t, 32, 33, 2, 1.5, shade(sp.beak, 0.8), s + 28, 0);
+  } else if (sp.snout) {
+    ellipse(t, 32, 31, 5, 3.5, sp.snout, s + 29, 4);
+    disc(t, 30, 31, 1, shade(sp.snout, 0.55), s + 30, 0);
+    disc(t, 34, 31, 1, shade(sp.snout, 0.55), s + 31, 0);
+  } else {
+    ellipse(t, 32, 30, 2.5, 2, sp.nose ?? shade(sp.fur, 0.5), s + 32, 0);
+  }
 
   // ---- body + belly + markings ----
-  box(t, 4, 9, 11, 13, sp.fur, s + 32, 8);
-  if (sp.belly) box(t, 6, 10, 9, 12, sp.belly, s + 33, 5);
+  ellipse(t, 32, 45, 12, 11, sp.fur, s + 33, 8);
+  if (sp.belly) ellipse(t, 32, 46, 8, 8, sp.belly, s + 34, 5);
   if (sp.stripes) {
-    box(t, 4, 10, 11, 10, sp.stripes, s + 34, 4);
-    box(t, 4, 12, 11, 12, sp.stripes, s + 35, 4);
+    ellipse(t, 32, 40, 10, 2, sp.stripes, s + 35, 4);
+    ellipse(t, 32, 49, 9, 2, sp.stripes, s + 36, 4);
   }
   if (sp.wing) {
-    box(t, 3, 10, 4, 12, sp.wing, s + 36, 5);
-    box(t, 11, 10, 12, 12, sp.wing, s + 37, 5);
+    ellipse(t, 19, 44, 3.5, 6, sp.wing, s + 37, 5);
+    ellipse(t, 45, 44, 3.5, 6, sp.wing, s + 38, 5);
   }
   if (sp.black) {  // panda arms
-    box(t, 3, 9, 4, 12, sp.black, s + 38, 4);
-    box(t, 11, 9, 12, 12, sp.black, s + 39, 4);
+    rrect(t, 16, 38, 21, 50, 2, sp.black, s + 39, 4);
+    rrect(t, 43, 38, 48, 50, 2, sp.black, s + 40, 4);
   }
 
   // ---- tail ----
-  if (sp.tail === 'stub') box(t, 12, 11, 13, 12, sp.tailColor ?? sp.fur, s + 40, 5);
-  else if (sp.tail === 'fluff') box(t, 12, 10, 13, 11, sp.tailColor ?? sp.fur, s + 41, 5);
+  if (sp.tail === 'stub') disc(t, 46, 48, 3, sp.tailColor ?? sp.fur, s + 41, 5);
+  else if (sp.tail === 'fluff') disc(t, 46, 45, 4, sp.tailColor ?? sp.fur, s + 42, 5);
 
   // ---- stubby legs (walk frame lifts the left one) ----
-  box(t, 5, 13 + legL, 6, 15 + legL, legs, s + 42, 5);
-  box(t, 9, 13, 10, 15, legs, s + 43, 5);
+  rrect(t, 24, 52 + legL, 29, 61 + legL, 2, legs, s + 43, 5);
+  rrect(t, 35, 52, 40, 61, 2, legs, s + 44, 5);
+  rrect(t, 24, 60 + legL, 29, 61 + legL, 1, shade(legs, 0.7), s + 45, 4);
+  rrect(t, 35, 60, 40, 61, 1, shade(legs, 0.7), s + 46, 4);
   return t;
 }
 
@@ -688,48 +692,39 @@ function genPlayerMob(walk = false): Texture {
     eye: [30, 34, 44], mouth: [150, 96, 74],
   }, 900, { brows: true }, walk);
   // visor strip across the eyes for a "helmet" read
-  box(t, 4, 2, 11, 3, [40, 46, 66], 950, 0);
-  box(t, 5, 2, 10, 2, [120, 200, 255], 951, 0); // glowing visor slit
+  rrect(t, 19, 8, 44, 13, 3, [40, 46, 66], 950, 0);
+  rect(t, 22, 10, 41, 11, [120, 200, 255], 951, 0); // glowing visor slit
   return t;
 }
 
 // ---- pickups ----------------------------------------------------------------
 
-// Health: red heart
+// Health: red heart (two round lobes tapering to a point)
 function genHeart(): Texture {
   const t = newTex();
   const red: RGB = [224, 44, 48];
-  const rows: [number, number, number][] = [
-    [4, 5, 6], [4, 9, 10],           // top bumps (two humps)
-    [5, 4, 11], [6, 4, 11], [7, 4, 11], // wide middle
-    [8, 5, 10],                      // taper
-    [9, 6, 9],                       // narrower
-    [10, 7, 8], [11, 7, 8],          // bottom point
-  ];
-  rows.forEach(([y, x0, x1], i) => {
-    const c = i >= 5 ? scaled(red, 0.85) : red;
-    box(t, x0, y, x1, y, c, 900 + i, 6);
-  });
+  const deep: RGB = shade(red, 0.85);
+  disc(t, 26, 24, 8, red, 900, 6);
+  disc(t, 38, 24, 8, red, 901, 6);
+  ellipse(t, 32, 28, 10, 8, red, 902, 6);
+  ellipse(t, 32, 36, 7, 6, deep, 903, 5);
+  ellipse(t, 32, 42, 4, 4, deep, 904, 4);
+  ellipse(t, 32, 46, 2, 2, deep, 905, 4);
   // shine
-  box(t, 4, 5, 5, 5, [255, 150, 150], 910, 0);
-  box(t, 4, 6, 4, 6, [255, 190, 190], 911, 0);
+  disc(t, 25, 21, 2.5, [255, 150, 150], 910, 0);
+  disc(t, 24, 26, 1.5, [255, 190, 190], 911, 0);
   return t;
 }
 
-// Coin: golden disc with a shine (collectible score)
+// Coin: golden disc with a rim and a shine (collectible score)
 function genCoin(): Texture {
   const t = newTex();
   const gold: RGB = [252, 196, 40];
   const edge: RGB = [196, 138, 18];
-  const rows: [number, number, number][] = [
-    [3, 6, 9], [4, 5, 10], [5, 4, 11], [6, 4, 11], [7, 4, 11],
-    [8, 4, 11], [9, 4, 11], [10, 5, 10], [11, 6, 9],
-  ];
-  rows.forEach(([y, x0, x1], i) => {
-    box(t, x0, y, x1, y, (i === 0 || i === rows.length - 1) ? edge : gold, 940 + i, 5);
-  });
-  box(t, 6, 4, 7, 5, [255, 240, 170], 950, 0);  // shine
-  box(t, 9, 8, 10, 9, edge, 951, 4);            // inner shadow
+  disc(t, 32, 32, 12, edge, 940, 5);
+  disc(t, 32, 32, 10, gold, 941, 5);
+  ellipse(t, 28, 27, 4, 3, [255, 240, 170], 950, 0);   // shine
+  ellipse(t, 36, 37, 5, 4, edge, 951, 4);              // inner shadow
   return t;
 }
 
@@ -739,12 +734,12 @@ function genCrystal(): Texture {
   const pink: RGB = [255, 108, 196];
   const lite: RGB = [255, 176, 228];
   const dark: RGB = [198, 56, 140];
-  box(t, 7, 2, 8, 3, lite, 960, 4);            // tip
-  box(t, 6, 4, 9, 8, pink, 961, 5);
-  box(t, 5, 9, 10, 11, pink, 962, 5);
-  box(t, 6, 12, 9, 13, dark, 963, 4);          // base
-  box(t, 7, 4, 7, 8, lite, 964, 0);            // inner facet shine
-  box(t, 9, 9, 10, 11, dark, 965, 4);          // right shade
+  rect(t, 30, 4, 33, 10, lite, 960, 4);            // tip
+  rect(t, 26, 10, 37, 26, pink, 961, 5);
+  rect(t, 22, 26, 41, 40, pink, 962, 5);
+  rect(t, 26, 40, 37, 48, dark, 963, 4);           // base
+  rect(t, 29, 10, 31, 26, lite, 964, 0);           // inner facet shine
+  rect(t, 36, 26, 39, 40, dark, 965, 4);           // right shade
   return t;
 }
 
@@ -754,13 +749,13 @@ function genDiamond(): Texture {
   const blue: RGB = [88, 176, 255];
   const lite: RGB = [178, 224, 255];
   const dark: RGB = [42, 112, 208];
-  box(t, 4, 4, 11, 6, blue, 970, 5);           // crown
-  box(t, 4, 4, 11, 4, lite, 971, 0);           // table shine
-  box(t, 5, 7, 10, 8, blue, 972, 5);
-  box(t, 6, 9, 9, 10, blue, 973, 5);
-  box(t, 7, 11, 8, 12, dark, 974, 4);          // point
-  box(t, 5, 5, 6, 6, lite, 975, 0);
-  box(t, 9, 7, 10, 8, dark, 976, 4);
+  rect(t, 18, 18, 45, 26, blue, 970, 5);           // crown
+  rect(t, 18, 18, 45, 20, lite, 971, 0);           // table shine
+  rect(t, 22, 26, 41, 34, blue, 972, 5);
+  rect(t, 26, 34, 37, 42, blue, 973, 5);
+  rect(t, 30, 42, 33, 50, dark, 974, 4);           // point
+  rect(t, 21, 20, 25, 26, lite, 975, 0);
+  rect(t, 36, 26, 39, 34, dark, 976, 4);
   return t;
 }
 
@@ -769,32 +764,31 @@ function genChestplate(): Texture {
   const t = newTex();
   const cyan: RGB = [86, 204, 224];
   const dark: RGB = [56, 150, 172];
-  box(t, 4, 3, 5, 3, cyan, 920, 4);   // shoulder straps
-  box(t, 10, 3, 11, 3, cyan, 921, 4);
-  box(t, 3, 4, 6, 4, cyan, 922, 5);   // chest top (neck gap at 7..8)
-  box(t, 9, 4, 12, 4, cyan, 923, 5);
-  box(t, 3, 5, 12, 6, cyan, 924, 6);
-  box(t, 4, 7, 11, 8, cyan, 925, 6);
-  box(t, 5, 9, 10, 10, scaled(cyan, 0.92), 926, 5);
-  box(t, 6, 11, 9, 11, scaled(cyan, 0.85), 927, 4);
+  rrect(t, 20, 10, 26, 14, 1, cyan, 920, 4);   // shoulder straps
+  rrect(t, 37, 10, 43, 14, 1, cyan, 921, 4);
+  rrect(t, 15, 14, 29, 18, 2, cyan, 922, 5);   // chest top (neck gap at 30..33)
+  rrect(t, 34, 14, 48, 18, 2, cyan, 923, 5);
+  rrect(t, 15, 18, 48, 32, 3, cyan, 924, 6);
+  rrect(t, 19, 32, 44, 40, 2, shade(cyan, 0.92), 925, 6);
+  rrect(t, 23, 40, 40, 46, 2, shade(cyan, 0.85), 926, 5);
   // shading + shine
-  box(t, 11, 5, 12, 8, dark, 928, 4);
-  box(t, 3, 4, 3, 6, [170, 240, 250], 929, 0);
-  box(t, 4, 5, 4, 6, [140, 225, 240], 930, 0);
+  rect(t, 44, 18, 47, 32, dark, 927, 4);
+  rect(t, 16, 15, 18, 26, [170, 240, 250], 928, 0);
+  rect(t, 19, 18, 20, 26, [140, 225, 240], 929, 0);
   return t;
 }
 
-// Ammo: olive crate with yellow stripe
+// Ammo: olive crate with a yellow stripe
 function genAmmoBox(): Texture {
   const t = newTex();
   const olive: RGB = [98, 116, 62];
-  box(t, 3, 5, 12, 12, olive, 940, 8);
-  box(t, 3, 5, 12, 6, [76, 92, 46], 941, 6);       // lid
-  box(t, 3, 8, 12, 9, [228, 198, 64], 942, 5);     // yellow stripe
+  rrect(t, 13, 20, 50, 50, 2, olive, 940, 8);
+  rect(t, 13, 20, 50, 26, [76, 92, 46], 941, 6);       // lid
+  rect(t, 13, 32, 50, 38, [228, 198, 64], 942, 5);     // yellow stripe
   // outline
-  box(t, 3, 5, 3, 12, [60, 72, 38], 943, 3);
-  box(t, 12, 5, 12, 12, [60, 72, 38], 944, 3);
-  box(t, 3, 12, 12, 12, [60, 72, 38], 945, 3);
+  rect(t, 13, 20, 14, 50, [60, 72, 38], 943, 3);
+  rect(t, 49, 20, 50, 50, [60, 72, 38], 944, 3);
+  rect(t, 13, 49, 50, 50, [60, 72, 38], 945, 3);
   return t;
 }
 
@@ -803,73 +797,73 @@ function genAmmoBox(): Texture {
 function genRocketGun(): Texture {
   const t = newTex();
   const tube: RGB = [120, 124, 132], dark: RGB = [70, 72, 80];
-  box(t, 2, 6, 13, 9, tube, 960, 6);                    // tube
-  box(t, 2, 6, 13, 7, [156, 160, 168], 961, 4);
-  box(t, 2, 6, 3, 9, dark, 962, 4);                     // rear cone
-  box(t, 12, 6, 13, 9, dark, 963, 4);                   // front ring
-  box(t, 14, 7, 14, 8, [192, 60, 52], 964, 0);          // red tip
-  box(t, 6, 10, 8, 13, dark, 965, 5);                   // grip
-  box(t, 9, 4, 10, 5, [192, 60, 52], 966, 0);           // sight
+  rrect(t, 10, 24, 52, 36, 3, tube, 960, 6);                  // tube
+  rect(t, 10, 24, 52, 28, [156, 160, 168], 961, 4);
+  rrect(t, 10, 24, 14, 36, 2, dark, 962, 4);                   // rear cone
+  rrect(t, 48, 24, 52, 36, 2, dark, 963, 4);                   // front ring
+  rect(t, 54, 28, 58, 34, [192, 60, 52], 964, 0);              // red tip
+  rrect(t, 24, 40, 32, 52, 2, dark, 965, 5);                   // grip
+  rect(t, 34, 16, 38, 22, [192, 60, 52], 966, 0);              // sight
   return t;
 }
 
 function genPlasmaGun(): Texture {
   const t = newTex();
   const body: RGB = [96, 104, 140], dark: RGB = [60, 66, 96];
-  box(t, 4, 5, 12, 10, body, 970, 6);                   // body
-  box(t, 4, 5, 12, 6, [130, 140, 180], 971, 4);
-  box(t, 12, 6, 14, 9, dark, 972, 4);                   // barrel
-  box(t, 6, 7, 10, 8, [80, 200, 255], 973, 0);          // energy line
-  box(t, 5, 11, 7, 13, dark, 974, 5);                   // grip
-  box(t, 13, 7, 14, 8, [140, 225, 255], 975, 0);        // emitter glow
+  rrect(t, 18, 20, 50, 40, 3, body, 970, 6);                   // body
+  rect(t, 18, 20, 50, 24, [130, 140, 180], 971, 4);
+  rrect(t, 50, 24, 58, 36, 2, dark, 972, 4);                   // barrel
+  rect(t, 24, 28, 42, 32, [80, 200, 255], 973, 0);             // energy line
+  rrect(t, 20, 42, 28, 54, 2, dark, 974, 5);                   // grip
+  disc(t, 56, 30, 3, [140, 225, 255], 975, 0);                 // emitter glow
   return t;
 }
 
 function genBFG(): Texture {
   const t = newTex();
   const shell: RGB = [84, 96, 84], dark: RGB = [52, 62, 52];
-  box(t, 3, 4, 12, 11, shell, 980, 7);                  // housing
-  box(t, 3, 4, 12, 5, [116, 132, 116], 981, 5);
-  box(t, 12, 6, 14, 9, dark, 982, 4);                   // muzzle
-  box(t, 5, 6, 10, 9, [64, 224, 80], 983, 0);           // green core
-  box(t, 6, 7, 9, 8, [150, 255, 160], 984, 0);
-  box(t, 4, 12, 6, 13, dark, 985, 5);                   // grip
-  box(t, 8, 12, 10, 13, dark, 986, 5);
+  rrect(t, 13, 16, 50, 44, 3, shell, 980, 7);                  // housing
+  rect(t, 13, 16, 50, 20, [116, 132, 116], 981, 5);
+  rrect(t, 50, 24, 58, 36, 2, dark, 982, 4);                   // muzzle
+  disc(t, 31, 30, 7, [64, 224, 80], 983, 0);                   // green core
+  disc(t, 31, 30, 4, [150, 255, 160], 984, 0);
+  rrect(t, 18, 46, 26, 56, 2, dark, 985, 5);                   // grip
+  rrect(t, 32, 46, 40, 56, 2, dark, 986, 5);
   return t;
 }
 
 function genRocketAmmo(): Texture {
   const t = newTex();
   const boxC: RGB = [140, 56, 48], dark: RGB = [96, 36, 30];
-  box(t, 3, 6, 12, 12, boxC, 990, 7);
-  box(t, 3, 6, 12, 7, [176, 80, 68], 991, 5);
-  box(t, 5, 3, 6, 5, [206, 54, 44], 992, 0);            // rocket tips
-  box(t, 8, 3, 9, 5, [206, 54, 44], 993, 0);
-  box(t, 5, 2, 6, 2, [172, 172, 178], 994, 0);
-  box(t, 8, 2, 9, 2, [172, 172, 178], 995, 0);
-  box(t, 3, 12, 12, 12, dark, 996, 3);
+  rrect(t, 13, 24, 50, 50, 2, boxC, 990, 7);
+  rect(t, 13, 24, 50, 30, [176, 80, 68], 991, 5);
+  rect(t, 20, 12, 25, 24, [206, 54, 44], 992, 0);            // rocket tips
+  rect(t, 33, 12, 38, 24, [206, 54, 44], 993, 0);
+  rect(t, 21, 8, 24, 12, [172, 172, 178], 994, 0);
+  rect(t, 34, 8, 37, 12, [172, 172, 178], 995, 0);
+  rect(t, 13, 49, 50, 50, dark, 996, 3);
   return t;
 }
 
 function genPlasmaAmmo(): Texture {
   const t = newTex();
   const cell: RGB = [52, 132, 196], glow: RGB = [120, 225, 255];
-  box(t, 5, 3, 10, 12, cell, 1000, 6);
-  box(t, 6, 4, 9, 11, glow, 1001, 0);
-  box(t, 7, 5, 8, 10, [210, 245, 255], 1002, 0);
-  box(t, 5, 3, 10, 3, [36, 88, 140], 1003, 0);
-  box(t, 5, 12, 10, 12, [36, 88, 140], 1004, 0);
+  rrect(t, 20, 12, 43, 50, 3, cell, 1000, 6);
+  rrect(t, 24, 16, 39, 46, 2, glow, 1001, 0);
+  rrect(t, 28, 20, 35, 42, 2, [210, 245, 255], 1002, 0);
+  rect(t, 20, 12, 43, 14, [36, 88, 140], 1003, 0);
+  rect(t, 20, 48, 43, 50, [36, 88, 140], 1004, 0);
   return t;
 }
 
 function genBFGAmmo(): Texture {
   const t = newTex();
-  const cell: RGB = [56, 120, 60], glow: [number, number, number] = [96, 232, 104];
-  box(t, 4, 4, 11, 12, cell, 1010, 6);
-  box(t, 5, 5, 10, 11, glow, 1011, 0);
-  box(t, 6, 6, 9, 10, [190, 255, 196], 1012, 0);
-  box(t, 6, 2, 9, 3, [140, 150, 140], 1013, 0);         // terminal
-  box(t, 4, 12, 11, 12, [38, 84, 42], 1014, 0);
+  const cell: RGB = [56, 120, 60], glow: RGB = [96, 232, 104];
+  rrect(t, 16, 16, 47, 50, 3, cell, 1010, 6);
+  rrect(t, 20, 20, 43, 46, 2, glow, 1011, 0);
+  rrect(t, 24, 24, 39, 42, 2, [190, 255, 196], 1012, 0);
+  rect(t, 24, 8, 39, 14, [140, 150, 140], 1013, 0);          // terminal
+  rect(t, 16, 48, 47, 50, [38, 84, 42], 1014, 0);
   return t;
 }
 
@@ -877,13 +871,11 @@ function genBFGAmmo(): Texture {
 function genShells(): Texture {
   const t = newTex();
   const red: RGB = [156, 54, 46], dark: RGB = [116, 38, 32];
-  box(t, 3, 5, 12, 12, red, 1020, 8);
-  box(t, 3, 5, 12, 6, dark, 1021, 6);                     // lid
-  box(t, 4, 3, 5, 5, [226, 188, 92], 1022, 5);            // brass shells
-  box(t, 6, 3, 7, 5, [226, 188, 92], 1023, 5);
-  box(t, 8, 3, 9, 5, [226, 188, 92], 1024, 5);
-  box(t, 10, 3, 11, 5, [226, 188, 92], 1025, 5);
-  box(t, 3, 12, 12, 12, [86, 28, 24], 1026, 3);           // outline
+  rrect(t, 13, 20, 50, 50, 2, red, 1020, 8);
+  rect(t, 13, 20, 50, 26, dark, 1021, 6);                     // lid
+  for (const sx of [17, 25, 33, 41])
+    rrect(t, sx, 10, sx + 5, 20, 1.5, [226, 188, 92], 1022, 5); // brass shells
+  rect(t, 13, 49, 50, 50, [86, 28, 24], 1026, 3);             // outline
   return t;
 }
 
@@ -891,13 +883,13 @@ function genShells(): Texture {
 function genBelt(): Texture {
   const t = newTex();
   const crate: RGB = [78, 96, 70], dark: RGB = [58, 74, 52];
-  box(t, 3, 5, 12, 12, crate, 1030, 8);
-  box(t, 3, 5, 12, 6, dark, 1031, 6);                     // lid
-  box(t, 4, 8, 11, 9, [214, 178, 84], 1032, 5);           // brass belt
-  box(t, 4, 10, 11, 11, [196, 160, 70], 1033, 4);         // second link row
-  box(t, 5, 7, 6, 8, [236, 204, 120], 1034, 0);           // bullet tips
-  box(t, 8, 7, 9, 8, [236, 204, 120], 1035, 0);
-  box(t, 3, 12, 12, 12, [44, 56, 40], 1036, 3);           // outline
+  rrect(t, 13, 20, 50, 50, 2, crate, 1030, 8);
+  rect(t, 13, 20, 50, 26, dark, 1031, 6);                     // lid
+  rect(t, 16, 32, 47, 37, [214, 178, 84], 1032, 5);           // brass belt
+  rect(t, 16, 39, 47, 44, [196, 160, 70], 1033, 4);           // second link row
+  rect(t, 19, 28, 23, 34, [236, 204, 120], 1034, 0);          // bullet tips
+  rect(t, 31, 28, 35, 34, [236, 204, 120], 1035, 0);
+  rect(t, 13, 49, 50, 50, [44, 56, 40], 1036, 3);             // outline
   return t;
 }
 
@@ -905,36 +897,25 @@ function genBelt(): Texture {
 
 function genRocket(): Texture {
   const t = newTex();
-  box(t, 6, 5, 9, 11, [172, 172, 178], 950, 6);    // body
-  box(t, 7, 3, 8, 4, [206, 54, 44], 951, 4);       // nose cone
-  box(t, 5, 10, 5, 11, [150, 62, 52], 952, 4);     // fins
-  box(t, 10, 10, 10, 11, [150, 62, 52], 953, 4);
-  box(t, 6, 12, 9, 13, [255, 178, 44], 954, 8);    // flame
-  box(t, 7, 12, 8, 12, [255, 236, 130], 955, 4);   // flame core
+  rrect(t, 26, 20, 37, 44, 3, [172, 172, 178], 950, 6);    // body
+  rect(t, 28, 12, 35, 20, [206, 54, 44], 951, 4);         // nose cone
+  rect(t, 30, 8, 33, 12, [206, 54, 44], 952, 4);
+  rect(t, 21, 38, 25, 46, [150, 62, 52], 953, 4);         // fins
+  rect(t, 38, 38, 42, 46, [150, 62, 52], 954, 4);
+  disc(t, 32, 48, 5, [255, 178, 44], 955, 8);             // flame
+  disc(t, 32, 47, 3, [255, 236, 130], 956, 4);            // flame core
   return t;
 }
 
 function genPlasma(): Texture {
   const t = newTex();
-  for (let ly = 0; ly < 16; ly++)
-    for (let lx = 0; lx < 16; lx++) {
-      const d = Math.hypot(lx - 7.5, ly - 7.5);
-      if (d <= 1.8) blk(t, lx, ly, 228, 250, 255);
-      else if (d <= 2.8) blk(t, lx, ly, 120, 232, 255);
-      else if (d <= 3.8) blk(t, lx, ly, 52, 168, 225);
-    }
+  radial(t, 32, 32, [[5, [228, 250, 255]], [9, [120, 232, 255]], [14, [52, 168, 225]], [17, [30, 110, 170]]]);
   return t;
 }
 
 function genFireball(): Texture {
   const t = newTex();
-  for (let ly = 0; ly < 16; ly++)
-    for (let lx = 0; lx < 16; lx++) {
-      const d = Math.hypot(lx - 7.5, ly - 7.5);
-      if (d <= 1.8) blk(t, lx, ly, 255, 236, 140);
-      else if (d <= 2.8) blk(t, lx, ly, 252, 152, 40);
-      else if (d <= 3.8) blk(t, lx, ly, 196, 64, 16);
-    }
+  radial(t, 32, 32, [[5, [255, 246, 190]], [9, [252, 152, 40]], [14, [196, 64, 16]], [17, [140, 40, 10]]]);
   return t;
 }
 
@@ -962,7 +943,7 @@ export function generateAllTextures() {
   gTextures[TEX_WALL_BASE + 13] = genBarricade();
   gTextures[TEX_WALL_BASE + 14] = genHedge();
   // HD relief pass: chiselled bevel on every wall block
-  for (let i = 0; i < 15; i++) emboss(gTextures[TEX_WALL_BASE + i], 0.42);
+  for (let i = 0; i < 15; i++) emboss(gTextures[TEX_WALL_BASE + i], 0.3);
 
   // Enemies: 2 walk frames each (idle uses frame 0)
   for (let i = 0; i < NUM_SPRITE_TYPES; i++) {
@@ -997,7 +978,7 @@ export function generateAllTextures() {
 
   // Floor
   const grass = genGrass();
-  emboss(grass, 0.22); // lighter touch: survives the floor bake's 2x downscale
+  emboss(grass, 0.15); // lighter touch: survives the floor bake's 2x downscale
   gTextures[TEX_FLOOR_BASE] = grass;
   // Distance-filtered mips: box-averaged grass so far rows stop shimmering
   gTextures[TEX_FLOOR_MIP1] = makeGrassMip(grass, 8);

@@ -42,8 +42,8 @@ export function setRenderScale(scale: number): boolean {
 export function getRenderSize(): { w: number; h: number } {
   return { w: RENDER_W, h: RENDER_H };
 }
-export const TEX_SIZE = 128;
-export const TEX_LOGICAL = 16; // textures are designed on a 16x16 grid (8px blocks)
+export const TEX_SIZE = 256;
+export const TEX_LOGICAL = 64; // textures are designed on a 64x64 grid (4px blocks)
 export const MAP_W = 64;
 export const MAP_H = 64;
 export const FOV = 66;
