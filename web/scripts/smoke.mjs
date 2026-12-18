@@ -175,23 +175,13 @@ if (!pauseMenuOk) {
 }
 console.log('PASS in-game menu', JSON.stringify(menuFlow));
 
-// weapon viewmodels: all 7 procedural 192x128 sprites carry real detail and
-// stay inside a compact footprint (the art grid is blitted 1:1 on the HUD)
-const weaponArt = await page.evaluate(() => {
-  const r = window.game.renderer;
-  const out = [];
-  for (let w = 0; w < 7; w++) out.push(r.weaponSpriteStats(w));
-  return out;
-});
-const wpnMeta = await page.evaluate(() => window.WPN_ART);
-const rs = await page.evaluate(() => window.getRenderSize());
-const weaponArtOk = weaponArt.length === 7 &&
-  weaponArt.every((s) => s.opaque > 4000 && s.colors >= 24 &&
-    s.w > 60 && s.h > 60 && s.maxX < 192 && s.maxY < 128) &&
-  wpnMeta && wpnMeta.w === 192 && wpnMeta.h === 128 &&
-  wpnMeta.w <= rs.w * 0.42 && wpnMeta.h <= rs.h * 0.40;
-if (!weaponArtOk) { console.log('FAIL weapon sprites', JSON.stringify({ weaponArt, wpnMeta, rs })); process.exit(1); }
-console.log('PASS weapon sprite detail + footprint', JSON.stringify({ wpnMeta, rs }));
+// weapon viewmodels: all 7 are real 3D low-poly models (mesh + triangle
+// counts guard against an empty/over-simplified build)
+const weaponStats = await page.evaluate(() => window.weaponStats());
+const weaponOk = weaponStats.length === 7 &&
+  weaponStats.every((s) => s.meshes >= 3 && s.tris >= 80);
+if (!weaponOk) { console.log('FAIL weapon models', JSON.stringify(weaponStats)); process.exit(1); }
+console.log('PASS weapon 3D models', JSON.stringify(weaponStats));
 
 // HUD: no FPS readout, compact scale, lower column, coin/diamond icons
 // (numbers only, no COINS/GEMS words)

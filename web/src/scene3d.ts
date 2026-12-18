@@ -6,8 +6,9 @@
 // distance fog into the horizon haze, ACES filmic tone mapping and anisotropic
 // filtering. Vegetation (trees, pines, bushes, rocks, flowers) is real
 // low-poly geometry — flat-shaded icosahedron canopies, cone pines, cylinder
-// trunks — instanced in batches, NOT flat cubes. Enemies / players /
-// pickups stay chunky billboard pixel-art on top of the realistic world.
+// trunks — instanced in batches, NOT flat cubes. Enemies / players / pickups
+// / projectiles are real low-poly rigs too (models3d.ts), and the
+// first-person weapon is a 3D viewmodel rendered in its own overlay scene.
 // Renders at 2x the HUD resolution (1024x768) with MSAA.
 
 import * as THREE from 'three';
@@ -18,16 +19,19 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import {
   RENDER_W, RENDER_H, TEX_SIZE, PI,
   WALL_LAVA, WALL_METAL, WALL_GRATE, WALL_CRATE,
-  TEX_WALL_BASE, TEX_ENEMY_BASE, TEX_PICKUP_BASE,
-  TEX_PROJ_BASE, TEX_FLOOR_BASE, TEX_PLAYER_BASE,
+  TEX_WALL_BASE, TEX_FLOOR_BASE,
   ENEMY_SCALE, ENTITY_DYING, ENTITY_DEAD, ENTITY_WALKING, MAP_W, MAP_H,
-  NUM_SPRITE_TYPES, DAY_LENGTH,
+  DAY_LENGTH,
 } from './types.js';
 import type { Player } from './player.js';
 import { Enemy, Projectile, Pickup, Particle } from './entities.js';
 import { WALL_MAP, PROPS, terrainH, LAVA_POOLS } from './map.js';
 import { gTextures } from './textures.js';
 import { settings, QUALITY_LOW, QUALITY_MED } from './settings.js';
+import {
+  CharRig, buildCritter, buildMarine, getCritterGeo,
+  makePickup, makeProjectile, buildWeapon, WeaponModel,
+} from './models3d.js';
 
 // Sky / fog palette
 const SKY_TOP = [64, 122, 224], SKY_MID = [126, 178, 240];
@@ -44,6 +48,7 @@ export interface RemoteSprite {
   hp: number;         // 0..100, for the health bar
   frame: number;      // walk frame 0..1
   jz?: number;        // hop height above the local ground
+  angle: number;      // facing in game degrees (drives the 3D rig yaw)
 }
 
 function hash(x: number, y: number, seed = 0): number {
@@ -237,16 +242,26 @@ export class World3D {
   private camLastY = 0;
   onThunder: (() => void) | null = null; // game wires the delayed boom
 
-  private enemySprites: THREE.Sprite[] = [];
-  private enemyMats: THREE.SpriteMaterial[] = [];
-  private enemyTex: THREE.Texture[][] = [];   // [type][frame]
-  private projTex: THREE.Texture[] = [];
-  private pickupTex: THREE.Texture[] = [];
-  private playerTex: THREE.Texture[] = [];
+  // 3D character rigs replace the old billboard sprites: merged body + two
+  // leg meshes per entity. Geometry is shared per species (pools recycle
+  // slots); each rig owns its material so hit flashes tint the whole body.
+  private enemyRigs: CharRig[] = [];
+  private enemyGeoType: Int16Array = new Int16Array(0);
+  private enemyYaw: Float32Array = new Float32Array(0);
+  private enemyPrevX: Float32Array = new Float32Array(0);
+  private enemyPrevY: Float32Array = new Float32Array(0);
+  private enemyHadPrev: Uint8Array = new Uint8Array(0);
+  private remoteRigs: CharRig[] = [];
+  private pickupModels: THREE.Mesh[] = [];
+  private pickupType: Int16Array = new Int16Array(0);
+  private projModels: THREE.Mesh[] = [];
+  private projType: Int16Array = new Int16Array(0);
   private hpBars: HpBar[] = [];
-  private projSprites: THREE.Sprite[] = [];
-  private pickupSprites: THREE.Sprite[] = [];
-  private remoteSprites: THREE.Sprite[] = [];
+  // first-person weapon overlay: own scene + camera rendered after the world
+  private wpnScene!: THREE.Scene;
+  private wpnCam!: THREE.PerspectiveCamera;
+  private wpnRoot!: THREE.Group;
+  private wpnModels: WeaponModel[] = [];
   private shadowMat!: THREE.MeshBasicMaterial; // assigned in buildPools()
   private shadows: THREE.Mesh[] = [];
   private points!: THREE.Points;
@@ -969,31 +984,50 @@ export class World3D {
 
   // ---- dynamic sprite pools -------------------------------------------------
   private buildPools(enemyCount: number, pickupCount: number, remoteCount: number) {
-    // enemy walk textures per type (10 critters x 2 frames)
-    for (let t = 0; t < NUM_SPRITE_TYPES; t++) {
-      this.enemyTex[t] = [this.mkTex(texCanvas(gTextures[TEX_ENEMY_BASE + t * 2]), true, false, 0, true),
-                          this.mkTex(texCanvas(gTextures[TEX_ENEMY_BASE + t * 2 + 1]), true, false, 0, true)];
-    }
-    for (let i = 0; i < 3; i++) this.projTex.push(this.mkTex(texCanvas(gTextures[TEX_PROJ_BASE + i]), true, false, 0, true));
-    for (let i = 0; i < 14; i++) this.pickupTex.push(this.mkTex(texCanvas(gTextures[TEX_PICKUP_BASE + i]), true, false, 0, true));
-    for (let i = 0; i < 2; i++) this.playerTex.push(this.mkTex(texCanvas(gTextures[TEX_PLAYER_BASE + i]), true, false, 0, true));
-
-    const mk = (): THREE.Sprite => {
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({
-        transparent: true, alphaTest: 0.35,
-      }));
-      s.visible = false;
-      this.scene.add(s);
-      return s;
-    };
+    this.enemyGeoType = new Int16Array(enemyCount).fill(-1);
+    this.enemyYaw = new Float32Array(enemyCount);
+    this.enemyPrevX = new Float32Array(enemyCount);
+    this.enemyPrevY = new Float32Array(enemyCount);
+    this.enemyHadPrev = new Uint8Array(enemyCount);
+    this.pickupType = new Int16Array(pickupCount).fill(-1);
+    this.projType = new Int16Array(50).fill(-1);
     for (let i = 0; i < enemyCount; i++) {
-      const s = mk();
-      this.enemySprites.push(s);
-      this.enemyMats.push(s.material as THREE.SpriteMaterial);
+      const rig = buildCritter(0);
+      this.scene.add(rig.group);
+      this.enemyRigs.push(rig);
     }
-    for (let i = 0; i < 50; i++) this.projSprites.push(mk());
-    for (let i = 0; i < pickupCount; i++) this.pickupSprites.push(mk());
-    for (let i = 0; i < remoteCount; i++) this.remoteSprites.push(mk());
+    for (let i = 0; i < remoteCount; i++) {
+      const rig = buildMarine();
+      this.scene.add(rig.group);
+      this.remoteRigs.push(rig);
+    }
+    for (let i = 0; i < 50; i++) {
+      const m = makeProjectile(0);
+      this.scene.add(m);
+      this.projModels.push(m);
+    }
+    for (let i = 0; i < pickupCount; i++) {
+      const m = makePickup(1);
+      this.scene.add(m);
+      this.pickupModels.push(m);
+    }
+
+    // first-person weapon overlay scene (rendered after the world pass with a
+    // cleared depth buffer so the gun never clips into the level geometry)
+    this.wpnScene = new THREE.Scene();
+    this.wpnCam = new THREE.PerspectiveCamera(55, RENDER_W / RENDER_H, 0.01, 10);
+    const wHemi = new THREE.HemisphereLight(0xd8ecff, 0x40502c, 1.15);
+    const wDir = new THREE.DirectionalLight(0xfff1cd, 1.7);
+    wDir.position.set(0.6, 1.0, 0.7);
+    this.wpnScene.add(wHemi, wDir);
+    this.wpnRoot = new THREE.Group();
+    this.wpnScene.add(this.wpnRoot);
+    for (let w = 0; w < 7; w++) {
+      const model = buildWeapon(w);
+      model.group.visible = false;
+      this.wpnRoot.add(model.group);
+      this.wpnModels.push(model);
+    }
 
     // health bars: tiny canvases above damaged enemies / remote players
     const mkBar = (): HpBar => {
@@ -1069,6 +1103,8 @@ export class World3D {
   relayout() {
     this.camera.aspect = RENDER_W / RENDER_H;
     this.camera.updateProjectionMatrix();
+    this.wpnCam.aspect = RENDER_W / RENDER_H;
+    this.wpnCam.updateProjectionMatrix();
     this.renderer.setSize(RENDER_W * 2, RENDER_H * 2, false);
     this.composer.setSize(RENDER_W * 2, RENDER_H * 2);
   }
@@ -1096,11 +1132,31 @@ export class World3D {
     this.scene.environmentIntensity = 0.08 + 0.42 * day;
   }
 
-  // Test hook: how many projectile billboards are currently visible
+  // Test hook: how many projectile meshes are currently visible
   visibleProjectiles(): number {
     let n = 0;
-    for (const s of this.projSprites) if (s.visible) n++;
+    for (const m of this.projModels) if (m.visible) n++;
     return n;
+  }
+
+  // First-person weapon overlay: poses the active 3D viewmodel (bob, recoil,
+  // muzzle flash) in its own scene; rendered after the world pass.
+  private renderViewmodel(p: Player, time: number) {
+    const cur = Math.max(0, Math.min(6, p.currentWeapon | 0));
+    for (let i = 0; i < this.wpnModels.length; i++)
+      this.wpnModels[i].group.visible = i === cur;
+    const wm = this.wpnModels[cur];
+    const bobX = Math.sin(p.bobPhase) * p.bobAmount * 0.015;
+    const bobY = Math.abs(Math.cos(p.bobPhase)) * p.bobAmount * 0.02;
+    const k = p.weaponTimer > 0 ? Math.min(1, p.weaponTimer / 0.15) : 0;
+    // held low-right and yawed so the side profile reads (classic FPS pose),
+    // far enough that perspective doesn't balloon the near end of the gun
+    this.wpnRoot.position.set(0.24 + bobX, -0.30 + bobY, -0.9 + k * 0.05);
+    this.wpnRoot.rotation.set(0.05 + k * 0.3, 0.15, 0);
+    this.wpnRoot.scale.setScalar(0.85);
+    const firing = p.weaponTimer > 0.08 && cur !== 0;
+    wm.flash.visible = firing;
+    if (firing) wm.flash.scale.setScalar(0.8 + 0.35 * Math.sin(time * 70));
   }
 
   // Campaign reach-goal beacon: a tall translucent light column, a ground
@@ -1176,27 +1232,51 @@ export class World3D {
 
     let shI = 0; // ground-shadow pool cursor (enemies, then pickups, then remotes)
 
-    // enemies: floor-anchored billboards, walk frames, flashes, death squash
-    for (let i = 0; i < enemies.length && i < this.enemySprites.length; i++) {
+    // enemies: low-poly rigs standing on the local ground, swinging legs,
+    // smoothed facing, hit/telegraph tints and death squash
+    for (let i = 0; i < enemies.length && i < this.enemyRigs.length; i++) {
       const e = enemies[i];
-      const g0 = terrainH(e.x, e.y);   // billboard stands on the local ground
-      const s = this.enemySprites[i];
-      const mat = this.enemyMats[i];
+      const rig = this.enemyRigs[i];
+      const g0 = terrainH(e.x, e.y);
       const bar = this.hpBars[i];
       bar.sprite.visible = false;
-      s.visible = false;
+      rig.group.visible = false;
       if (!e.inPlay) continue;               // pool slot not spawned (waves)
       const dead = e.state === ENTITY_DEAD;
-      s.visible = !dead;
       if (dead) continue;
+      rig.group.visible = true;
+      // pool slots recycle species: swap the shared per-type geometry in
+      if (this.enemyGeoType[i] !== e.type) {
+        this.enemyGeoType[i] = e.type;
+        const g = getCritterGeo(e.type);
+        rig.body.geometry = g.body;
+        rig.legL.geometry = g.legL;
+        rig.legR.geometry = g.legR;
+      }
       const scale = (ENEMY_SCALE[e.type] ?? 0.75) *
         (e.boss ? 2.4 : e.elite ? 1.7 : 1);
-      const frame = (e.state === ENTITY_WALKING && (Math.floor(e.animPhase) & 1)) ? 1 : 0;
-      mat.map = this.enemyTex[e.type][frame];
       const dying = e.state === ENTITY_DYING;
-      const h = dying ? scale * 0.45 : scale;   // death squash, floor-anchored
-      s.position.set(e.x, g0 + h / 2, e.y);
-      s.scale.set(scale, h, 1);
+      rig.group.position.set(e.x, g0, e.y);
+      rig.group.scale.set(scale, dying ? scale * 0.45 : scale, scale);
+      // facing: yaw eases toward the movement direction (map +y = three +z)
+      const dx = e.x - this.enemyPrevX[i], dy = e.y - this.enemyPrevY[i];
+      let yaw = this.enemyYaw[i];
+      if (this.enemyHadPrev[i] && dx * dx + dy * dy > 1e-8) {
+        const target = Math.atan2(dx, dy);
+        let d = target - yaw;
+        while (d > PI) d -= 2 * PI;
+        while (d < -PI) d += 2 * PI;
+        yaw += d * Math.min(1, rdt * 10);
+      }
+      this.enemyYaw[i] = yaw;
+      this.enemyPrevX[i] = e.x;
+      this.enemyPrevY[i] = e.y;
+      this.enemyHadPrev[i] = 1;
+      rig.group.rotation.y = yaw;
+      // walk cycle: pendulum legs while striding
+      const swing = e.state === ENTITY_WALKING ? Math.sin(e.animPhase) * 0.55 : 0;
+      rig.legL.rotation.x = swing;
+      rig.legR.rotation.x = -swing;
       // tint: white hit-flash / orange attack telegraph / red death fade
       let cr = 1, cg = 1, cb = 1;
       if (e.hitFlash > 0) {
@@ -1207,9 +1287,8 @@ export class World3D {
         const f = 0.25 + 0.2 * Math.sin(time * 22);
         cr *= 1 + f; cg *= 1 - f * 0.5; cb *= 1 - f * 0.7;
       }
-      if (dying) { cr = 1.4; cg = 0.5; cb = 0.5; mat.opacity = 0.75; }
-      else mat.opacity = 1;
-      mat.color.setRGB(cr, cg, cb);
+      if (dying) { cr = 1.4; cg = 0.5; cb = 0.5; }
+      rig.mat.color.setRGB(cr, cg, cb);
       // health bar above wounded enemies
       const frac = e.health < e.maxHealth ? Math.max(0, e.health / e.maxHealth) : -1;
       if (frac >= 0 && !dying) {
@@ -1229,54 +1308,67 @@ export class World3D {
       }
     }
 
-    // projectiles: small glowing billboards hovering just above the floor.
+    // projectiles: bright low-poly meshes hovering just above the floor.
     // The game filters dead projectiles out of the array every frame, so
     // indices past the array length must be hidden explicitly — otherwise
     // spent shots (kill hits, misses into walls, lifetime timeouts) keep
-    // their last sprite and hang in the air forever.
-    for (let i = 0; i < projectiles.length && i < this.projSprites.length; i++) {
+    // their last mesh and hang in the air forever.
+    for (let i = 0; i < projectiles.length && i < this.projModels.length; i++) {
       const pj = projectiles[i];
-      const s = this.projSprites[i];
-      if (!pj.active) { s.visible = false; continue; }
-      s.visible = true;
-      const mat = s.material as THREE.SpriteMaterial;
-      mat.map = this.projTex[Math.min(2, pj.type)];
-      s.position.set(pj.x, 0.50 + terrainH(pj.x, pj.y), pj.y);
-      s.scale.set(0.16, 0.16, 1);
+      const m = this.projModels[i];
+      if (!pj.active) { m.visible = false; continue; }
+      m.visible = true;
+      if (this.projType[i] !== pj.type) {
+        this.projType[i] = pj.type;
+        const nm = makeProjectile(pj.type);
+        m.geometry = nm.geometry;
+        m.material = nm.material as THREE.Material;
+      }
+      m.position.set(pj.x, 0.50 + terrainH(pj.x, pj.y), pj.y);
+      if (pj.type === 0) m.rotation.y = Math.atan2(pj.dx, pj.dy);
+      else m.rotation.y = time * 3 + i;
     }
-    for (let i = projectiles.length; i < this.projSprites.length; i++)
-      this.projSprites[i].visible = false;
+    for (let i = projectiles.length; i < this.projModels.length; i++)
+      this.projModels[i].visible = false;
 
-    // pickups: bobbing billboards + ground shadows
-    for (let i = 0; i < pickups.length && i < this.pickupSprites.length; i++) {
+    // pickups: spinning low-poly models + ground shadows
+    for (let i = 0; i < pickups.length && i < this.pickupModels.length; i++) {
       const pk = pickups[i];
-      const s = this.pickupSprites[i];
-      if (!pk.active) { s.visible = false; continue; }
-      s.visible = true;
-      const mat = s.material as THREE.SpriteMaterial;
-      mat.map = this.pickupTex[Math.max(0, Math.min(13, pk.type - 1))];
+      const m = this.pickupModels[i];
+      if (!pk.active) { m.visible = false; continue; }
+      m.visible = true;
+      if (this.pickupType[i] !== pk.type) {
+        this.pickupType[i] = pk.type;
+        const nm = makePickup(pk.type);
+        m.geometry = nm.geometry;
+        m.material = nm.material as THREE.Material;
+      }
       const bob = Math.sin(pk.bobPhase) * 0.05;
-      s.position.set(pk.x, 0.16 + bob + terrainH(pk.x, pk.y), pk.y);
+      m.position.set(pk.x, terrainH(pk.x, pk.y) + bob, pk.y);
+      m.rotation.y = time * 2 + pk.bobPhase;
       // spawn pop: pickups grow in over a quarter second when they appear
       const k = pk.popT > 0 ? 0.3 + 0.7 * (1 - pk.popT / 0.25) : 1;
-      s.scale.set(0.32 * k, 0.32 * k, 1);
+      m.scale.setScalar(k);
       const sh = this.shadows[shI++];
       sh.visible = true;
       sh.position.set(pk.x, 0.02 + terrainH(pk.x, pk.y), pk.y);
       sh.scale.set(0.24, 0.24, 1);
     }
 
-    // remote players: interpolated billboards + health bars + shadows
-    for (let i = 0; i < remotes.length && i < this.remoteSprites.length; i++) {
+    // remote players: marine rigs + health bars + shadows
+    for (let i = 0; i < remotes.length && i < this.remoteRigs.length; i++) {
       const r = remotes[i];
-      const s = this.remoteSprites[i];
-      const mat = s.material as THREE.SpriteMaterial;
-      s.visible = true;
-      mat.map = this.playerTex[Math.min(1, r.frame)];
+      const rig = this.remoteRigs[i];
+      rig.group.visible = true;
+      rig.group.rotation.y = Math.atan2(
+        Math.cos(r.angle * PI / 180), Math.sin(r.angle * PI / 180));
+      const swing = r.frame ? 0.45 : -0.45;
+      rig.legL.rotation.x = swing;
+      rig.legR.rotation.x = -swing;
       const rg = terrainH(r.x, r.y) + (r.jz || 0);
-      s.position.set(r.x, 0.39 + rg, r.y);
-      s.scale.set(0.78, 0.78, 1);
-      const bar = this.hpBars[this.enemySprites.length + i];
+      rig.group.position.set(r.x, rg, r.y);
+      rig.group.scale.setScalar(0.78);
+      const bar = this.hpBars[this.enemyRigs.length + i];
       const frac = r.hp < 100 ? Math.max(0, r.hp / 100) : -1;
       if (frac >= 0) {
         this.drawBar(bar, frac);
@@ -1388,9 +1480,18 @@ export class World3D {
       }
     }
 
+    // first-person weapon overlay pose (its own scene, drawn last)
+    this.renderViewmodel(p, time);
+
     if (this.quality === QUALITY_LOW)
       this.renderer.render(this.scene, this.camera);
     else
       this.composer.render();
+    // weapon pass on top with a cleared depth buffer: the viewmodel floats
+    // over the world instead of clipping into walls
+    this.renderer.autoClear = false;
+    this.renderer.clearDepth();
+    this.renderer.render(this.wpnScene, this.wpnCam);
+    this.renderer.autoClear = true;
   }
 }

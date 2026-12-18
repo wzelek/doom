@@ -1642,12 +1642,13 @@ export class Game {
       cam.angle += (Math.random() * 2 - 1) * m * 0.4;
     }
 
-    // Remote players render as interpolated billboards (multiplayer)
+    // Remote players render as interpolated 3D rigs (multiplayer)
     const remoteSprites: RemoteSprite[] = [];
     if (this.mpActive) {
       for (const rm of this.remotes) {
         if (!rm.alive) continue;
-        remoteSprites.push({ x: rm.rx, y: rm.ry, hp: rm.hp, frame: rm.frame, jz: rm.jz });
+        remoteSprites.push({ x: rm.rx, y: rm.ry, hp: rm.hp, frame: rm.frame,
+          jz: rm.jz, angle: rm.angle });
       }
     }
 
@@ -1670,7 +1671,8 @@ export class Game {
       r.drawMuzzleFlash(Math.min(1, (this.player.weaponTimer - 0.08) / 0.07) * 0.16,
         this.player.currentWeapon);
     }
-    r.drawWeapon(this.player);
+    // (the weapon viewmodel is a 3D model now — drawn by World3D's overlay
+    // pass inside world.render(), not on the 2D HUD canvas)
     if (this.player.hurtTimer > 0) {
       r.drawDamageFlash(Math.min(1, this.player.hurtTimer / 0.45) * 0.4);
     }

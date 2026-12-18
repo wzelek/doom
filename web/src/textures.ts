@@ -540,7 +540,9 @@ interface CritterSpec {
   wing?: RGB;
 }
 
-const CRITTERS: CritterSpec[] = [
+// Exported so the 3D character builder (models3d.ts) can share the exact
+// species palettes with the pixel-art sprite atlas.
+export const CRITTERS: CritterSpec[] = [
   // 0 bunny
   { fur: [244, 244, 244], belly: [252, 252, 252], ear: 'long', earInner: [246, 182, 196],
     legs: [206, 206, 212], nose: [236, 140, 156], tail: 'fluff', tailColor: [252, 252, 252] },

@@ -13,7 +13,6 @@ import {
 import { Player } from './player.js';
 import { Map, PROPS } from './map.js';
 import { t, foldChar } from './i18n.js';
-import { WPN_ART_W, WPN_ART_H, getWeaponSprite, getWeaponFlash, weaponArtStats } from './weaponart.js';
 
 // i18n keys for HUD vocabulary (weapon / mode names)
 const WPN_KEY = ['wpn.fist', 'wpn.pistol', 'wpn.shotgun', 'wpn.chaingun',
@@ -423,45 +422,6 @@ export class Renderer {
     ctx.fill();
     ctx.restore();
   }
-
-  // Detailed first-person viewmodel: 192x128 procedural pixel-art weapon
-  // sprites (weaponart.ts) blitted 1:1 onto the HUD grid, with figure-8 walk
-  // bob, weighty recoil kick and flickering two-frame muzzle flashes.
-  drawWeapon(player: Player) {
-    const ctx = this.ctx;
-    const w = Math.max(0, Math.min(6, player.currentWeapon | 0));
-    // The art grid matches the HUD resolution 1:1 (the world layer runs at
-    // 2x), so every weapon keeps a compact ~1/3-screen footprint instead of
-    // the old 2x/3x blocky upscale that swallowed the scene.
-    const S = 1;
-    const sprite = getWeaponSprite(w);
-
-    // Walk bob: classic figure-8 sway (horizontal sin + vertical abs cos)
-    const bobX = Math.sin(player.bobPhase) * player.bobAmount * 1.35;
-    const bobY = Math.abs(Math.cos(player.bobPhase)) * player.bobAmount * 1.8;
-    // Recoil: heavier weapons kick harder; decays with weaponTimer.
-    const recoil = [3, 5, 8, 5, 9, 5, 10][w] ?? 5;
-    const k = player.weaponTimer > 0 ? Math.min(1, player.weaponTimer / 0.15) : 0;
-    const kick = Math.round(k * recoil);
-
-    const baseX = Math.floor((RENDER_W - WPN_ART_W * S) / 2);
-    const baseY = RENDER_H - (WPN_ART_H - 2) * S;
-    const dx = baseX + Math.round(bobX);
-    const dy = baseY + Math.round(bobY) - kick;
-
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(sprite, dx, dy, WPN_ART_W * S, WPN_ART_H * S);
-
-    // Muzzle flash attached to the weapon art (two-frame flicker)
-    if (player.weaponTimer > 0.08 && w !== 0) {
-      const frame = Math.floor((0.15 - player.weaponTimer) * 90) & 1;
-      const flash = getWeaponFlash(w, frame);
-      if (flash) ctx.drawImage(flash, dx, dy, WPN_ART_W * S, WPN_ART_H * S);
-    }
-  }
-
-  // Test hook: sprite coverage/colour statistics for the viewmodels.
-  weaponSpriteStats(weapon: number) { return weaponArtStats(weapon); }
 
   // Brief colored screen flash when firing (f: 0..0.16, from weaponTimer)
   drawMuzzleFlash(f: number, weapon = 1) {

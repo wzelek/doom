@@ -1,9 +1,10 @@
 # Doomcraft — agent handoff
 
-Last updated: 2026-12-18 (weapon viewmodel rescale increment).
+Last updated: 2026-12-18 (3D characters + 3D weapon increment).
 Session summary: forest-wood pixel menu + single main-menu language switch,
-compact icon HUD (no FPS) with clear phone layout, rescaled 192×128 weapon
-viewmodels with a 1px detail pass, campaign loadouts/beacons/retry fixes/
+compact icon HUD (no FPS) with clear phone layout, full 3D rebuild of
+characters / pickups / projectiles / first-person weapons (models3d.ts),
+campaign loadouts/beacons/retry fixes/
 end-screen MAIN MENU button, Space-jump/Ctrl-fire defaults with migration,
 authoritative lava burn and crystal-invulnerability melee routing, bilinear
 terrain + smoothed camera, pointer-lock/Escape guards, Android context-aware
@@ -667,13 +668,23 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     flows and Android back; mobile checks for portrait HUD stacking, touch
     MAIN MENU tap and crystal invulnerability.
 50. **Viewmodel rescale + detail pass** — the 96×64 viewmodel grid became
-    192×128 (`WPN_ART_W/H`) blitted 1:1 on the HUD canvas (was 2×/3× blocks,
-    ~56% of the screen width); the classic 96×64 compositions are kept but
-    the `Pen` rasterises polygons/ellipses natively on the 2× grid (1px
-    edges), panels/rivets get 1px bevels, and a `paintDetails` pass adds 1px
-    screws, stitches, sleeve weave, stencil serials (3×5 font), glints and
-    wear. `weaponArtStats` now returns the opaque bbox; the smoke check
-    asserts ≥4k opaque px, ≥28 colours and a ≤42%×40% footprint.
+    192×128 blitted 1:1 on the HUD canvas (was 2×/3× blocks, ~56% of the
+    screen width) with a 1px detail pass (screws, stitches, sleeve weave,
+    stencil serials, glints). Superseded by #51 the same day.
+51. **3D rebuild (characters + weapons + props)** — new `src/models3d.ts`
+    replaces every billboard with real low-poly geometry: 13 critter rigs and
+    the marine rig are merged vertex-colored bodies (one draw call) + two
+    pendulum-swinging leg meshes, shared per-type geometry with per-instance
+    tinted materials (hit flash / windup / death squash kept); pickups and
+    projectiles are single merged meshes (glow types unlit for bloom). The
+    first-person weapon is a 3D viewmodel (`buildWeapon`, 7 chunky guns +
+    additive muzzle flash) rendered in its own scene/camera after a
+    depth-cleared world pass (`World3D.renderViewmodel`, pose tuned to a
+    low-right FPS hold). `weaponart.ts` (2D pixel viewmodels) deleted;
+    `renderer.drawWeapon`/`weaponSpriteStats` gone; `main.ts` exposes
+    `window.weaponStats()`; smoke asserts mesh/tri counts per weapon;
+    `RemoteSprite` carries `angle` for rig yaw; enemy yaw eases toward the
+    movement direction. All suites green; README screenshots regenerated.
 
 ## 6. Conventions & gotchas
 

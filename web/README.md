@@ -24,8 +24,8 @@ self-contained `dist/index.html` to GitHub Pages.
   goals, radio dialogue, checkpoints, chapter loadouts, persisted progress and
   an ending with an explicit MAIN MENU button
 - **7 weapons** with **per-weapon ammo** (bullets/shells/belts/rockets/cells/
-  BFG cores), procedural 192×128 first-person weapon viewmodels with recoil and
-  two-frame muzzle flashes, projectiles with splash, pickups, procedural audio
+  BFG cores), procedural low-poly **3D first-person viewmodels** with recoil
+  and muzzle flashes, 3D projectiles with splash, 3D pickups, procedural audio
 - **Compact pixel HUD** — HP, armor, ammo, icon counters for coins/diamonds,
   nova readiness, kills, wave/story plates and minimap; no FPS readout;
   desktop and phone layouts stay clear of the touch controls
@@ -107,8 +107,8 @@ web/
 │   ├── story.ts       # campaign chapters, goals, loadouts, checkpoints, ending
 │   ├── directors.ts   # horde/pickup directors, elite + loot rules
 │   ├── scene3d.ts     # world renderer: walls, sky, terrain, vegetation, sprites
-│   ├── textures.ts    # procedural texture atlas + critter sprites
-│   ├── weaponart.ts   # procedural 192x128 weapon viewmodels + muzzle flashes
+│   ├── textures.ts    # procedural texture atlas + species palettes
+│   ├── models3d.ts    # procedural low-poly 3D rigs + weapon viewmodels
 │   ├── renderer.ts    # 2D HUD overlay: pixel font, icons, weapon, minimap
 │   ├── screens.ts     # end screens, message feed, roster, scoreboard
 │   ├── settings.ts    # persisted settings + keybinds
