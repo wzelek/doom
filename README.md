@@ -1,11 +1,11 @@
-# Doomcraft — 3D FPS (Three.js web + Android)
+# Doomcraft — retro pixel-art FPS (web + Android)
 
 A classic Doom-style FPS with a **chunky pixel-art look**, built from scratch in TypeScript:
 
-- **Web / TypeScript + Three.js** (Vite) — real-time 3D: perspective walls, sky dome, billboard sprites. **Play in the browser: https://wzelek.github.io/doom/**
+- **Web / Vite** — first-person pixel-art world with perspective walls, sky dome, terrain and billboard critters. **Play in the browser: https://wzelek.github.io/doom/**
 - **Android** — the same build wrapped in Capacitor; debug APK produced by CI on every push
 
-No external asset libraries — textures, mobs and sounds are all generated procedurally in code; three.js is the only rendering dependency.
+No external asset libraries — textures, sprites, weapon viewmodels and sounds are all generated procedurally in code.
 
 ## 📸 Screenshots
 
@@ -22,28 +22,30 @@ No external asset libraries — textures, mobs and sounds are all generated proc
 
 ## 🎮 Features
 
-- **Three.js 3D rendering** — perspective wall cubes, sky dome with sun and drifting clouds, billboard sprites with true depth occlusion and ground shadows, **day/night cycle** (240 s: warm noon → deep blue night with dim moonlight; cheap per-frame grading, no re-bake), **subtle bloom** on sun/lava/plasma/muzzle flash, **animated lava flow**, **rain storms** on a 5-minute cycle (streaks around the camera, storm grading, lightning with delayed thunder)
-- **Realistic world lighting** — PBR materials (roughness/metalness per surface), image-based ambient light baked from the sky itself (PMREM environment map), warm sun with baked soft PCF shadows, distance fog, ACES filmic tone mapping, anisotropic filtering
-- **64×64 open world** — four districts around a central plaza: brick fortress, lava fields, hedge-maze forest, industrial yard; ring corridor along the border; ~3100 walkable cells
-- **Organic vegetation** — real low-poly 3D trees, pines, bushes, rocks and flowers (flat-shaded instanced geometry, solid trunks with connectivity-checked placement; collision hugs the visible bark instead of the whole grid cell) — no flat cube bushes
+- **Pixel-art world** — low-poly perspective walls with chamfered tops and world-space textures, sky dome with sun and drifting clouds, billboard sprites with true depth occlusion and ground shadows, **day/night cycle** (240 s: warm noon → deep blue night with dim moonlight; cheap per-frame grading, no re-bake), **subtle bloom** on sun/lava/plasma/muzzle flash, **animated ground lava pools** that burn on contact, **rain storms** on a 5-minute cycle (streaks around the camera, storm grading, lightning with delayed thunder)
+- **World lighting** — PBR materials (roughness/metalness per surface), image-based ambient light baked from the sky itself (PMREM environment map), warm sun with baked soft PCF shadows, distance fog, ACES filmic tone mapping, anisotropic filtering
+- **64×64 open world** — four districts around a central plaza: brick fortress, lava fields, hedge-maze forest, industrial yard; ring corridor along the border; rolling terrain heightfield away from walls; ~3100 walkable cells
+- **Smoothed terrain & hop** — bilinear-interpolated terrain heightmap keeps the ground continuous across grid cells, and the camera damps vertically over bumps while jumps stay responsive; **Space hops** low organic masses while walls and tree trunks remain solid
+- **Organic vegetation & solids** — low-poly trees, pines, bushes, rocks and flowers (flat-shaded instanced geometry, solid trunks with connectivity-checked placement) plus boulders, grass mounds, fallen logs and brambles with shape-accurate collision instead of grid cells
 - **15 wall types** — stone, brick, metal, planks, sandstone, bars, door, cobble, mossy cobble, log, animated lava, hedges, plus **procedurally scattered obstacles** (crates, chiselled blocks, barricades) placed deterministically with a connectivity guarantee
-- **Story campaign** — 5 chapters across all districts (fortress, forest, foundry, caldera, plaza), 3 named bosses (PROTOTYPE-9, ASH TYRANT, MATKA), goal types (survive timer, kill quota, reach beacons, boss fights), radio dialogue feed, chapter HUD with objective progress and a boss health bar, goal-level checkpoints on death, campaign progress persisted in `localStorage` (menu shows the current chapter / replay after completion)
+- **Story campaign** — 5 chapters across all districts (fortress, forest, foundry, caldera, plaza), 3 named bosses (PROTOTYPE-9, ASH TYRANT, MATKA), goal types (survive timer, kill quota, reach beacons, boss fights), radio dialogue feed, chapter HUD with objective progress, boss health bar and reach-goal beacon, heavier weapon loadouts in later chapters, goal-level checkpoints on death, campaign progress persisted in `localStorage` (menu shows the current chapter / replay after completion), and a proper ending with an explicit **MAIN MENU** button
 - **13 cute critters, endless horde** — bunny, kitty, puppy, chick, piglet, hamster, panda, koala, penguin, fennec fox, owl, frog, red panda; **continuous spawn director**: monsters trickle in forever (no fixed roster to clear) and the pace ramps up the longer you survive; weapons/meds/ammo flow in the same way. Spawns land far from players and out of their sight, a spotting critter wakes the neighbourhood, every kill pops into a fountain of blood + fur, and after the opening minutes a giant **elite** critter (4x HP, hits harder, 1.7x size) joins the bursts — putting it down drops loot
-- **7 weapons, 6 stashes** — fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG; **every gun draws from its own ammo** (bullets / shells / belts / rockets / cells / BFG cores — the HUD labels the active stash), no more shared pool
+- **7 weapons, 6 stashes** — fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG; **every gun draws from its own ammo** (bullets / shells / belts / rockets / cells / BFG cores — the HUD labels the active stash), no more shared pool; each weapon has a procedural **96×64 pixel-art first-person viewmodel** with walk bob, recoil and two-frame muzzle flashes
 - **Basic character physics** — momentum movement (acceleration + friction glide instead of instant stop/strafe), **circle-vs-square wall collision** (the body rounds convex corners smoothly instead of snagging on corner "air", movement is substepped so sprinting never tunnels, and a stuck or embedded body — explosion shove, crowd push, stray MP snapshot — steps itself free), solid-body collision with mobs (you and enemies push each other apart), knockback when hit and a blast shove from rocket explosions; mobs get crowd separation and hit knockback of their own
 - **Enemy AI** — detection, tracking, attacking, wall sidestep so obstacles never trap them, idle drift toward the player (no monsters standing around) and an unstick hop when wedged
 - **Projectiles** — rockets and plasma bolts with collision; rockets splash players in deathmatch
 - **Pickups** — health, armor, per-weapon ammo (bullets, shells, belts, rockets, cells, BFG cores — each with its own crate sprite), guns (bobbing sprites); a director keeps the stash flowing: taken items are replaced over time, faster as the game runs. New treats: **coins** (counter in the HUD), pink **crystals** (full heal + 20 s invulnerability with a banner and a pink screen border) and blue **diamonds** — five of them earn a **nova blast**: press `X` (desktop) or the NVA button (touch, right corner) to kill everything within 10 m; in multiplayer the host applies the blast
 - **Object physics** — crowd separation (overlapping mobs push each other apart so the horde reads as a crowd), directional hit knockback (hits shove mobs away from the source; elites resist, killing blows don't shove), blast shoves and momentum movement
-- **Baked terrain floor** — per-cell grass tint, dirt/gravel/moss patches, wall-contact shadow ramps; distance fog towards the horizon haze
+- **Ground lava** — district lava pools and occasional puddles are flat animated melt surfaces instead of solid cubes; standing in them burns over time (30/s for you, 40/s for enemies), and hitscan shots stop at the first target in the firing cone
+- **Baked terrain floor** — per-cell grass tint, dirt/gravel/moss patches, wall-contact shadow ramps; heightfield-displaced floor with distance fog towards the horizon haze
 - **Procedural audio** — gunshots, hits, deaths, pickups; **positional mixing**: critter deaths, explosions, remote gunshots and enemy melee growls pan between your ears and fade with distance (stereo panner + listener transform); **ambient layers**: district crossfades (wind / lava rumble / machine hum) + a night drone, plus **adaptive music** (a pentatonic pulse that rises with nearby critters and low HP)
-- **HUD** — HP, armor, ammo, coins/gem progress, nova readiness, kills/frags, wave counter, FPS, pixel-font bitmap text; invulnerability banner during crystal time; minimap shows vegetation and monsters
-- **Robust controls** — auto-pause on focus loss, no stuck keys, Esc pauses via pointer-lock loss; **fullscreen mode** (menu button or `F` — drops the browser bar; phones auto-enter on game start); **settings panel** with persisted mouse/touch/gamepad sensitivity, invert-Y, FOV (55-100°), graphics quality presets (LOW/MED/HIGH — shadow map size, bloom, direct render path on LOW) and rebindable keys (click a binding, press a key; collisions swap); **gamepad support** (standard layout: sticks move/look, RT fire, LT sprint, LB/RB weapon cycle, X nova, A confirm/respawn, Start pause, Back scoreboard); touch controls + fullscreen aspect handling on phones (portrait and landscape, no letterboxing); **dynamic resolution** — struggling phones trade internal pixels for a smooth frame rate automatically
-- **Difficulty picker** — EASY / NORMAL / NIGHTMARE in the menu (persisted): scales the horde cap, spawn pace, monster speed and monster damage; NORMAL keeps the classic tuning
+- **Compact pixel HUD** — HP, armor, ammo, icon counters for coins and diamonds (0–5), nova readiness, kills/frags, wave counter, objective plates and minimap with vegetation and monsters; no FPS readout; scales cleanly from desktop to portrait phones and keeps the touch buttons clear
+- **Robust controls** — auto-pause on focus loss, no stuck keys, **Space jumps** and **Ctrl/click fires** by default; **fullscreen mode** (menu button or `F` — drops the browser bar; phones auto-enter on game start); **settings panel** with persisted mouse/touch/gamepad sensitivity, invert-Y, FOV (55-100°), graphics quality presets (LOW/MED/HIGH — shadow map size, bloom, direct render path on LOW) and rebindable keys (click a binding, press a key; collisions swap); **gamepad support** (standard layout: sticks move/look, RT fire, LT sprint, LB/RB weapon cycle, X nova, A confirm/respawn, Start pause, Back scoreboard, B jump); touch controls + fullscreen aspect handling on phones (portrait and landscape, no letterboxing); **dynamic resolution** — struggling phones trade internal pixels for a smooth frame rate automatically
+- **Forest-wood pixel menu** — dark green forest backdrop, wooden plank board, leaf corners and chunky pixel buttons; difficulty picker (EASY / NORMAL / NIGHTMARE, persisted), campaign progress, best records and the **language switch (EN/PL) lives only in the main menu**; Escape/P on the main menu does nothing
 - **Best records** — kills/time (co-op), wave+kills (survival) and frags (deathmatch) persist in `localStorage` and show up on the menu
 - **Hit-direction arrow** — a red arrow around the crosshair points at whatever just hurt you (works through the multiplayer damage channel too)
 - **Multiplayer for up to 8 players** — three modes over WebRTC data channels: **CO-OP** (endless shared horde), **SURVIVAL** (endless monster waves, arcade respawn, game over when the whole team is down) and **DEATHMATCH** (players vs players, first to 15 frags wins; a kill never ends the game — the dead player respawns at a random safe spot). Quick match with a short room code (public broker pairs players, gameplay stays P2P), or manual copy-paste codes for zero-internet LAN. The host sanity-checks every client message (rate limit, position plausibility, fire-rate caps, shape checks), clients get a clear **HOST DISCONNECTED** screen when the room dies, holding **Tab** shows the scoreboard, and the deathmatch victory screen doubles as a **next-round mode vote** (keys 1-3 or tap; majority starts the new round). See [Multiplayer](#multiplayer)
-- **Android app** — Capacitor shell around the web build; debug APK built by CI
+- **Android app** — Capacitor shell around the web build; debug APK built by CI; hardware/gesture Back closes menus first, pauses the run, returns from end screens to the main menu, and only exits the app from the main menu
 - **Single-file web build** — `dist/index.html` is fully self-contained and runs straight from disk (`file://`), no server needed
 
 ## 🛠 Building
@@ -158,121 +160,89 @@ cd android
 
 Install on a phone with `adb install app-debug.apk` or by copying the APK and
 opening it (allow install-from-unknown-sources). The app is fully offline —
-textures, sprites and sounds are all generated in code.
+textures, sprites, weapon viewmodels and sounds are all generated in code.
 
 ## 🕹 Controls
 
 | Key | Action |
 |-----|--------|
-| **W / ↑** | Move forward |
-| **S / ↓** | Move backward |
-| **A** | Strafe left |
-| **D** | Strafe right |
+| **W / S / ↑ / ↓** | Move forward / backward |
+| **A / D** | Strafe left / right |
 | **← / →** | Turn left / right |
 | **Mouse** | Look around |
-| **Space / Left Click** | Shoot |
+| **Ctrl / Left Click** | Shoot (hold for automatic weapons) |
+| **Space** | Jump — hop low masses |
+| **Shift** | Sprint |
 | **1–7** | Select weapon (fist → BFG) |
 | **F** | Fullscreen on / off (also a menu button) |
 | **X** | Nova blast (after collecting 5 diamonds) |
 | **Tab** | Hold: multiplayer scoreboard |
-| **P / ESC** | In-game menu (resume, settings, end game → menu); on end screens ESC quits to the menu |
-| **R** | *(removed — no more accidental resets)* end screens accept click / tap / gamepad A |
+| **P / Esc** | In-game menu while playing (resume, settings, end game → menu); on the main menu these keys do nothing |
+| **Enter / R** | End screens: retry / respawn / play again (click or tap elsewhere does the same) |
+| **M / Esc** | End screens: explicit **MAIN MENU** button (also clickable / tappable) |
 
-On phones: left thumb virtual stick to move, right side drag to look, tap to
-shoot; weapon/menu/nova buttons on the HUD; rotating to landscape also
-enters fullscreen automatically. The in-game menu (MENU button, `P`, gamepad
-Start) pauses the run and offers RESUME plus SETTINGS — sensitivity, FOV,
-quality and keybinds apply to the current game immediately. **END GAME /
-MENU** ends the run and returns to the main menu (mode re-pick). The whole
-UI is localized: **EN / PL toggle** in the menu (also in the pause menu and
-settings); the canvas HUD folds Polish diacritics to keep the pixel font.
+Default keys can be rebound in **SETTINGS** (Space jumps and Ctrl/click fires by default; a legacy saved binding is migrated automatically). On phones: left thumb virtual stick to move, right side drag to look, and **FIRE / JUMP / WPN / MENU / NVA** touch buttons on the HUD; rotating to landscape also enters fullscreen automatically. The in-game menu (MENU button, `P`, gamepad Start) pauses the run and offers RESUME, SETTINGS and **END GAME — MAIN MENU**. On death, victory or game-over screens the **MAIN MENU** button exits immediately; Escape or `M` works too, and in deathmatch victory keys `1`–`3` or taps cast the next-round mode vote. Settings (sensitivity, invert-Y, FOV, quality presets, keybinds) apply to the current game immediately. The whole UI is localized: the **EN / PL switch lives only in the main menu** and relabels the menu, HUD and messages; the canvas HUD folds Polish diacritics to keep the pixel font.
 
 ## 📁 Project Structure
 
 ```
-web/               # The game (TypeScript + Vite + Three.js) + Capacitor Android app
+web/               # The game (TypeScript + Vite) + Capacitor Android app
 ├── src/
 │   ├── types.ts       # constants, weapon/critter stats, render resolution
-│   ├── textures.ts    # procedural texture atlas + 13 critter sprites
-│   ├── map.ts         # 64×64 world generator, props, spawn tables, validation
-│   ├── scene3d.ts     # three.js world: PBR walls, sky, floor, vegetation, sprites
-│   ├── renderer.ts    # 2D HUD overlay: pixel font, bars, minimap
+│   ├── textures.ts    # procedural 64×64 texture atlas + 13 critter sprites
+│   ├── weaponart.ts   # procedural 96×64 weapon viewmodels + muzzle flashes
+│   ├── map.ts         # 64×64 world generator, terrain heightfield, blobs, lava, spawn tables
+│   ├── scene3d.ts     # world renderer: walls, sky, terrain, vegetation, sprites, camera smoothing
+│   ├── renderer.ts    # 2D HUD overlay: pixel font, compact HUD icons, weapon viewmodel, minimap
 │   ├── entities.ts    # enemy/critter AI, projectiles, pickups, crowd separation
 │   ├── combat.ts      # shooting, hitscan/projectiles, explosions, PvP damage
+│   ├── story.ts       # campaign chapters, goals, loadouts, checkpoints, ending
+│   ├── settings.ts    # persisted settings + rebindable keys
+│   ├── i18n.ts        # EN/PL dictionary + language persistence
 │   ├── mp.ts          # multiplayer: queue, snapshots, host/client handlers
 │   ├── directors.ts   # horde/pickup directors, elite + loot rules
-│   ├── screens.ts     # end screens, message feed, roster, scoreboard
+│   ├── screens.ts     # end screens + MAIN MENU button, message feed, roster, scoreboard
 │   ├── game.ts        # game loop, world state, directors, damage bookkeeping
 │   ├── net.ts         # WebRTC data-channel transport
 │   ├── player.ts      # player state
 │   ├── sound.ts       # procedural WebAudio SFX
 │   ├── touch.ts       # mobile controls
-│   └── main.ts        # canvas wiring, menus, mode picker, aspect handling
-├── scripts/         # mp-test / dm-test / survival-test (E2E), smoke
-├── android/         # Capacitor Android project
-├── screenshot.ts    # Puppeteer screenshot generator
-└── screenshots/     # README screenshots
+│   └── main.ts        # canvas wiring, menus, language switch, pause/settings, Android back
+├── scripts/           # E2E tests (mp/dm/survival/mobile/smoke/longrun), unit runner
+├── android/           # Capacitor Android project
+├── screenshot.ts      # Puppeteer screenshot generator
+└── screenshots/       # README screenshots
 .github/workflows/   # CI: web+APK build & release, GitHub Pages deploy
 ```
 
 ## 🔧 Architecture
 
-### Three.js scene
-The whole map lives in a real 3D scene (`web/src/scene3d.ts`):
-1. **Walls** — one `InstancedMesh` of 1×1×1 textured cubes per wall type, with
-   per-cell brightness variation baked into instance colors; PBR materials
-   (metal/grate get metallic sheen, stone/wood stay rough)
-2. **Lighting** — the sky canvas is baked into a PMREM environment map
-   (`scene.environment`), so every PBR surface picks up sky-blue ambient;
-   warm directional sun + hemisphere fill on top
-3. **Sky** — equirectangular canvas gradient (sun + horizon haze) on a
-   back-side sphere, plus two scrolling cloud-band cylinders; the clouds are
-   three-octave value noise with soft puff edges (no hard quantised blocks)
-4. **Floor** — a single baked 2048² terrain texture (grass tints, dirt/gravel/
-   moss patches, wall-contact AO, two-octave grain pass, per-cell 90°
-   rotation so the lawn never reads as one repeating stamp), anisotropic
-   filtering, linear fog towards the horizon haze
-5. **Vegetation** — instanced low-poly flora: cylinder trunks, icosahedron
-   broadleaf crowns, cone pines, squashed bushes, dodecahedron rocks, flower
-   tufts; all flat-shaded with per-instance color jitter, trunk shadows baked
-6. **Sprites** — pooled `THREE.Sprite` billboards (enemies, projectiles,
-   pickups, remote players) with alpha cutout, per-entity HP bars and blob
-   shadows; particles in one `THREE.Points` cloud
-7. Lava faces are unlit and pulse over flickering point lights; the muzzle
-   flash adds a brief point light
-8. **HD pass** — the 3D layer renders at 1024×768 (2× the HUD) with MSAA,
-   ACES filmic tone mapping and soft PCF sun shadows; the level is static so
-   the 4096² shadow map is baked once. Wall/floor textures get a luminance
-   emboss pass ("chiselled" block relief) on top of the pixel art; walls and
-   sprites sample with nearest magnification + nearest mipmap min filtering,
-   so distant pixel art stops shimmering without blurring
+### World renderer
+The map is drawn as a pixel-art world (`web/src/scene3d.ts`):
+1. **Walls** — one merged static mesh per wall type with only exposed faces, continuous world-space UVs and chamfered tops with mitered corners; per-cell brightness lives in vertex colours, with PBR materials (metal/grate get metallic sheen, stone/wood stay rough)
+2. **Lighting** — the sky canvas is baked into a PMREM environment map (`scene.environment`), so every PBR surface picks up sky-blue ambient; warm directional sun + hemisphere fill on top, with soft PCF sun shadows baked once for the static level
+3. **Sky** — equirectangular canvas gradient (sun + horizon haze) on a back-side sphere, plus two scrolling cloud-band cylinders; the clouds are three-octave value noise with soft puff edges (no hard quantised blocks); day/night and storm grading run per-frame
+4. **Floor & terrain** — a single baked 2048² terrain texture (grass tints, dirt/gravel/moss patches, wall-contact AO, two-octave grain pass, per-cell 90° rotation so the lawn never reads as one repeating stamp) draped over a per-cell displaced heightfield; bilinear height sampling keeps hills continuous and the camera height is exponentially damped over bumps; ground lava pools use the same terrain-displaced surface
+5. **Vegetation & scenery** — instanced low-poly flora (cylinder trunks, icosahedron broadleaf crowns, cone pines, squashed bushes, dodecahedron rocks, flower tufts) plus matching boulders, mounds, logs and brambles for the shape-collision blobs; all flat-shaded with per-instance colour jitter and terrain-following placement
+6. **Sprites** — pooled billboard sprites for critters, projectiles, pickups and remote players with alpha cutout, per-entity HP bars, ground shadows and terrain height; particles render in one point batch
+7. Lava pools are unlit emissive surfaces that pulse alongside flickering point lights; the muzzle flash adds a brief point light
+8. **HD pass** — the world layer renders at 2× the HUD resolution with MSAA, ACES filmic tone mapping and soft PCF sun shadows; wall/floor textures keep their pixel-art nearest sampling with nearest-mipmap minification so distant detail stops shimmering without blurring
 
 ### Retro pipeline
-The game stacks a WebGL canvas under a transparent 2D HUD canvas, both
-CSS-upscaled with `image-rendering: pixelated`. The HUD stays 512×384 (pixel
-font, chunky plates), while the 3D world renders at 1024×768 for a crisp HD
-scene inside the same retro frame. On phones the internal resolution follows
-the device aspect ratio (`setRenderAspect` + `relayout`), so nothing is
-stretched or letterboxed.
+The game stacks a WebGL canvas under a transparent 2D HUD canvas, both CSS-upscaled with `image-rendering: pixelated`. The HUD uses a 512×384 design grid (pixel font, compact icon plates, procedural weapon viewmodel at 1×/2×/3× integer scale), while the world renders at twice that resolution for a crisp scene inside the same retro frame. On phones the internal resolution follows the device aspect ratio (`setRenderAspect` + `relayout`), so nothing is stretched or letterboxed, and the HUD switches to its compact phone scale.
 
 ### Procedural Textures
-All textures are generated mathematically in code on a 16×16 logical grid (8px blocks):
+All textures are generated mathematically in code on a 64×64 logical grid (256px texture, shape primitives instead of stacked blocks):
 - **Walls**: stone noise, brick patterns, riveted metal, planks, cobble, animated lava
-- **Critters**: 13 chunky pixel animals (bunny, kitty, puppy, chick, piglet,
-  hamster, panda, koala, penguin, fennec, owl, frog, red panda) with 2-frame
-  walk cycles and species-colored fluff for the death pop
-- **Pickups**: heart, chestplate, ammo crates (bullets/shells/belts/rockets/
-  cells/BFG), guns, coin, pink crystal, blue diamond; projectiles: rocket,
-  plasma ball
+- **Critters**: 13 chunky pixel animals (bunny, kitty, puppy, chick, piglet, hamster, panda, koala, penguin, fennec, owl, frog, red panda) with 2-frame walk cycles and species-colored fluff for the death pop
+- **Weapons**: seven 96×64 first-person viewmodels (fist, pistol, shotgun, chaingun, rocket launcher, plasma, BFG) with two-frame muzzle flashes
+- **Pickups**: heart, chestplate, ammo crates (bullets/shells/belts/rockets/cells/BFG), guns, coin, pink crystal, blue diamond; projectiles: rocket, plasma ball
 
 ### Enemy AI
-- **Detection**: raycast check from enemy to player; a spotting critter wakes
-  the neighbourhood (alarm propagation)
+- **Detection**: raycast check from enemy to player; a spotting critter wakes the neighbourhood (alarm propagation)
 - **State machine**: IDLE → WALKING → ATTACKING → DYING → DEAD
-- **Movement**: steering toward the player with wall sidestep; idle drift
-  converges on the player's neighbourhood and unstick-hops when wedged
-- **Types**: 13 species with unique HP, damage, speed, range; a time-gated
-  **elite** variant (4x HP, 1.6x damage, 1.7x sprite) drops loot on death
+- **Movement**: steering toward the player with wall sidestep; idle drift converges on the player's neighbourhood and unstick-hops when wedged
+- **Types**: 13 species with unique HP, damage, speed, range; a time-gated **elite** variant (4x HP, 1.6x damage, 1.7x size) drops loot on death
 
 ### Continuous spawning
 No fixed monster/pickup counts — two directors run on game time:

@@ -209,6 +209,13 @@ export class World3D {
   private sun: THREE.DirectionalLight;
   private hemi: THREE.HemisphereLight;
   private muzzle: THREE.PointLight;
+  // Campaign goal beacon (reach objectives): additive light shaft + ring + gem
+  private beaconGroup: THREE.Group = new THREE.Group();
+  private beaconBeam!: THREE.Mesh;
+  private beaconRing!: THREE.Mesh;
+  private beaconGem!: THREE.Mesh;
+  private beaconBeamMat!: THREE.MeshBasicMaterial;
+  private beaconRingMat!: THREE.MeshBasicMaterial;
   // Weather (P2 #12): rain streaks around the camera + storm grading +
   // lightning. `wet` fades 0..1 toward the target so rain never pops in.
   private weather = 0;
@@ -222,6 +229,12 @@ export class World3D {
   private flashT = 0;
   private nextFlashT = 10;
   private lastRenderT = -1;
+  // Smoothed ground-follow height for the camera (keeps walking over hills
+  // from jolting the view while jumps still track jumpZ exactly).
+  private camGroundY = 0;
+  private camInit = false;
+  private camLastX = 0;
+  private camLastY = 0;
   onThunder: (() => void) | null = null; // game wires the delayed boom
 
   private enemySprites: THREE.Sprite[] = [];
@@ -337,6 +350,7 @@ export class World3D {
     this.buildWorld();
     this.buildVegetation();
     this.buildWeather();
+    this.buildBeacon();
 
     // muzzle flash light (parked at the camera each frame)
     this.muzzle = new THREE.PointLight(0xffd890, 0, 9, 1.6);
@@ -1089,10 +1103,73 @@ export class World3D {
     return n;
   }
 
+  // Campaign reach-goal beacon: a tall translucent light column, a ground
+  // ring scaled to the goal radius and a floating gem. Additive blending
+  // lets the bloom pass pick it up from across the map.
+  private buildBeacon() {
+    this.beaconBeamMat = new THREE.MeshBasicMaterial({
+      color: 0xffd24a, transparent: true, opacity: 0.22, depthWrite: false,
+      side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
+    });
+    this.beaconBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.22, 0.55, 9, 12, 1, true), this.beaconBeamMat);
+    this.beaconBeam.position.y = 4.5;
+    this.beaconRingMat = new THREE.MeshBasicMaterial({
+      color: 0xffe878, transparent: true, opacity: 0.8, depthWrite: false,
+      side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
+    });
+    this.beaconRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.55, 0.72, 28), this.beaconRingMat);
+    this.beaconRing.rotation.x = -PI / 2;
+    this.beaconRing.position.y = 0.08;
+    this.beaconGem = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.24, 0),
+      new THREE.MeshBasicMaterial({
+        color: 0xfff2a0, transparent: true, opacity: 0.95,
+        blending: THREE.AdditiveBlending, fog: false,
+      }));
+    this.beaconGem.position.y = 1.5;
+    this.beaconGroup.add(this.beaconBeam, this.beaconRing, this.beaconGem);
+    this.beaconGroup.visible = false;
+    this.scene.add(this.beaconGroup);
+  }
+
   render(p: Player, enemies: Enemy[], projectiles: Projectile[], pickups: Pickup[],
-         particles: Particle[], time: number, remotes: RemoteSprite[]) {
+         particles: Particle[], time: number, remotes: RemoteSprite[],
+         beacon?: { x: number; y: number; r: number } | null) {
+    const prevT = this.lastRenderT;
+    const rdt = prevT < 0 ? 0.016 : Math.max(0, Math.min(0.1, time - prevT));
+    const timeReset = prevT >= 0 && time < prevT;
+    this.lastRenderT = time;
     this.setDayNight((time / DAY_LENGTH) % 1);
-    this.camera.position.set(p.x, EYE + terrainH(p.x, p.y) + p.jumpZ, p.y);
+    if (beacon) {
+      this.beaconGroup.visible = true;
+      this.beaconGroup.position.set(beacon.x, terrainH(beacon.x, beacon.y), beacon.y);
+      const pulse = 0.5 + 0.5 * Math.sin(time * 3.2);
+      this.beaconBeam.scale.set(1 + pulse * 0.18, 1, 1 + pulse * 0.18);
+      this.beaconBeamMat.opacity = 0.16 + 0.14 * pulse;
+      this.beaconRing.scale.setScalar((beacon.r / 0.72) * (1 + pulse * 0.08));
+      this.beaconRingMat.opacity = 0.55 + 0.35 * pulse;
+      this.beaconGem.rotation.y = time * 2.0;
+      this.beaconGem.position.y = 1.5 + Math.sin(time * 2.3) * 0.18;
+    } else {
+      this.beaconGroup.visible = false;
+    }
+    // Follow the terrain smoothly instead of sampling it raw every frame:
+    // hills and the per-cell height mask would otherwise make the view hop.
+    // Teleports/respawns and a fresh run snap immediately; normal steps ease.
+    const gY = terrainH(p.x, p.y);
+    if (!this.camInit || timeReset ||
+        Math.hypot(p.x - this.camLastX, p.y - this.camLastY) > 2) {
+      this.camGroundY = gY;
+      this.camInit = true;
+    } else {
+      const k = 1 - Math.exp(-rdt * 7.5);
+      this.camGroundY += (gY - this.camGroundY) * k;
+    }
+    this.camLastX = p.x;
+    this.camLastY = p.y;
+    this.camera.position.set(p.x, EYE + this.camGroundY + p.jumpZ, p.y);
     this.camera.rotation.y = -p.angle * PI / 180 - PI / 2;
     // pitch is a screen-pixel horizon shift; convert to a look angle
     this.camera.rotation.x = Math.atan(p.pitch * 0.0025367);
@@ -1264,8 +1341,6 @@ export class World3D {
     // grading (gray fog/sky, dim sun, denser fog) and random lightning.
     // setDayNight() above resets the tinted values each frame, so this block
     // modulates on top of the fresh baseline every tick.
-    const rdt = this.lastRenderT < 0 ? 0.016 : Math.min(0.1, time - this.lastRenderT);
-    this.lastRenderT = time;
     this.wet += (this.weather - this.wet) * Math.min(1, rdt * 0.7);
     if (this.weather === 0 && this.wet < 0.005) this.wet = 0;
     const rain = this.rainPts!;

@@ -6,7 +6,7 @@ import type { Game, RemotePlayer } from './game.js';
 import type { Renderer } from './renderer.js';
 import { RENDER_W, RENDER_H, MODE_DM, FRAG_LIMIT,
   ENTITY_DYING } from './types.js';
-import { CHAPTERS, chTitleKey, chGoalKey } from './story.js';
+import { CHAPTERS, chTitleKey, chGoalKey, goalTarget } from './story.js';
 import { t } from './i18n.js';
 
 // i18n keys for the deathmatch round-vote row (mode names)
@@ -15,6 +15,7 @@ const MODE_KEY = ['mode.coop', 'mode.survival', 'mode.dm'];
 // Death / victory / game-over / host-lost overlays. `spec` is the deathmatch
 // spectate target (computed by the camera code in Game.render).
 export function drawEndScreens(g: Game, r: Renderer, spec: RemotePlayer | null) {
+  g.menuRect = null;
   if (g.deathScreen) {
     // Dark red wash over the whole screen
     r.drawTint('rgba(60,0,0,0.55)');
@@ -39,7 +40,15 @@ export function drawEndScreens(g: Game, r: Renderer, spec: RemotePlayer | null) 
         : t('hud.kills') + ' ' + g.player.kills;
       r.drawTextShadow((RENDER_W - r.textWidth(t3, 2)) / 2, RENDER_H / 2 + 28, t3, 0xffd0d0d0, 2);
     } else {
-      const t2 = t('scr.restart');
+      if (g.story.active) {
+        const chLine = t('feed.chapter') + ' ' + (g.story.chapter + 1) + '/' +
+          CHAPTERS.length + ' — ' + t(chTitleKey(g.story.chapter));
+        r.drawTextShadow((RENDER_W - r.textWidth(chLine, 2)) / 2, RENDER_H / 2 - 34,
+          chLine, 0xffffe060, 2);
+      }
+      const t2 = g.story.active
+        ? (g.story.phase === 'goal' ? t('scr.retry.checkpoint') : t('scr.retry.chapter'))
+        : t('scr.restart');
       r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 + 8, t2, 0xffe8e8e8, 2);
       const mins = Math.floor(g.gameTime / 60), secs = Math.floor(g.gameTime % 60);
       const t3 = t('hud.kills') + ' ' + g.player.kills + '  ' + t('hud.time') + ' ' + mins + ':' + String(secs).padStart(2, '0');
@@ -125,6 +134,28 @@ export function drawEndScreens(g: Game, r: Renderer, spec: RemotePlayer | null) 
     const t2 = t('scr.returning');
     r.drawTextShadow((RENDER_W - r.textWidth(t2, 2)) / 2, RENDER_H / 2 + 8, t2, 0xffe8e8e8, 2);
   }
+
+  // Explicit exit-to-menu button on every end screen (tap/click tested in
+  // screenTap; pixel wood/green styling matches the menu chrome).
+  if (g.deathScreen || g.victoryScreen || g.gameOverScreen) {
+    const label = t('scr.menu');
+    const tw = r.textWidth(label, 2);
+    const bw = tw + 32, bh = 25;
+    const bx = Math.round((RENDER_W - bw) / 2), by = RENDER_H - 42;
+    const ctx = r.ctx;
+    ctx.fillStyle = 'rgba(8, 12, 7, 0.88)';
+    ctx.fillRect(bx - 3, by - 3, bw + 6, bh + 6);
+    ctx.fillStyle = '#5a3a1f';
+    ctx.fillRect(bx, by, bw, bh);
+    ctx.fillStyle = '#3f6f2d';
+    ctx.fillRect(bx + 2, by + 2, bw - 4, bh - 4);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.fillRect(bx + 2, by + 2, bw - 4, 2);
+    ctx.fillStyle = '#1c130c';
+    ctx.fillRect(bx, by + bh - 3, bw, 3);
+    r.drawTextShadow(bx + Math.round((bw - tw) / 2), by + 5, label, 0xfff4d0, 2);
+    g.menuRect = { x: bx, y: by, w: bw, h: bh };
+  }
 }
 
 // Single-player campaign HUD: chapter title, current goal + progress and a
@@ -135,21 +166,26 @@ export function drawStoryHud(g: Game, r: Renderer) {
   if (!s.active || g.mpActive) return;
   const ch = CHAPTERS[s.chapter];
   if (!ch) return;
+  const u = r.hudScale();
+  const port = RENDER_W < 480;
   const title = t('feed.chapter') + ' ' + (s.chapter + 1) + '/' + CHAPTERS.length +
     ': ' + t(chTitleKey(s.chapter));
-  const tw = r.textWidth(title, 2);
-  // Portrait phones stack the left HP column below the story plates (game
-  // .ts); landscape keeps them at the top, but a narrow landscape drops
-  // them below the HP column when the centred title would run into it.
-  const port = g.touchDevice && RENDER_W < 480;
-  let top = 3;
-  if (!port) {
-    const x0 = (RENDER_W - tw) / 2 - 5;
-    const hpRight = 10 + r.textWidth('HP ' + Math.max(0, Math.ceil(g.player.health)), 4) + 12;
-    if (x0 < hpRight + 6) top = 48;
+  // Portrait: header sits below the minimap; wide screens: centred top band
+  // between the left HUD column and minimap, with wrapped lines that never
+  // run into either corner.
+  const side = port ? 8 : (RENDER_W < 600 ? 112 : 136);
+  const maxW = Math.max(120, RENDER_W - side * 2);
+  const lineH = 7 * u + 5;
+  const plateH = 7 * u + 6;
+  let y = port ? 52 : 18;
+
+  const titleLines = r.wrapText(title, u, maxW);
+  for (const ln of titleLines) {
+    const lw = r.textWidth(ln, u);
+    r.drawPlate((RENDER_W - lw) / 2 - 5, y, lw + 10, plateH);
+    r.drawTextShadow((RENDER_W - lw) / 2, y + 3, ln, 0xffffe060, u);
+    y += lineH;
   }
-  r.drawPlate((RENDER_W - tw) / 2 - 5, top, tw + 10, 15);
-  r.drawTextShadow((RENDER_W - tw) / 2, top + 4, title, 0xffffe060, 2);
 
   let line = '';
   let frac = -1;
@@ -159,38 +195,35 @@ export function drawStoryHud(g: Game, r: Renderer) {
       line = t('feed.objective') + ' ' + t(chGoalKey(s.chapter, s.goal));
       if (goal.kind === 'survive') {
         const amt = goal.amount ?? 30;
-        frac = Math.min(1, s.progress / amt);
+        frac = MinProgress(s.progress / amt);
         line += '  ' + Math.min(amt, Math.floor(s.progress)) + '/' + amt + 's';
       } else if (goal.kind === 'kill') {
         const amt = goal.amount ?? 10;
-        frac = Math.min(1, s.progress / amt);
+        frac = MinProgress(s.progress / amt);
         line += '  ' + Math.min(amt, s.progress) + '/' + amt;
+      } else if (goal.kind === 'reach') {
+        const tgt = goalTarget(g);
+        if (tgt) {
+          const dist = Math.hypot(tgt.x - g.player.x, tgt.y - g.player.y);
+          line += '  ' + Math.round(dist) + 'm';
+        }
       }
     }
   } else if (s.phase === 'intro') line = t('hud.getready');
   else if (s.phase === 'outro') line = t('scr.chapterdone');
 
   if (line) {
-    // Portrait phones are narrow: wrap long objective labels at a word
-    // boundary instead of letting them clip off both screen edges.
-    const maxW = RENDER_W - 16;
-    let lines = [line];
-    if (r.textWidth(line, 2) > maxW) {
-      const mid = Math.round(line.length / 2);
-      let i = line.indexOf(' ', mid);
-      if (i < 1) i = line.lastIndexOf(' ', mid);
-      if (i > 0) lines = [line.slice(0, i), line.slice(i + 1)];
+    const lines = r.wrapText(line, u, RENDER_W - 32);
+    for (const ln of lines) {
+      const lw = r.textWidth(ln, u);
+      r.drawPlate((RENDER_W - lw) / 2 - 4, y, lw + 8, plateH - 1);
+      r.drawTextShadow((RENDER_W - lw) / 2, y + 3, ln, 0xffe8e8e8, u);
+      y += lineH;
     }
-    lines.forEach((ln, k) => {
-      const lw = r.textWidth(ln, 2);
-      const ly = top + 18 + k * 16;
-      r.drawPlate((RENDER_W - lw) / 2 - 4, ly, lw + 8, 13);
-      r.drawTextShadow((RENDER_W - lw) / 2, ly + 3, ln, 0xffe8e8e8, 2);
-    });
-    r.storyBottom = top + 18 + lines.length * 16;
+    r.storyBottom = y;
     if (frac >= 0) {
       const bw = Math.min(160, RENDER_W - 32), bx = (RENDER_W - bw) / 2,
-        by = r.storyBottom + 3;
+        by = y + 1;
       r.ctx.fillStyle = 'rgba(10,14,20,0.75)';
       r.ctx.fillRect(bx - 1, by - 1, bw + 2, 6);
       r.ctx.fillStyle = 'rgba(255,210,64,0.95)';
@@ -198,7 +231,7 @@ export function drawStoryHud(g: Game, r: Renderer) {
       r.storyBottom = by + 6;
     }
   } else {
-    r.storyBottom = top + 15;
+    r.storyBottom = y;
   }
 
   // Boss health bar (named + wide)
@@ -207,10 +240,10 @@ export function drawStoryHud(g: Game, r: Renderer) {
     if (b && b.inPlay && b.state < ENTITY_DYING) {
       const goal = s.phase === 'goal' ? ch.goals[s.goal] : null;
       const name = goal?.bossName ?? 'BOSS';
-      const nw = r.textWidth(name, 2);
+      const nw = r.textWidth(name, u);
       const by = r.storyBottom > 0 ? r.storyBottom + 8 : 52;
-      r.drawTextShadow((RENDER_W - nw) / 2, by, name, 0xffff6040, 2);
-      const bw = 220, bx = (RENDER_W - bw) / 2, barY = by + 16;
+      r.drawTextShadow((RENDER_W - nw) / 2, by, name, 0xffff6040, u);
+      const bw = Math.min(220, RENDER_W - 40), bx = (RENDER_W - bw) / 2, barY = by + 7 * u + 5;
       r.ctx.fillStyle = 'rgba(8,4,4,0.80)';
       r.ctx.fillRect(bx - 1, barY - 1, bw + 2, 9);
       const bf = Math.max(0, Math.min(1, b.health / Math.max(1, b.maxHealth)));
@@ -220,27 +253,33 @@ export function drawStoryHud(g: Game, r: Renderer) {
   }
 }
 
-// Recent event feed, top-left under the HP bar
+function MinProgress(v: number) { return Math.max(0, Math.min(1, v)); }
+
+// Recent event feed, below the HUD column / story plates, wrapped so long
+// narration never clips off narrow phone screens or overlaps the top bars.
 export function drawMessages(g: Game, r: Renderer) {
-  // Portrait phones stack the left column lower (rotate banner + story
-  // plates), so the feed starts below the HUD column instead of on top of it.
-  const port = g.touchDevice && RENDER_W < 480;
-  let y = port ? r.hudColBottom + 12 : 88;
+  const u = r.hudScale();
+  const lineH = 7 * u + 3;
+  let y = Math.max(r.hudColBottom, r.storyBottom) + 8;
   for (const m of g.messages) {
-    r.drawTextShadow(16, y, m.text, m.color, 2);
-    y += 20;
+    for (const ln of r.wrapText(m.text, u, RENDER_W - 32)) {
+      r.drawTextShadow(16, y, ln, m.color, u);
+      y += lineH;
+    }
+    y += 2;
   }
 }
 
 // Roster of everyone in the session (below the minimap, MP only):
 // co-op shows HP, deathmatch shows the frag scoreboard.
 export function drawPlayerList(g: Game, r: Renderer) {
+  const u = r.hudScale();
   let y = 56;
   const dm = g.mpMode === MODE_DM;
   const row = (name: string, val: string | number, color: number) => {
     const t = name + ' ' + val;
-    r.drawTextShadow(RENDER_W - 12 - r.textWidth(t, 2), y, t, color, 2);
-    y += 14;
+    r.drawTextShadow(RENDER_W - 12 - r.textWidth(t, u), y, t, color, u);
+    y += 7 * u + 4;
   };
   const self = g.player;
   row(g.myName, dm ? self.frags + 'f' : Math.max(0, Math.round(self.health)), 0xff40e0e0);

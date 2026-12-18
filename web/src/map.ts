@@ -364,9 +364,19 @@ function vnoise(x: number, y: number, lattice: number, seed: number): number {
 export function terrainH(x: number, y: number): number {
   const n = (vnoise(x, y, 10, 0x7E91) - 0.5)
           + (vnoise(x + 3.7, y + 9.1, 4.5, 0x3C41) - 0.5) * 0.45;
-  const gx = Math.max(0, Math.min(MAP_W - 1, Math.floor(x)));
-  const gy = Math.max(0, Math.min(MAP_H - 1, Math.floor(y)));
-  return n * H_AMP * H_MASK[gy * MAP_W + gx];
+  // Bilinear mask lookup keeps the height field continuous across cell
+  // borders (nearest-cell sampling made the ground pop at every grid line).
+  const fx = Math.floor(x), fy = Math.floor(y);
+  const x0 = Math.max(0, Math.min(MAP_W - 1, fx));
+  const y0 = Math.max(0, Math.min(MAP_H - 1, fy));
+  const x1 = Math.min(MAP_W - 1, x0 + 1);
+  const y1 = Math.min(MAP_H - 1, y0 + 1);
+  const tx = Math.max(0, Math.min(1, x - fx));
+  const ty = Math.max(0, Math.min(1, y - fy));
+  const m0 = H_MASK[y0 * MAP_W + x0] * (1 - tx) + H_MASK[y0 * MAP_W + x1] * tx;
+  const m1 = H_MASK[y1 * MAP_W + x0] * (1 - tx) + H_MASK[y1 * MAP_W + x1] * tx;
+  const m = m0 * (1 - ty) + m1 * ty;
+  return n * H_AMP * m;
 }
 
 function buildHeightMask(g: Grid) {
@@ -395,7 +405,7 @@ function buildHeightMask(g: Grid) {
     for (let x = 0; x < MAP_W; x++) {
       let m = Math.max(0, Math.min(1, (dist[y * MAP_W + x] - 1) / 3));
       const ds = Math.hypot(x - sx, y - sy);
-      m = Math.min(m, Math.max(0, Math.min(1, (ds - 1.5) / 2.5)));
+      m = Math.min(m, Math.max(0, Math.min(1, (ds - 2.5) / 2.5)));
       H_MASK[y * MAP_W + x] = m;
     }
 }

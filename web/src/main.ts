@@ -112,6 +112,7 @@ const startGame = (campaign = false) => {
   overlay.style.display = 'none';
   document.body.classList.add('playing');
   game.unlockAudio(); // mobile: AudioContext needs a user gesture
+  hadPointerLock = false;
   grabPointerLock();
   // phones: drop the browser bar for the whole run (this click is a user
   // gesture, so the request is allowed); desktop toggles via menu button / F
@@ -335,7 +336,9 @@ const quitToMenu = () => {
   overlay.style.display = 'flex';
   showView('main');
   startedFromOverlay = false;
+  hadPointerLock = false;
   keys.clear();
+  try { document.exitPointerLock?.(); } catch { /* not locked */ }
   applyLang(); // campaign / best lines for the menu
 };
 $('btn-quit-menu').addEventListener('click', quitToMenu);
@@ -384,11 +387,12 @@ const applyLang = () => {
   refreshBestLine();
   $('campaign-line').textContent = campaignSummary();
 };
-for (const id of ['btn-lang', 'btn-lang2', 'btn-lang3'])
-  $(id).addEventListener('click', () => {
-    setLang(getLang() === 'en' ? 'pl' : 'en');
-    applyLang();
-  });
+// Language switch lives in the main menu (PL/EN toggle updates every
+// data-i18n node, the canvas HUD strings and the campaign/best lines).
+$('btn-lang').addEventListener('click', () => {
+  setLang(getLang() === 'en' ? 'pl' : 'en');
+  applyLang();
+});
 applyLang();
 (window as any).campaignSummary = campaignSummary;
 
@@ -568,7 +572,7 @@ document.addEventListener('mousemove', (e) => {
   game.onMouseMove(e.movementX, e.movementY);
 });
 
-// Shoot: left mouse button or Space
+// Shoot: left mouse button or the fire key (Ctrl by default)
 document.addEventListener('mousedown', (e) => {
   if (document.pointerLockElement !== canvas) return;
   if (e.button === 0) game.shoot();
@@ -616,7 +620,7 @@ window.addEventListener('keydown', (e) => {
     if (game.started) game.togglePause();
     return;
   }
-  game.handleKey(e.key, true);
+  game.handleKey(e.key, true, e.code);
 });
 
 // Invite link landing (?room=CODE): jump straight to the join screen with
@@ -633,10 +637,11 @@ window.addEventListener('keydown', (e) => {
 }
 
 // Click to (re)acquire pointer lock (desktop only); on end screens a click
-// confirms the screen action (restart / new round) like a touch tap does.
-canvas.addEventListener('click', () => {
+// confirms the screen action (restart / new round / MAIN MENU button) like a
+// touch tap does.
+canvas.addEventListener('click', (e) => {
   if (game.deathScreen || game.victoryScreen || game.gameOverScreen) {
-    game.screenAction();
+    game.screenTap(e.clientX, e.clientY);
     return;
   }
   if (game.started && document.pointerLockElement !== canvas) grabPointerLock();
@@ -644,14 +649,25 @@ canvas.addEventListener('click', () => {
 
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
-// Esc releases the pointer lock (browser behaviour): treat losing the lock
-// as a pause so the game never runs "headless", and re-locking resumes it.
+// Esc releases the pointer lock (browser behaviour): treat losing an
+// acquired lock as a pause so the game never runs "headless", and re-locking
+// resumes it. A failed initial request also emits a null pointerlockchange
+// in some browsers/headless runs — that must not pause a just-started game,
+// so only a lock we actually held counts as "lost".
+let hadPointerLock = false;
 document.addEventListener('pointerlockchange', () => {
-  if (isTouch || !game.started || game.deathScreen || game.victoryScreen) return;
-  if (document.pointerLockElement === canvas) {
+  const locked = document.pointerLockElement === canvas;
+  if (isTouch || !game.started || game.deathScreen || game.victoryScreen) {
+    hadPointerLock = locked;
+    return;
+  }
+  if (locked) {
+    hadPointerLock = true;
     if (game.isPaused) game.togglePause();
-  } else if (!game.isPaused) {
-    game.togglePause();
+  } else {
+    const lost = hadPointerLock;
+    hadPointerLock = false;
+    if (lost && !game.isPaused) game.togglePause();
   }
 });
 
@@ -664,3 +680,38 @@ const autoPause = () => {
 };
 window.addEventListener('blur', autoPause);
 document.addEventListener('visibilitychange', () => { if (document.hidden) autoPause(); });
+
+// Android hardware/gesture Back: context-aware navigation instead of killing
+// the app mid-run. MainActivity calls this through evaluateJavascript and
+// closes the app only when it returns 'exit' (on the main menu).
+(window as any).__androidBack = (): string => {
+  if (settingsPop.style.display !== 'none') {
+    closeSettings();
+    return 'handled';
+  }
+  if (pauseMenu.style.display !== 'none') {
+    if (game.isPaused) game.togglePause();
+    return 'handled';
+  }
+  if (overlay.style.display !== 'none') {
+    const visible = Object.keys(views).find(k => views[k].style.display !== 'none');
+    if (visible && visible !== 'main') {
+      if (visible === 'room-host' || visible === 'room-join' || visible === 'host' || visible === 'join') {
+        if (visible === 'room-host' || visible === 'room-join') { net?.close(); net = null; }
+      }
+      showView('mp');
+      if (visible === 'mp') showView('main');
+      return 'handled';
+    }
+    return 'exit';
+  }
+  if (game.deathScreen || game.victoryScreen || game.gameOverScreen) {
+    quitToMenu();
+    return 'handled';
+  }
+  if (game.started) {
+    game.togglePause();
+    return 'handled';
+  }
+  return 'exit';
+};

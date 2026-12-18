@@ -30,6 +30,7 @@ export class Enemy {
   wanderX = 0; wanderY = 0; // idle drift target (near the player, never in a wall)
   stuckT = 0;              // how long we've been trying to move without moving
   knX = 0; knY = 0; knT = 0; // hit knockback: velocity + remaining time
+  lavaBurnT = 0;             // ground-melt burn cadence (host/SP side)
 
   reset(x: number, y: number, type: number) {
     this.x = x; this.y = y; this.type = type;
@@ -46,6 +47,7 @@ export class Enemy {
     this.targetX = x; this.targetY = y;
     this.inPlay = true; this.alerted = false; this.alertNotified = false;
     this.wanderT = 0; this.wanderX = x; this.wanderY = y; this.stuckT = 0;
+    this.lavaBurnT = 0;
   }
 
   // Return the slot to the pool (wave system recycles it)
@@ -53,6 +55,7 @@ export class Enemy {
     this.inPlay = false;
     this.state = ENTITY_DEAD;
     this.health = 0;
+    this.lavaBurnT = 0;
   }
 
   isRanged(): boolean { return this.attackRange > 2.0; }
@@ -112,7 +115,8 @@ export class Enemy {
 
   isDead(): boolean { return this.state === ENTITY_DEAD; }
 
-  update(dt: number, player: Player) {
+  update(dt: number, player: Player,
+         onMelee?: (dmg: number, fromX: number, fromY: number) => void) {
     if (this.state === ENTITY_DEAD) return;
     if (this.hitFlash > 0) this.hitFlash -= dt;
 
@@ -151,9 +155,12 @@ export class Enemy {
           if (ranged) {
             this.fireRequest = true; // game spawns the fireball toward the player
           } else {
-            // Melee release (takeHit respects i-frames; source pos = knockback)
-            player.takeHit(this.damage * this.dmgMul, this.x, this.y);
-            this.damageDealt = Math.floor(this.damage * this.dmgMul);
+            // Melee release: the owner (Game) routes local-player hits
+            // through damagePlayer so crystal invulnerability still applies.
+            const hitDmg = this.damage * this.dmgMul;
+            if (onMelee) onMelee(hitDmg, this.x, this.y);
+            else player.takeHit(hitDmg, this.x, this.y);
+            this.damageDealt = Math.floor(hitDmg);
           }
         }
       } else if (dist <= this.attackRange && this.attackCooldown <= 0) {

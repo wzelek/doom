@@ -35,7 +35,7 @@ import { settings } from './settings.js';
 import { readGamepad } from './gamepad.js';
 import type { PadInput } from './gamepad.js';
 import {
-  newStoryState, startCampaign, updateStory, retryChapter,
+  newStoryState, startCampaign, updateStory, retryChapter, goalTarget,
 } from './story.js';
 import type { StoryState } from './story.js';
 
@@ -51,6 +51,7 @@ export class RemotePlayer {
   id: number; name: string;
   x = PLAYER_START.x; y = PLAYER_START.y; angle = 0;
   jz = 0;                     // hop height (client-reported, rendered by peers)
+  lavaBurnT = 0;              // host-side melt burn cadence for this peer
   hp = 100; alive = true; weapon = WEAPON_PISTOL;
   frags = 0; deaths = 0;       // deathmatch scoreboard
   lastHitBy = 0;               // id of the last player that hurt this one
@@ -162,9 +163,18 @@ export class Game {
   votes: number[] = [];              // by player id: 1..3 pick
   myVote = 0;                        // 0 = no pick yet
   voteRects: { x: number; y: number; w: number; h: number; m: number }[] = [];
+  // End-screen "MAIN MENU" button rect in render space (drawn by screens.ts,
+  // hit-tested by screenTap / mouse click).
+  menuRect: { x: number; y: number; w: number; h: number } | null = null;
   private canvasEl: HTMLCanvasElement | null = null; // HUD canvas (tap mapping)
 
-  togglePause() { this.paused = !this.paused; this.onPauseChange?.(this.paused); }
+  togglePause() {
+    // Escape / P / menu button on the main menu must never open the in-game
+    // pause overlay — there is no run to pause yet.
+    if (!this.started) return;
+    this.paused = !this.paused;
+    this.onPauseChange?.(this.paused);
+  }
   get isPaused() { return this.paused; }
   // UI hook: main.ts shows the in-game menu (resume / settings) when the
   // game pauses and hides it on resume, whatever paused the game
@@ -189,7 +199,10 @@ export class Game {
     this.gameActive = false;
     this.started = false; // the loop idles until the next start
     this.messages.length = 0;
-    this.onQuitToMenu?.();
+    this.menuRect = null;
+    // NOTE: the UI shell that shows the main menu is wired via
+    // onQuitToMenu and calls this method; do not callback from here or the
+    // two handlers recurse forever.
   }
 
   unlockAudio() { this.soundManager.resume(); }
@@ -332,6 +345,9 @@ export class Game {
     this.coins = 0; this.diamonds = 0; this.novaCharges = 0; this.invulnTimer = 0;
     this.paused = false;
     this.gameActive = true;
+    this.gameTime = 0;
+    this.lavaBurnT = 0;
+    this.lastStepBucket = 0;
     this.wave = 0;
     this.waveState = 'intermission';
     this.waveTimer = 4;
@@ -414,9 +430,11 @@ export class Game {
     const pt = this.pickRespawnPoint();
     p.x = pt.x; p.y = pt.y;
     p.vx = 0; p.vy = 0;
+    p.jumpZ = 0; p.jumpVZ = 0; p.grounded = true;
     p.health = p.maxHealth;
     p.hurtTimer = 0;
     p.kills = 0;
+    this.lavaBurnT = 0;
     this.lastHitBy = 0;
     this.killerName = '';
     this.deathScreen = false;
@@ -462,7 +480,13 @@ export class Game {
       if (this.mpActive) this.mpNewGame(); else this.resetGame();
       return;
     }
-    if (!this.mpActive) { this.resetGame(); return; }
+    if (!this.mpActive) {
+      // Campaign death / final victory resume through the chapter state
+      // machine (checkpoint retry or fresh campaign), not a blank horde run.
+      if (this.story.active) retryChapter(this);
+      else this.resetGame();
+      return;
+    }
     if (this.victoryScreen) this.mpNewGame();
     else if (this.deathScreen) this.respawn();
   }
@@ -482,6 +506,7 @@ export class Game {
     // fresh scoreboard for everyone; deathmatch also re-spreads the players
     for (const r of this.remotes) {
       r.frags = 0; r.deaths = 0; r.hp = 100; r.alive = true; r.lastHitBy = 0;
+      r.lavaBurnT = 0; r.pendingHits.length = 0;
     }
     this.player.frags = 0; this.player.deaths = 0;
     if (this.mpMode === MODE_DM) {
@@ -512,30 +537,35 @@ export class Game {
     this.world?.relayout();
   }
 
-  handleKey(key: string, down: boolean) {
+  handleKey(key: string, down: boolean, code?: string) {
     if (!down) return;
-    if (key === 'Escape') {
-      // End screens: ESC finishes the run and returns to the menu; in play
-      // it opens the in-game menu (resume / settings / quit).
-      if (this.deathScreen || this.victoryScreen || this.gameOverScreen)
+    // End screens: Enter/R triggers the primary action (retry/respawn/play
+    // again), M/Esc exits to the main menu. DM victory keeps 1/2/3 voting.
+    if (this.deathScreen || this.victoryScreen || this.gameOverScreen) {
+      if (key === 'Escape' || key === 'm' || key === 'M') {
         this.onQuitToMenu?.();
-      else
-        this.togglePause();
+      } else if (this.victoryScreen && this.mpActive && this.mpMode === MODE_DM &&
+          (key === '1' || key === '2' || key === '3')) {
+        this.castVote(+key);
+      } else if (key === 'Enter' || key === 'r' || key === 'R') {
+        this.screenAction();
+      }
       return;
     }
-    if (key === settings.keybinds.jump && this.gameActive && !this.paused &&
+    // Main menu: no gameplay hotkeys (Escape must not toggle pause/quit).
+    if (!this.started) return;
+    if (key === 'Escape') {
+      this.togglePause();
+      return;
+    }
+    if ((key === settings.keybinds.jump || code === settings.keybinds.jump) &&
+        this.gameActive && !this.paused &&
         !this.deathScreen && !this.victoryScreen) {
       this.player.tryJump();
       return;
     }
     if (key === 'p' || key === 'P') {
       this.togglePause();
-      return;
-    }
-    // DM victory vote: 1/2/3 pick the next round's mode (P1 #9)
-    if (this.victoryScreen && this.mpActive && this.mpMode === MODE_DM &&
-        (key === '1' || key === '2' || key === '3')) {
-      this.castVote(+key);
       return;
     }
     if (!this.paused && this.gameActive && !this.deathScreen && !this.victoryScreen) {
@@ -682,6 +712,9 @@ export class Game {
   // multiplayer, a damage event broadcast so every peer sees the same HP.
 
   damagePlayer(dmg: number, fromX?: number, fromY?: number, byId = 0) {
+    // Story outro is a cutscene beat: the chapter is already cleared, so
+    // stray fire / melt must never kill the player and force a replay.
+    if (!this.mpActive && this.story.active && this.story.phase === 'outro') return;
     if (this.invulnTimer > 0) return; // pink crystal shield: nothing lands
     if (byId) this.lastHitBy = byId;
     const before = this.player.health;
@@ -1031,15 +1064,16 @@ export class Game {
     // positional audio listener: world sounds pan/attenuate from here
     this.soundManager.setListener(this.player.x, this.player.y, this.player.angle);
 
-    // Ground lava burns whoever stands in it (environmental damage is local
-    // per peer; enemies burn on the host/SP side only, they are simulated
-    // there). Leaving the melt resets the burn cadence.
-    if (!this.deathScreen && !this.victoryScreen &&
+    // Ground lava burns whoever stands in it. Local-player burn is
+    // authoritative on the host/SP (host also burns remotes below and sends
+    // phit); enemies burn on the host/SP only, in discrete 20 dmg / 0.5 s
+    // chunks so MP doesn't broadcast a damage event every single frame.
+    if ((!this.mpActive || this.mpHost) && !this.deathScreen && !this.victoryScreen &&
         lavaAt(this.player.x, this.player.y)) {
       this.lavaBurnT -= dt;
       if (this.lavaBurnT <= 0) {
         this.lavaBurnT = 0.5;
-        this.damagePlayer(12, this.player.x, this.player.y, 0);
+        this.damagePlayer(12);
       }
     } else {
       this.lavaBurnT = 0;
@@ -1047,8 +1081,15 @@ export class Game {
     if (!this.mpActive || this.mpHost) {
       for (let i = 0; i < this.enemies.length; i++) {
         const e = this.enemies[i];
-        if (e.inPlay && e.state < ENTITY_DYING && lavaAt(e.x, e.y))
-          applyEnemyDamage(this, i, 40 * dt, 0);
+        if (e.inPlay && e.state < ENTITY_DYING && lavaAt(e.x, e.y)) {
+          e.lavaBurnT -= dt;
+          if (e.lavaBurnT <= 0) {
+            e.lavaBurnT = 0.5;
+            applyEnemyDamage(this, i, 20, 0, e.x, e.y);
+          }
+        } else {
+          e.lavaBurnT = 0;
+        }
       }
     }
 
@@ -1125,17 +1166,22 @@ export class Game {
         }
       }
       const hp0 = this.player.health;
-      e.update(dt, best as unknown as Player);
+      if (best === this.player) {
+        // Route local melee through damagePlayer so crystal invulnerability
+        // (invulnTimer) and hurt feedback apply exactly like ranged damage.
+        e.update(dt, best, (dmg, fx, fy) => this.damagePlayer(dmg, fx, fy));
+      } else {
+        e.update(dt, best as unknown as Player);
+      }
       // Melee swing release (entities.ts stamps damageDealt): consume it here —
       // growl from the attacker's position, plus the pain response when it
-      // actually hurt us (i-frames can absorb the hit; the swing stays audible)
+      // actually hurt us (i-frames/invuln can absorb the hit; the swing stays
+      // audible). Local hits that landed already played their sounds/shake
+      // inside damagePlayer, so only add the whiff sound when nothing landed.
       if (e.damageDealt > 0) {
         e.damageDealt = 0;
-        this.soundManager.playEnemyAttackAt(e.x, e.y);
-        if (best === this.player && this.player.health < hp0) {
-          this.soundManager.playHurt();
-          this.shakeTimer = 0.15; this.shakeMag = 1.8;
-        }
+        if (!(best === this.player && this.player.health < hp0))
+          this.soundManager.playEnemyAttackAt(e.x, e.y);
       }
       if (e.state === ENTITY_WALKING || e.state === ENTITY_ATTACKING) {
         // Remember the last known target position (fireball aim, pursuit)
@@ -1182,10 +1228,19 @@ export class Game {
     // Pickup director: weapons/meds/ammo keep flowing in, pace ramps with time
     if (!this.gameOverScreen) this.updatePickupDirector(dt);
 
-    // Host: broadcast melee/PvP damage landed on remote players; the host is
-    // authoritative for their HP, so it also detects their death here.
+    // Host: authoritative melt burn for remote players + broadcast melee/PvP/
+    // lava damage landed on them; the host owns their HP and detects death.
     if (this.mpActive && this.mpHost) {
       for (const r of this.remotes) {
+        if (r.alive && lavaAt(r.x, r.y)) {
+          r.lavaBurnT -= dt;
+          if (r.lavaBurnT <= 0) {
+            r.lavaBurnT = 0.5;
+            r.takeHit(12);
+          }
+        } else {
+          r.lavaBurnT = 0;
+        }
         for (const h of r.pendingHits)
           this.net!.send({ t: 'phit', p: r.id, amt: h.amt, by: h.by, x: h.x, y: h.y });
         r.pendingHits.length = 0;
@@ -1337,6 +1392,7 @@ export class Game {
     r.alive = false;
     r.hp = 0;
     r.deaths++;
+    r.lavaBurnT = 0;
     if (this.mpMode === MODE_DM) {
       const kn = killerId > 0 ? this.playerName(killerId) : '';
       if (killerId > 0 && killerId !== r.id) {
@@ -1405,13 +1461,23 @@ export class Game {
     });
   }
 
-  // Tap routing on end screens: inside a vote option = vote, else = the
-  // classic screen action (new round / respawn). Maps CSS px -> render px.
+  // Tap routing on end screens: the MAIN MENU button exits to the menu,
+  // inside a DM vote option casts a vote, else = the classic screen action
+  // (new round / respawn / retry). Maps CSS px -> render px.
   screenTap(cx: number, cy: number) {
-    if (this.victoryScreen && this.mpActive && this.mpMode === MODE_DM && this.canvasEl) {
+    let rx = 0, ry = 0;
+    if (this.canvasEl) {
       const rect = this.canvasEl.getBoundingClientRect();
-      const rx = (cx - rect.left) / rect.width * RENDER_W;
-      const ry = (cy - rect.top) / rect.height * RENDER_H;
+      rx = (cx - rect.left) / rect.width * RENDER_W;
+      ry = (cy - rect.top) / rect.height * RENDER_H;
+    }
+    if (this.menuRect &&
+        rx >= this.menuRect.x && rx <= this.menuRect.x + this.menuRect.w &&
+        ry >= this.menuRect.y && ry <= this.menuRect.y + this.menuRect.h) {
+      this.onQuitToMenu?.();
+      return;
+    }
+    if (this.victoryScreen && this.mpActive && this.mpMode === MODE_DM && this.canvasEl) {
       for (const vr of this.voteRects) {
         if (rx >= vr.x && rx <= vr.x + vr.w && ry >= vr.y && ry <= vr.y + vr.h) {
           this.castVote(vr.m);
@@ -1586,8 +1652,9 @@ export class Game {
     }
 
     // 3D world -> WebGL canvas (three.js scene)
+    const goalTgt = goalTarget(this);
     this.world!.render(cam, this.enemies, this.projectiles, this.pickups,
-      this.particles, this.gameTime, remoteSprites);
+      this.particles, this.gameTime, remoteSprites, goalTgt);
 
     // 2D HUD overlay (transparent canvas layered above the world canvas)
     r.beginFrame();
@@ -1598,15 +1665,16 @@ export class Game {
     // Story plates first: the left column stacks below them (portrait) or
     // keeps the classic top-left spot (landscape).
     if (hudStory) drawStoryHud(this, r);
-    const hudColY = hudPort && hudStory ? r.storyBottom + 6 : 10;
+    const hudColY = hudPort && hudStory ? r.storyBottom + 6 : 18;
     if (this.player.weaponTimer > 0.08) {
-      r.drawMuzzleFlash(Math.min(1, (this.player.weaponTimer - 0.08) / 0.07) * 0.16);
+      r.drawMuzzleFlash(Math.min(1, (this.player.weaponTimer - 0.08) / 0.07) * 0.16,
+        this.player.currentWeapon);
     }
     r.drawWeapon(this.player);
     if (this.player.hurtTimer > 0) {
       r.drawDamageFlash(Math.min(1, this.player.hurtTimer / 0.45) * 0.4);
     }
-    r.drawHUD(this.player, this.fps, this.hitMarker,
+    r.drawHUD(this.player, this.hitMarker,
       this.mpActive ? { mode: this.mpMode, wave: this.wave } : undefined,
       this.touchDevice,
       { coins: this.coins, diamonds: this.diamonds, nova: this.novaCharges,
@@ -1627,7 +1695,8 @@ export class Game {
     // Minimap drawn last, so screen tints never dim it
     r.drawMinimap(this.player, this.map,
       this.enemies.filter(e => e.inPlay)
-        .map(e => ({ x: e.x, y: e.y, isDead: e.state === ENTITY_DEAD })));
+        .map(e => ({ x: e.x, y: e.y, isDead: e.state === ENTITY_DEAD })),
+      goalTgt);
   }
 
 

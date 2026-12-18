@@ -68,6 +68,39 @@ console.log('menu:', JSON.stringify({ ...menu, ...afterReload }));
 if (!menuOk) { console.log('FAIL menu: difficulty/best-records checks'); process.exit(1); }
 console.log('PASS menu: difficulty picker + persistence + best-records line');
 
+// main menu: single language switch, PL/EN relabels the UI, and Escape does
+// nothing on the menu (must not toggle pause / open the in-game menu).
+const langMenu = await page.evaluate(() => {
+  const btn = document.getElementById('btn-lang');
+  const out = {
+    langBtns: document.querySelectorAll('.lang-btn').length,
+    oldBtns: !!document.getElementById('btn-lang2') || !!document.getElementById('btn-lang3'),
+    enLabel: btn.textContent,
+    enTitle: document.getElementById('btn-campaign').textContent,
+  };
+  btn.click();
+  out.plLabel = btn.textContent;
+  out.plTitle = document.getElementById('btn-campaign').textContent;
+  out.saved = localStorage.getItem('doomcraft:lang');
+  btn.click();
+  out.backLabel = btn.textContent;
+  out.backTitle = document.getElementById('btn-campaign').textContent;
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape' }));
+  out.paused = window.game.isPaused;
+  out.pauseShown = document.getElementById('pause-menu').style.display !== 'none';
+  out.overlayShown = document.getElementById('overlay').style.display !== 'none';
+  out.started = window.game.started;
+  return out;
+});
+const langOk = langMenu.langBtns === 1 && !langMenu.oldBtns &&
+  langMenu.enLabel === 'LANGUAGE: POLSKI' && langMenu.plLabel === 'JĘZYK: ENGLISH' &&
+  langMenu.enTitle === '▶ CAMPAIGN' && langMenu.plTitle === '▶ KAMPANIA' &&
+  langMenu.saved === 'pl' && langMenu.backLabel === langMenu.enLabel &&
+  langMenu.backTitle === '▶ CAMPAIGN' && !langMenu.paused && !langMenu.pauseShown &&
+  langMenu.overlayShown && !langMenu.started;
+if (!langOk) { console.log('FAIL main menu language/Escape', JSON.stringify(langMenu)); process.exit(1); }
+console.log('PASS main menu: language toggle + Escape ignored', JSON.stringify(langMenu));
+
 // start single player, then pose the camera and render manually
 await page.evaluate(() => {
   document.getElementById('overlay').style.display = 'none';
@@ -141,6 +174,57 @@ if (!pauseMenuOk) {
   process.exit(1);
 }
 console.log('PASS in-game menu', JSON.stringify(menuFlow));
+
+// weapon viewmodels: all 7 procedural 96x64 sprites carry real detail
+const weaponArt = await page.evaluate(() => {
+  const r = window.game.renderer;
+  const out = [];
+  for (let w = 0; w < 7; w++) out.push(r.weaponSpriteStats(w));
+  return out;
+});
+const weaponArtOk = weaponArt.length === 7 &&
+  weaponArt.every((s) => s.opaque > 1200 && s.colors >= 20);
+if (!weaponArtOk) { console.log('FAIL weapon sprites', JSON.stringify(weaponArt)); process.exit(1); }
+console.log('PASS weapon sprite detail', JSON.stringify(weaponArt));
+
+// HUD: no FPS readout, compact scale, lower column, coin/diamond icons
+// (numbers only, no COINS/GEMS words)
+const hudCheck = await page.evaluate(() => {
+  const g = window.game;
+  const r = g.renderer;
+  const oldText = r.drawTextShadow;
+  const oldIcon = r.drawIcon;
+  const texts = [], scales = [];
+  let icons = 0;
+  r.drawTextShadow = function (x, y, text, color, scale) {
+    texts.push(String(text));
+    scales.push(scale ?? 1);
+    return oldText.call(this, x, y, text, color, scale);
+  };
+  r.drawIcon = function (...args) {
+    icons++;
+    return oldIcon.apply(this, args);
+  };
+  g.player.health = 80; g.player.armor = 50;
+  g.coins = 12; g.diamonds = 3; g.novaCharges = 1; g.fps = 137;
+  g.render();
+  r.drawTextShadow = oldText;
+  r.drawIcon = oldIcon;
+  return {
+    icons, maxScale: Math.max(...scales), colTop: r.hudColTop,
+    hasFps: texts.some((s) => /FPS/i.test(s)),
+    hasCoinsWord: texts.some((s) => /COINS/i.test(s)),
+    hasGemsWord: texts.some((s) => /GEMS/i.test(s)),
+    hasCoinCount: texts.includes('12'),
+    hasGemCount: texts.includes('3/5'),
+    hpScale: scales[texts.indexOf('HP 80')] ?? 0,
+  };
+});
+const hudOk = !hudCheck.hasFps && !hudCheck.hasCoinsWord && !hudCheck.hasGemsWord &&
+  hudCheck.hasCoinCount && hudCheck.hasGemCount && hudCheck.icons >= 3 &&
+  hudCheck.colTop >= 18 && hudCheck.maxScale <= 2 && hudCheck.hpScale === 2;
+if (!hudOk) { console.log('FAIL HUD layout/icons', JSON.stringify(hudCheck)); process.exit(1); }
+console.log('PASS HUD compact + lower + no FPS + icon counters', JSON.stringify(hudCheck));
 
 // projectile leak: spent shots (misses into walls, lifetime timeouts, kill
 // hits) must leave no sprite behind — the game filters dead projectiles out
@@ -357,6 +441,79 @@ await page.screenshot({ path: out + '-sun.png' });
 await pose(44.5, 49.8, 90, 0, undefined);
 await page.evaluate(() => window.game.render());
 await page.screenshot({ path: out + '-industrial.png' });
+
+// end screens: explicit MAIN MENU button click hit target + keyboard M/Esc
+// exit, pause ESC resumes (never quits), pause quit button, Android back hook
+const endFlow = await page.evaluate(async () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const g = window.game;
+  const out = {};
+  const atMenu = () =>
+    document.getElementById('overlay').style.display !== 'none' &&
+    document.getElementById('pause-menu').style.display === 'none' &&
+    document.getElementById('view-main').style.display !== 'none' &&
+    !g.started && !document.body.classList.contains('playing');
+  const startAgain = async () => {
+    document.getElementById('btn-sp').click();
+    await sleep(80);
+    return g.started && document.getElementById('overlay').style.display === 'none';
+  };
+
+  // death screen: MAIN MENU rect exists and a canvas click on it exits
+  g.deathScreen = true; g.victoryScreen = false; g.gameOverScreen = false;
+  g.render();
+  const mr = g.menuRect;
+  out.hasMenuRect = !!mr && mr.w > 40 && mr.h >= 20;
+  const cv = document.getElementById('game-canvas').getBoundingClientRect();
+  const rs = window.getRenderSize();
+  const cx = cv.left + (mr.x + mr.w / 2) / rs.w * cv.width;
+  const cy = cv.top + (mr.y + mr.h / 2) / rs.h * cv.height;
+  document.getElementById('game-canvas').dispatchEvent(new MouseEvent('click', {
+    clientX: cx, clientY: cy, bubbles: true,
+  }));
+  out.deathMenuClick = atMenu();
+
+  // victory screen: M key exits to menu
+  out.restart1 = await startAgain();
+  g.victoryScreen = true; g.render();
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'm', code: 'KeyM' }));
+  out.victoryKeyM = atMenu();
+
+  // game-over screen: Escape exits to menu
+  out.restart2 = await startAgain();
+  g.gameOverScreen = true; g.render();
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape' }));
+  out.overKeyEsc = atMenu();
+
+  // pause menu: ESC resumes the run (does not exit to menu); quit button exits
+  out.restart3 = await startAgain();
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyP' }));
+  await sleep(50);
+  out.pauseOpened = g.isPaused && document.getElementById('pause-menu').style.display !== 'none';
+  window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape' }));
+  await sleep(50);
+  out.pauseEscResumes = !g.isPaused &&
+    document.getElementById('pause-menu').style.display === 'none' &&
+    document.getElementById('overlay').style.display === 'none' && g.started;
+  window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyP' }));
+  await sleep(50);
+  document.getElementById('btn-quit-menu').click();
+  out.pauseQuitButton = atMenu();
+
+  // Android hardware back: closes MP subviews, exits app only on main menu
+  document.getElementById('btn-mp').click();
+  out.backMp = window.__androidBack() === 'handled' &&
+    document.getElementById('view-main').style.display !== 'none';
+  out.backExit = window.__androidBack() === 'exit';
+  return out;
+});
+const endFlowOk = endFlow.hasMenuRect && endFlow.deathMenuClick &&
+  endFlow.restart1 && endFlow.victoryKeyM && endFlow.restart2 && endFlow.overKeyEsc &&
+  endFlow.restart3 && endFlow.pauseOpened && endFlow.pauseEscResumes &&
+  endFlow.pauseQuitButton && endFlow.backMp && endFlow.backExit;
+if (!endFlowOk) { console.log('FAIL end-screen/menu flow', JSON.stringify(endFlow)); process.exit(1); }
+console.log('PASS end-screen MAIN MENU click/key + pause quit + Android back',
+  JSON.stringify(endFlow));
 
 await browser.close();
 server.close();

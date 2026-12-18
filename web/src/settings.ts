@@ -22,7 +22,9 @@ export const KEYBIND_LABELS: Record<KeybindAction, string> = {
 export const KEYBINDS_DEFAULT: Keybinds = {
   forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD',
   turnLeft: 'ArrowLeft', turnRight: 'ArrowRight', sprint: 'ShiftLeft',
-  fire: 'Space', nova: 'KeyX', pause: 'KeyP', scoreboard: 'Tab', jump: 'KeyQ',
+  // PC defaults: Space jumps, Ctrl fires (mouse click also fires). Keeping
+  // them distinct avoids a jump/trigger conflict on the same key.
+  fire: 'ControlLeft', nova: 'KeyX', pause: 'KeyP', scoreboard: 'Tab', jump: 'Space',
 };
 
 export interface Settings {
@@ -110,6 +112,11 @@ export function loadSettings(): Settings {
     if (typeof localStorage !== 'undefined') raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) raw = JSON.parse(raw);
   } catch { raw = null; }
+  // Migrate the old untouched defaults (Space = fire, Q = jump) so returning
+  // PC players get Space = jump without losing custom rebinds.
+  if (raw && raw.keybinds && raw.keybinds.fire === 'Space' && raw.keybinds.jump === 'KeyQ') {
+    raw.keybinds = { ...raw.keybinds, fire: 'ControlLeft', jump: 'Space' };
+  }
   Object.assign(settings, sanitizeSettings(raw));
   return settings;
 }

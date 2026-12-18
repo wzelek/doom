@@ -119,6 +119,26 @@ async function main() {
     check('ammo plate clear of touch buttons (portrait)',
       !ov['btn-fire'] && !ov['btn-weapon'] && !ov['btn-menu'], JSON.stringify(ov));
 
+    // HUD stack: on portrait the compact left column starts below the story
+    // plates and ends above the bottom ammo plate (no overlap / no FPS).
+    const portraitHud = await page.evaluate(() => {
+      const g = window.game, r = g.renderer;
+      const prev = { active: g.story.active, phase: g.story.phase, chapter: g.story.chapter };
+      g.story.active = true; g.story.phase = 'intro'; g.story.chapter = 0;
+      g.player.health = 88;
+      g.render();
+      const out = {
+        storyBottom: r.storyBottom, colTop: r.hudColTop, colBottom: r.hudColBottom,
+        ammoY: r.lastAmmoRect.y, renderW: window.getRenderSize().w,
+      };
+      g.story.active = prev.active; g.story.phase = prev.phase; g.story.chapter = prev.chapter;
+      g.render();
+      return out;
+    });
+    check('portrait HUD column sits below story plates, above ammo plate',
+      portraitHud.renderW < 480 && portraitHud.colTop > portraitHud.storyBottom &&
+      portraitHud.colBottom < portraitHud.ammoY, JSON.stringify(portraitHud));
+
     // ---- aspect fix: internal resolution follows the stage shape ----
     const aspectOk = async (vw, vh, label) => {
       const s = await page.evaluate(() => window.getRenderSize());
@@ -189,6 +209,7 @@ async function main() {
     const menuFits = await page.evaluate(async () => {
       const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
       const g = window.game;
+      g.started = true; // pause menu only opens for a live run
       g.togglePause();
       await sleep(120);
       const pm = document.querySelector('#pause-menu > .menu').getBoundingClientRect();
@@ -203,7 +224,9 @@ async function main() {
       document.getElementById('btn-settings-back').click();
       g.togglePause();
       await sleep(80);
-      return { pauseOk, settingsOk, paused: g.isPaused };
+      const paused = g.isPaused;
+      g.started = false; // keep driving the rest of the test manually
+      return { pauseOk, settingsOk, paused };
     });
     check('in-game menu fits landscape viewport',
       menuFits.pauseOk && menuFits.settingsOk, JSON.stringify(menuFits));
@@ -224,6 +247,7 @@ async function main() {
     //    be hijacked into screenTap (the run stays dead, menu stays open)
     await page.evaluate(() => {
       window.game.resetGame();
+      window.game.started = true; // a live run can open the pause menu
       window.game.deathScreen = true;
       window.game.togglePause();
     });
@@ -247,7 +271,11 @@ async function main() {
     await sleep(120);
     await dispatchTouch(LANDSCAPE.width / 2, LANDSCAPE.height / 2);
     await sleep(120);
-    const afterTap = await page.evaluate(() => window.game.deathScreen);
+    const afterTap = await page.evaluate(() => {
+      const dead = window.game.deathScreen;
+      window.game.started = false; // back to manual ticking for the checks below
+      return dead;
+    });
     check('end-screen tap restarts', afterTap === false);
     await page.evaluate(() => window.game.render()); // refresh HUD rects for the new aspect
     ov = await hudOverlap();
@@ -288,6 +316,39 @@ async function main() {
     });
     check('crystal invulnerability blocks damage', inv.hp === 50, JSON.stringify(inv));
     check('damage lands once invulnerability ends', inv.hp2 === 20, JSON.stringify(inv));
+
+    // end-screen MAIN MENU tap target (converted from render space to CSS px)
+    await page.evaluate(() => {
+      const g = window.game;
+      g.resetGame();
+      g.started = true;
+      g.deathScreen = true;
+      g.render();
+    });
+    const menuTap = await page.evaluate(() => {
+      const g = window.game;
+      const mr = g.menuRect;
+      const cv = document.getElementById('game-canvas').getBoundingClientRect();
+      const rs = window.getRenderSize();
+      return {
+        rect: mr,
+        x: cv.x + (mr.x + mr.w / 2) / rs.w * cv.width,
+        y: cv.y + (mr.y + mr.h / 2) / rs.h * cv.height,
+      };
+    });
+    await dispatchTouch(menuTap.x, menuTap.y);
+    await sleep(120);
+    const menuTapRes = await page.evaluate(() => ({
+      overlay: document.getElementById('overlay').style.display !== 'none',
+      viewMain: document.getElementById('view-main').style.display !== 'none',
+      started: window.game.started,
+      death: window.game.deathScreen,
+      playing: document.body.classList.contains('playing'),
+    }));
+    check('end-screen MAIN MENU tap returns to menu',
+      !!menuTap.rect && menuTapRes.overlay && menuTapRes.viewMain &&
+      !menuTapRes.started && !menuTapRes.death && !menuTapRes.playing,
+      JSON.stringify(menuTapRes));
 
     check('no page errors', errors.length === 0, errors.join(' | '));
   } finally {

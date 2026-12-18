@@ -1,10 +1,13 @@
 # Doomcraft — agent handoff
 
-Last updated: 2026-12-16 (pixel-art quality + wall-collision increment).
-Session summary: circle-vs-square wall collision with substepped movement +
-unstick recovery, crisp nearest-mipmap pixel sampling, softer three-octave
-clouds, rotated/varied floor tiles, stronger chisel emboss + contrast tuning,
-new unit + smoke collision checks; all suites green.
+Last updated: 2026-12-18 (UI/HUD/campaign polish + docs increment).
+Session summary: forest-wood pixel menu + single main-menu language switch,
+compact icon HUD (no FPS) with clear phone layout, procedural 96×64 weapon
+viewmodels, campaign loadouts/beacons/retry fixes/end-screen MAIN MENU button,
+Space-jump/Ctrl-fire defaults with migration, authoritative lava burn and
+crystal-invulnerability melee routing, bilinear terrain + smoothed camera,
+pointer-lock/Escape guards, Android context-aware Back, README cleanup (no
+Three.js 3D framing); unit, smoke, mobile and MP suites green.
 
 This document is a starting point for another agent continuing development.
 Read it before touching the code.
@@ -57,11 +60,17 @@ node screenshot.bundle.mjs && rm screenshot.bundle.mjs
 # → web/screenshots/*.png (regenerate whenever visuals change)
 ```
 
-**There are no unit tests** — only the puppeteer E2E suites above. CI runs
-`tsc --noEmit` + build on every push (`.github/workflows/build.yml`, job
-`test`) but does **not** run the E2E suites — they are local-only, so run
-them before pushing. Workflows: `build.yml` (typecheck, web zip, debug APK,
-release), `pages.yml` (deploy on push to `main`), `android.yml` (manual APK).
+Unit tests cover the pure modules without a browser:
+
+```bash
+npm run test:unit                # test/unit.ts bundled by esbuild, runs in Node
+```
+
+Puppeteer E2E suites (`smoke`, `mp`, `dm`, `survival`, `mobile`, `stress`,
+`longrun`) are local-only; CI runs `tsc --noEmit` + build on every push
+(`.github/workflows/build.yml`, job `test`). Workflows: `build.yml`
+(typecheck, web zip, debug APK, release), `pages.yml` (deploy on push to
+`main`), `android.yml` (manual APK).
 
 ## 3. Architecture (web/)
 
@@ -150,6 +159,7 @@ Other messages: `welcome`, `shoot`, `hit`, `pickup`, `pkup`, `dead`, `respawn`,
   `localStorage` and shows on the menu best line.
 - **Bright sky menu**: light glass card over a sky-gradient overlay (sun +
   cloud wisps), light keycaps/buttons; tagline "Chunky pixels. Big guns."
+  (superseded in #46 by forest-wood pixel-art board; single language switch).
 - **Auto-fullscreen on rotation**: touch devices request fullscreen +
   `screen.orientation.lock('landscape')` when rotated to landscape.
 - **Object physics**: crowd separation (`separateEnemies` — overlapping mob
@@ -548,7 +558,7 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     displaced per cell segment and everything ground-bound (camera eye, enemy
     billboards, pickups, projectiles, remotes, all vegetation, shadows) adds
     the local height. Hop physics: `Player.tryJump` (keybind `jump`, default
-    Q; gamepad B; touch JUMP button) arcs at ~0.75 apex under wall height —
+    Q; gamepad B; touch JUMP button; default changed to Space in #40) arcs at ~0.75 apex under wall height —
     `bodyFree` gained a foot-height argument so organic masses (blob `h`
     fields) are hop-able while walls (1) and trunks (1.1) stay solid at any
     point of the arc; projectiles fly at z = 0.4 so shots pass over mounds and
@@ -571,6 +581,90 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     `hitscanFrom` now picks the nearest enemy in the cone and stops (same
     single-target rule for DM players). Gotcha: named-point validation reads
     cell ints, `lavaAt` wants world coords (+0.5).
+39. **Campaign flow, loadouts, beacons and end screens** — single-player
+    death/victory now routes through `retryChapter` instead of
+    `resetGame`, so campaign deaths retry the current goal from its
+    checkpoint (or replay the chapter intro) and final victory restarts the
+    campaign. `startChapter(g, idx, resumeGoal = -1, totalKills = 0)` uses
+    `-1` for a fresh chapter (fixes goal 0 checkpoint being unreachable) and
+    carries `totalKills` across chapters/retries. Later chapters grant
+    loadout weapons/ammo/armor via `chapterLoadout`/`applyChapterLoadout`
+    (radio feed announces new unlocks). Reach goals now render a 3D beacon
+    column/ring/gem (`World3D.buildBeacon`, `goalTarget`) plus minimap marker
+    and distance on the story HUD. Boss spawns recycle the farthest
+    non-boss critter when the pool is full instead of silently skipping;
+    boss goals retry while `bossSlot < 0` and complete if the boss slot is
+    missing/recycled/dying. Story outro is a damage-free cutscene beat.
+    Death/victory/game-over screens draw an explicit **MAIN MENU** button
+    (`g.menuRect`, click/tap hit-tested by `screenTap`), Enter/R remains the
+    primary action, M/Esc exits to menu, DM 1/2/3 voting still works; pause
+    quit is labelled END GAME — MAIN MENU and `quitToMenu` no longer calls
+    back into itself.
+40. **Jump/fire defaults + migration** — PC defaults are now **Space = jump**,
+    **CtrlLeft = fire** (left click also fires); old untouched bindings
+    (Space fire / KeyQ jump) are migrated in `loadSettings`. Jump checks both
+    `key` and `code`; menu help text updated.
+41. **Crystal invulnerability + melee routing** — `Enemy.update` accepts an
+    optional `onMelee` callback; local enemy melee routes through
+    `Game.damagePlayer` so the crystal shield (`invulnTimer`) applies exactly
+    like ranged damage. Sounds/shake only fire from `damagePlayer`; blocked
+    or missed swings still play attack audio.
+42. **Authoritative ground-lava burn** — `lavaBurnT` timers (0.5 s cadence)
+    on local player, enemies and remote players; host/SP burns enemies at
+    20 dmg per tick and remotes at 12 per tick (broadcast via `pendingHits`
+    → `phit`), so clients never double-apply melt damage. Burn timers reset on
+    respawn/new game/respawn snapshots.
+43. **Procedural weapon viewmodels** — new `src/weaponart.ts` paints a 96×64
+    pixel-art viewmodel for all 7 weapons (bevelled metal, wood, sleeves,
+    glowing cores, two-frame muzzle flashes), rendered at 2× on narrow
+    portrait phones and 3× elsewhere with walk bob, recoil kick and tinted
+    flash. `renderer.weaponSpriteStats()` exposes pixel/color coverage for
+    the smoke check.
+44. **Compact HUD redesign** — removed FPS readout. `hudScale()` = 1 on
+    desktop (CSS-upscaled), 2 on phones; HP is `u+1`, stat/ammo `u`; 7×7
+    pixel icons for coin/diamond/nova with number-only counters; ammo plate
+    bottom-centred on touch / right on desktop; kills bottom-left; story HUD
+    wraps lines and stacks below the minimap on portrait; feed starts below
+    the tallest column/story plate; player list scaled. Mobile test checks
+    portrait column order and touch-button clearance; smoke checks icons,
+    no FPS, lower column and sprite detail.
+45. **Camera smoothing + continuous terrain** — `terrainH` now bilinear-
+    interpolates `H_MASK` across cell borders (removes ground pops at grid
+    lines), and the start flat zone ramps out from 2.5 cells. `World3D`
+    damps ground-follow camera height exponentially (`k = 1 - exp(-rdt*7.5)`)
+    while applying `jumpZ` immediately; snaps on first frame, time reset or
+    teleport > 2 units. Unit check asserts border continuity; `rdt` is now
+    computed at the start of `render`.
+46. **Forest-wood menu, single language switch, Escape/pointer-lock guards** —
+    `index.html` CSS redone as dark forest backdrop + pixel grid + leaf
+    corners + wooden plank board + green/gold pixel buttons and parchment
+    keycaps; old pause-title blue override fixed. Only `#btn-lang` remains
+    (main menu only; `btn.lang` = `LANGUAGE: POLSKI` / `JĘZYK: ENGLISH`);
+    pause/settings no longer duplicate it. `togglePause` no-ops while
+    `!started`; `handleKey` handles end screens first (Enter/R action,
+    M/Esc menu, DM votes) then returns early on the main menu, so Esc/P are
+    inert there. Pointer-lock auto-pause only triggers after a lock was
+    actually acquired (and `hadPointerLock` resets on start/quit), so a
+    failed initial request or queued unlock event cannot pause a fresh run.
+    Polish i18n typos fixed (niekończąca, OSIĄGNIĘTA, checkpoints, itp.).
+47. **Android context-aware Back + sync** — `MainActivity.onBackPressed`
+    calls `window.__androidBack()` and only exits when it returns `exit`.
+    The hook closes settings/pause, backs out of MP subviews, sends end
+    screens to the main menu, pauses a running match, and exits only on the
+    main menu. `npx cap sync android` + `./gradlew assembleDebug` verified;
+    APK version bumped in `android/app/build.gradle`.
+48. **README cleanup** — removed the old “3D FPS (Three.js web + Android)” /
+    “Three.js 3D rendering” framing from `README.md` and `web/README.md`;
+    refreshed features, controls, HUD, campaign/language/Android sections,
+    project structure, renderer pipeline, procedural-texture notes and test
+    commands to match the current build.
+49. **Test coverage added** — unit checks for keybind defaults/sanitizing,
+    chapter loadouts/totalKills carry-over/retry, reach-goal beacon,
+    boss-slot recovery, terrain border continuity and melee callback routing;
+    smoke checks for language toggle + inert menu Escape, weapon sprite
+    coverage, HUD icons/no-FPS, end-screen MAIN MENU click/keyboard/pause
+    flows and Android back; mobile checks for portrait HUD stacking, touch
+    MAIN MENU tap and crystal invulnerability.
 
 ## 6. Conventions & gotchas
 

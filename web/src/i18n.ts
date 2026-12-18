@@ -33,7 +33,7 @@ const DICT: Record<string, [string, string]> = {
   'diff.nightmare': ['NIGHTMARE', 'KOSZMAR'],
   'btn.fs': ['FULLSCREEN', 'PEŁNY EKRAN'],
   'btn.settings': ['SETTINGS', 'USTAWIENIA'],
-  'btn.lang': ['POLSKI', 'ENGLISH'],
+  'btn.lang': ['LANGUAGE: POLSKI', 'JĘZYK: ENGLISH'],
   'back': ['◀ BACK', '◀ WRÓĆ'],
   // ---- multiplayer views ----
   'mp.name': ['YOUR NAME:', 'TWOJA NAZWA:'],
@@ -48,14 +48,14 @@ const DICT: Record<string, [string, string]> = {
   'mp.foot': [
     'CO-OP: endless horde together · SURVIVAL: wave attacks · ' +
     'DEATHMATCH: players vs players (first to 15 frags).',
-    'KOOPERACJA: bezkocna horda razem · PRZETRWANIE: fale ataków · ' +
+    'KOOPERACJA: niekończąca się horda razem · PRZETRWANIE: fale ataków · ' +
     'DEATHMATCH: gracze vs gracze (pierwszy do 15 fragów).',
   ],
   'mp.foot2': [
     'Up to 8 players over the internet — no LAN needed.',
     'Do 8 graczy przez internet — LAN nie jest potrzebny.',
   ],
-  'mp.sharecode': ['SHARE THIS ROOM CODE:', 'KOD TEJ POKOJU:'],
+  'mp.sharecode': ['SHARE THIS ROOM CODE:', 'KOD TEGO POKOJU:'],
   'mp.copycode': ['COPY CODE', 'KOPIUJ KOD'],
   'mp.invite': ['COPY INVITE LINK', 'KOPIUJ LINK ZAPROSZENIA'],
   'mp.sharenote': [
@@ -130,7 +130,7 @@ const DICT: Record<string, [string, string]> = {
   // ---- pause menu ----
   'pause.title': ['PAUSED', 'PAUZA'],
   'pause.resume': ['▶ RESUME', '▶ WRÓĆ DO GRY'],
-  'pause.quit': ['END GAME / MENU', 'KONIEC GRY / MENU'],
+  'pause.quit': ['END GAME — MAIN MENU', 'ZAKOŃCZ GRĘ — MENU GŁÓWNE'],
   'pause.foot': ['Settings apply to the current run immediately.',
     'Ustawienia działają od razu w bieżącej grze.'],
   // ---- HUD ----
@@ -165,6 +165,11 @@ const DICT: Record<string, [string, string]> = {
   'scr.respawning': ['RESPAWNING IN', 'ODRODZENIE ZA'],
   'scr.now': ['NOW', 'TERAZ'],
   'scr.restart': ['CLICK OR TAP TO RESTART', 'KLIKNIJ LUB DOTKNIJ: OD NOWA'],
+  'scr.menu': ['MAIN MENU', 'MENU GŁÓWNE'],
+  'scr.retry.checkpoint': ['CLICK OR TAP TO RETRY FROM CHECKPOINT',
+    'KLIKNIJ LUB DOTKNIJ: OD PUNKTU KONTROLNEGO'],
+  'scr.retry.chapter': ['CLICK OR TAP TO RESTART CHAPTER',
+    'KLIKNIJ LUB DOTKNIJ: ROZDZIAŁ OD NOWA'],
   'scr.restart.mp': ['TAP OR CLICK = NOW', 'DOTKNIJ LUB KLIKNIJ = TERAZ'],
   'scr.newround.mp': ['CLICK OR TAP FOR NEW ROUND', 'KLIKNIJ LUB DOTKNIJ: NOWA RUNDA'],
   'scr.campaign.again': ['CLICK OR TAP TO PLAY CAMPAIGN AGAIN',
@@ -177,19 +182,20 @@ const DICT: Record<string, [string, string]> = {
   'scr.wins': ['WINS!', 'WYGRYWA!'],
   'scr.gameover': ['GAME OVER', 'KONIEC GRY'],
   'scr.overran': ['THE HORDE OVERRAN YOU — WAVE ', 'HORDA CIĘ ZALAŁA — FALA '],
-  'scr.reached': [' REACHED', ' OSIGNIĘTA'],
+  'scr.reached': [' REACHED', ' OSIĄGNIĘTA'],
   'scr.returning': ['RETURNING TO MENU...', 'POWRÓT DO MENU...'],
   'scr.hostlost': ['HOST DISCONNECTED', 'HOST ROZŁĄCZONY'],
   'scr.chapterdone': ['CHAPTER COMPLETE', 'ROZDZIAŁ UKOŃCZONY'],
   'scr.totalkills': ['TOTAL KILLS', 'ZABÓJSTWA ŁĄCZNIE'],
   'scr.acc': ['ACC', 'CEL'],
   'scr.vote.tap': ['TAP A MODE TO VOTE — TAP ELSEWHERE TO START',
-    'DOTKNIJ TRYB, BY GŁOSOWAĆ — INDEJ: START'],
+    'DOTKNIJ TRYB, BY GŁOSOWAĆ — INNE MIEJSCE: START'],
   'scr.vote.key': ['PICK 1-3 TO VOTE', 'WYBIERZ 1-3, BY GŁOSOWAĆ'],
   // ---- feed / story ----
   'feed.objective': ['OBJECTIVE:', 'CEL:'],
   'feed.chapter': ['CHAPTER', 'ROZDZIAŁ'],
   'feed.checkpoint': ['CHECKPOINT:', 'PUNKT KONTROLNY:'],
+  'feed.loadout': ['LOADOUT:', 'EKWIPUNEK:'],
   'feed.playermode': ['PLAYER', 'GRACZ'],
   'feed.voted': ['VOTED', 'GŁOSOWAŁ NA'],
   'main.best': ['BEST:', 'REKORD:'],
@@ -223,7 +229,7 @@ const DICT: Record<string, [string, string]> = {
   'ch2.intro0': ['SOMETHING BIG IS PRINTING IN THE FOUNDRY.',
     'COŚ DUŻEGO DRUKUJE SIĘ W ODLEWNI.'],
   'ch2.intro1': ['CLEAR THE YARD, THEN SHUT DOWN PROTOTYPE-9.',
-    'OZYŚĆ PODWÓR, POTEM WYŁĄCZ PROTOTYPE-9.'.replace('OZYŚĆ', 'OCZYŚĆ')],
+    'OCZYŚĆ PODWÓR, POTEM WYŁĄCZ PROTOTYPE-9.'],
   'ch2.outro0': ['PROTOTYPE-9 OFFLINE.', 'PROTOTYPE-9 OFFLINE.'],
   'ch2.outro1': ['ITS CORE POINTS TO THE CALDERA.',
     'JEJ RDZEŃ WSKAZUJE NA KALDERĘ.'],
@@ -247,7 +253,7 @@ const DICT: Record<string, [string, string]> = {
   'ch4.intro1': ['END IT.', 'ZAKOŃCZ TO.'],
   'ch4.outro0': ['MATKA OFFLINE.', 'MATKA OFFLINE.'],
   'ch4.outro1': ['THE FLUFF FALLS QUIET.', 'PUSZYSTY UCICHAJĄ.'],
-  'ch4.outro2': ['THE WARDEN RESTS.', 'STRAŻNIK ODPoczyWA.'.replace('ODPoczyWA', 'ODPoczyWA')],
+  'ch4.outro2': ['THE WARDEN RESTS.', 'STRAŻNIK ODPOCZYWA.'],
 };
 
 let lang: Lang = 'en';

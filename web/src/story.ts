@@ -6,7 +6,7 @@
 
 import type { Game } from './game.js';
 import {
-  ENTITY_DEAD, ENTITY_WALKING, ENEMY_FENNEC, ENEMY_REDPANDA, MAX_ENEMIES,
+  ENTITY_DYING, ENTITY_DEAD, ENTITY_WALKING, ENEMY_FENNEC, ENEMY_REDPANDA, MAX_ENEMIES,
 } from './types.js';
 import {
   ZONE_FORTRESS, ZONE_FOREST, ZONE_INDUSTRIAL, ZONE_LAVA, ZONE_PLAZA,
@@ -152,6 +152,63 @@ export const chGoalKey = (id: number, gi: number) => 'ch' + id + '.goal' + gi;
 const chLineKey = (id: number, kind: 'intro' | 'outro', i: number) =>
   'ch' + id + '.' + kind + i;
 
+// Campaign loadout progression: later chapters start with heavier hardware
+// so the boss fights stay fair without waiting for random weapon pickups.
+export interface ChapterLoadout {
+  rockets: number;
+  plasma: number;
+  bfg: number;
+  shells: number;
+  belts: number;
+  bullets: number;
+  armor: number;
+}
+
+export interface LoadoutPlayer {
+  ownsRocket?: boolean; ownsPlasma?: boolean; ownsBfg?: boolean;
+  rocketAmmo?: number; plasmaAmmo?: number; bfgAmmo?: number;
+  shells?: number; belts?: number; bullets?: number; armor?: number;
+}
+
+const LOADOUTS: ChapterLoadout[] = [
+  { rockets: 0, plasma: 0, bfg: 0, shells: 0, belts: 0, bullets: 0, armor: 0 },
+  { rockets: 8, plasma: 0, bfg: 0, shells: 16, belts: 60, bullets: 0, armor: 0 },
+  { rockets: 10, plasma: 0, bfg: 0, shells: 24, belts: 100, bullets: 0, armor: 50 },
+  { rockets: 12, plasma: 80, bfg: 0, shells: 24, belts: 120, bullets: 0, armor: 75 },
+  { rockets: 16, plasma: 120, bfg: 4, shells: 32, belts: 160, bullets: 0, armor: 100 },
+];
+
+export function chapterLoadout(ch: number): ChapterLoadout {
+  return LOADOUTS[Math.max(0, Math.min(LOADOUTS.length - 1, ch | 0))];
+}
+
+// Grant the chapter's weapon tier (never takes anything away). Returns the
+// display names of newly unlocked weapons so the caller can radio them in.
+export function applyChapterLoadout(p: LoadoutPlayer, ch: number): string[] {
+  const l = chapterLoadout(ch);
+  const names: string[] = [];
+  if (l.rockets > 0) {
+    if (!p.ownsRocket) names.push(t('wpn.rocket'));
+    p.ownsRocket = true;
+    p.rocketAmmo = Math.max(p.rocketAmmo || 0, l.rockets);
+  }
+  if (l.plasma > 0) {
+    if (!p.ownsPlasma) names.push(t('wpn.plasma'));
+    p.ownsPlasma = true;
+    p.plasmaAmmo = Math.max(p.plasmaAmmo || 0, l.plasma);
+  }
+  if (l.bfg > 0) {
+    if (!p.ownsBfg) names.push(t('wpn.bfg'));
+    p.ownsBfg = true;
+    p.bfgAmmo = Math.max(p.bfgAmmo || 0, l.bfg);
+  }
+  if (l.shells > 0) p.shells = Math.max(p.shells || 0, l.shells);
+  if (l.belts > 0) p.belts = Math.max(p.belts || 0, l.belts);
+  if (l.bullets > 0) p.bullets = Math.max(p.bullets || 0, l.bullets);
+  if (l.armor > 0) p.armor = Math.max(p.armor || 0, l.armor);
+  return names;
+}
+
 export interface StoryState {
   active: boolean;
   chapter: number;
@@ -219,6 +276,18 @@ export function zonePoint(zone: number, idx: number): { x: number; y: number } {
   return pts[((idx % pts.length) + pts.length) % pts.length];
 }
 
+// Active campaign objective marker: only reach goals have a fixed world spot
+// (the 3D beacon + minimap/HUD waypoint). Returns null for other goal kinds.
+export function goalTarget(g: Game): { x: number; y: number; r: number } | null {
+  const s = g.story;
+  if (!s.active || g.mpActive || s.phase !== 'goal') return null;
+  const ch = CHAPTERS[s.chapter];
+  const goal = ch?.goals[s.goal];
+  if (!goal || goal.kind !== 'reach') return null;
+  const pt = zonePoint(ch.zone, goal.point ?? 1);
+  return { x: pt.x, y: pt.y, r: goal.r ?? 1.8 };
+}
+
 // ---- campaign flow ----------------------------------------------------------
 
 export function startCampaign(g: Game) {
@@ -226,9 +295,11 @@ export function startCampaign(g: Game) {
   startChapter(g, p.completed ? 0 : p.chapter);
 }
 
-// Begin a chapter. resumeGoal > 0 skips the intro and drops straight into that
-// goal (death-retry checkpoint) instead of replaying the chapter from the top.
-export function startChapter(g: Game, idx: number, resumeGoal = 0) {
+// resumeGoal >= 0 skips the intro and drops straight into that goal (death-retry
+// checkpoint, including the chapter's first goal 0) instead of replaying the
+// chapter from the top. totalKills carries the campaign kill count across
+// chapters / retries. The default -1 starts a fresh chapter at its intro.
+export function startChapter(g: Game, idx: number, resumeGoal = -1, totalKills = 0) {
   const chapter = Math.max(0, Math.min(CHAPTERS.length - 1, idx | 0));
   g.resetGame(); // fresh world, player, pickups (also clears story.active)
   const s = g.story;
@@ -236,19 +307,22 @@ export function startChapter(g: Game, idx: number, resumeGoal = 0) {
   s.active = true;
   s.chapter = chapter;
   s.goal = 0;
-  s.phase = resumeGoal > 0 ? 'goal' : 'intro';
+  s.phase = resumeGoal >= 0 ? 'goal' : 'intro';
   s.phaseT = 1.6;
   s.progress = 0;
   s.bossSlot = -1;
   s.completed = false;
-  s.totalKills = 0;
+  s.totalKills = Math.max(0, totalKills | 0);
   const sp = zonePoint(ch.zone, 0);
   g.player.x = sp.x;
   g.player.y = sp.y;
   g.player.vx = 0;
   g.player.vy = 0;
+  const grants = applyChapterLoadout(g.player, chapter);
   saveStoryProgress(chapter, false);
-  if (resumeGoal > 0) {
+  if (grants.length)
+    g.addMessage(t('feed.loadout') + ' ' + grants.join(', '), 0xffffb040);
+  if (resumeGoal >= 0) {
     const goal = Math.min(resumeGoal, ch.goals.length - 1);
     s.goal = goal;
     g.addMessage(t('feed.checkpoint') + ' ' + t(chTitleKey(chapter)) + ' — ' +
@@ -271,14 +345,15 @@ export function retryChapter(g: Game) {
     startCampaign(g);
     return;
   }
-  startChapter(g, s.chapter, g.deathScreen && s.phase === 'goal' ? s.goal : 0);
+  startChapter(g, s.chapter,
+    g.deathScreen && s.phase === 'goal' ? s.goal : -1, s.totalKills);
 }
 
 // Restart the active chapter (manually); after the epilogue, replay from 1.
 export function restartChapter(g: Game) {
   const s = g.story;
   if (!s.active) return;
-  startChapter(g, s.completed ? 0 : s.chapter);
+  startChapter(g, s.completed ? 0 : s.chapter, -1, s.completed ? 0 : s.totalKills);
 }
 
 function beginGoal(g: Game) {
@@ -302,7 +377,20 @@ function spawnBoss(g: Game, goal: StoryGoal, zone: number) {
     if (d > bd) { bd = d; best = pt; }
   }
   if (!best) best = zonePoint(zone, 0);
-  const slot = g.enemies.find(e => !e.inPlay || e.state >= ENTITY_DEAD);
+  // Prefer an idle/dead slot; with the pool full (late horde) recycle the
+  // non-boss critter farthest from the player instead of silently skipping
+  // the boss spawn (which used to leave the boss goal stuck forever).
+  let slot = g.enemies.find(e => !e.inPlay || e.state >= ENTITY_DYING);
+  if (!slot) {
+    let worst = -1, worstD = -1;
+    for (let i = 0; i < g.enemies.length; i++) {
+      const e = g.enemies[i];
+      if (e.boss) continue;
+      const d = Math.hypot(e.x - g.player.x, e.y - g.player.y);
+      if (d > worstD) { worstD = d; worst = i; }
+    }
+    if (worst >= 0) slot = g.enemies[worst];
+  }
   if (!slot) return;
   const [nx, ny] = g.nudgeSpawn(slot, best.x, best.y);
   slot.reset(nx, ny, goal.bossType ?? ENEMY_REDPANDA);
@@ -373,7 +461,7 @@ export function updateStory(g: Game, dt: number) {
         g.soundManager.playVictory();
         g.addMessage('CAMPAIGN COMPLETE — THE FLUFF FALLS QUIET', 0xff60ff90);
       } else {
-        startChapter(g, s.chapter + 1);
+        startChapter(g, s.chapter + 1, -1, s.totalKills);
       }
     }
     return;
@@ -396,11 +484,16 @@ export function updateStory(g: Game, dt: number) {
       break;
     }
     case 'boss': {
-      const boss = s.bossSlot >= 0 ? g.enemies[s.bossSlot] : null;
-      if (!boss || !boss.inPlay || boss.state >= ENTITY_DEAD) {
-        // safety net: boss slot cleared without the kill hook (e.g. pool reset)
-        if (s.progress > 0 || (boss && boss.state >= ENTITY_DEAD)) completeGoal(g);
+      if (s.bossSlot < 0) {
+        // Spawn failed (pool full at goal start): retry until it materialises.
+        spawnBoss(g, goal, ch.zone);
+        break;
       }
+      const boss = g.enemies[s.bossSlot];
+      // Missing/recycled/hp-zero without the kill hook (e.g. pool reset):
+      // credit the goal rather than softlocking the chapter.
+      if (!boss || !boss.boss || !boss.inPlay || boss.state >= ENTITY_DYING)
+        completeGoal(g);
       break;
     }
   }

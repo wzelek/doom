@@ -13,6 +13,7 @@ import {
 import { Player } from './player.js';
 import { Map, PROPS } from './map.js';
 import { t, foldChar } from './i18n.js';
+import { WPN_ART_W, WPN_ART_H, getWeaponSprite, getWeaponFlash, weaponArtStats } from './weaponart.js';
 
 // i18n keys for HUD vocabulary (weapon / mode names)
 const WPN_KEY = ['wpn.fist', 'wpn.pistol', 'wpn.shotgun', 'wpn.chaingun',
@@ -89,6 +90,44 @@ function glyph(ch: string): Uint8Array {
   return g;
 }
 
+// 7x7 HUD collectible icons (drawn at the current UI pixel scale).
+const ICON_COIN = [
+  '..kkk..',
+  '.kghgk.',
+  'kghggdk',
+  'kgghgdk',
+  'kgggddk',
+  '.kdddk.',
+  '..kkk..',
+];
+const PAL_COIN: Record<string, string> = {
+  k: '#4a2a08', g: '#f5c63c', h: '#fff5b0', d: '#b87818',
+};
+const ICON_DIAMOND = [
+  '...k...',
+  '..khk..',
+  '.khggk.',
+  'khgggdk',
+  '.kggdk.',
+  '..kdk..',
+  '...k...',
+];
+const PAL_DIAMOND: Record<string, string> = {
+  k: '#0d2f5c', h: '#e6ffff', g: '#5fd6ff', d: '#2b8fe0',
+};
+const ICON_NOVA = [
+  '...k...',
+  '..khk..',
+  '.khbhk.',
+  'khbwbhk',
+  '.khbhk.',
+  '..khk..',
+  '...k...',
+];
+const PAL_NOVA: Record<string, string> = {
+  k: '#5a2a00', b: '#ffae2e', h: '#ffd75e', w: '#ffffff',
+};
+
 // ABGR word -> css rgb() string
 function css(color: number): string {
   return 'rgb(' + (color & 255) + ',' + ((color >> 8) & 255) + ',' + ((color >> 16) & 255) + ')';
@@ -104,6 +143,7 @@ export class Renderer {
   // so the message feed can stack below it instead of on top of it.
   storyBottom = 0;
   hudColBottom = 0;
+  hudColTop = 0;
   private vignette!: HTMLCanvasElement;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -174,6 +214,59 @@ export class Renderer {
 
   textWidth(text: string, scale = 1) { return text.length * 6 * scale - scale; }
 
+  // Compact pixel-font scale for the HUD: desktop canvases are upscaled ~2x
+  // by CSS so scale 1 stays crisp and readable (~14 CSS px); phones render
+  // near 1:1 and keep scale 2. Falls back to scale 2 if layout is unavailable.
+  hudScale(): number {
+    const rect = this.canvas.getBoundingClientRect?.();
+    const cw = (rect && rect.width) || this.canvas.clientWidth || RENDER_W * 2;
+    return cw / RENDER_W >= 1.5 ? 1 : 2;
+  }
+
+  // Word-wrap text to maxW in pixel-font units (hard-splits long tokens).
+  wrapText(text: string, scale: number, maxW: number): string[] {
+    if (this.textWidth(text, scale) <= maxW) return [text];
+    const lines: string[] = [];
+    let cur = '';
+    for (const word of text.split(' ')) {
+      const next = cur ? cur + ' ' + word : word;
+      if (cur && this.textWidth(next, scale) > maxW) {
+        lines.push(cur);
+        cur = word;
+      } else cur = next;
+    }
+    if (cur) lines.push(cur);
+    const out: string[] = [];
+    for (const ln of lines) {
+      if (this.textWidth(ln, scale) <= maxW) { out.push(ln); continue; }
+      let part = '';
+      for (const ch of ln) {
+        if (part && this.textWidth(part + ch, scale) > maxW) {
+          out.push(part);
+          part = ch;
+        } else part += ch;
+      }
+      if (part) out.push(part);
+    }
+    return out;
+  }
+
+  // Tiny 7x7 pixel icon grid -> crisp fillRects (used for coin/diamond HUD
+  // counters so no translated words are needed).
+  private drawIcon(grid: string[], colors: Record<string, string>,
+                   x: number, y: number, s: number) {
+    const ctx = this.ctx;
+    for (let r = 0; r < grid.length; r++) {
+      const row = grid[r];
+      for (let c = 0; c < row.length; c++) {
+        const col = colors[row[c]];
+        if (!col) continue;
+        ctx.fillStyle = col;
+        ctx.fillRect(x + c * s, y + r * s, s, s);
+      }
+    }
+  }
+
   // Semi-transparent dark plate behind HUD text — readability over bright sky
   drawPlate(x: number, y: number, w: number, h: number) {
     this.ctx.fillStyle = 'rgba(3,3,6,0.48)';
@@ -202,50 +295,55 @@ export class Renderer {
 
   // HUD: health, armor (top-left), ammo/weapon (bottom-right), kills (bottom-left)
   // mp (optional): { mode, wave } — multiplayer mode line + scoreboard text
-  drawHUD(player: Player, fps = 0, hitMarker = 0,
+  drawHUD(player: Player, hitMarker = 0,
           mp?: { mode: number; wave: number }, touch = false,
           stats?: { coins: number; diamonds: number; nova: number; invuln: number },
           layout?: { colY: number }) {
     const hp = Math.max(0, Math.ceil(player.health));
     const hpCol = hp > 60 ? 0xff50e050 : hp > 25 ? 0xff50d0e0 : 0xff4040f0;
     const hpText = 'HP ' + hp;
-    const colY = layout?.colY ?? 10;
-    this.drawPlate(10, colY, this.textWidth(hpText, 4) + 12, 34);
-    this.drawTextShadow(16, colY + 6, hpText, hpCol, 4);
-    let ty = colY + 42;
-    if (player.armor > 0) {
-      const armText = t('hud.arm') + ' ' + Math.ceil(player.armor);
-      this.drawPlate(10, ty - 5, this.textWidth(armText, 2) + 12, 19);
-      this.drawTextShadow(16, ty, armText, 0xff40c0e0, 2);
-      ty += 20;
-    }
+    // Compact responsive type: one shared small scale (u) for stat rows and
+    // ammo, HP one step larger. The column sits a bit lower than the old
+    // top-edge layout so it clears the minimap/top corner cleanly.
+    const u = this.hudScale();
+    const hpS = u + 1;
+    const colX = 10;
+    const colY = layout?.colY ?? 18;
+    this.hudColTop = colY;
+    const rowH = 7 * u + 5;
+    const pad = Math.floor((rowH - 7 * u) / 2);
+    const hpW = this.textWidth(hpText, hpS) + 12;
+    const hpH = 7 * hpS + 6;
+    this.drawPlate(colX, colY, hpW, hpH);
+    this.drawTextShadow(colX + 6, colY + 3, hpText, hpCol, hpS);
+    let ty = colY + hpH + 3;
+    const textRow = (txt: string, color: number) => {
+      this.drawPlate(colX, ty, this.textWidth(txt, u) + 12, rowH);
+      this.drawTextShadow(colX + 6, ty + pad, txt, color, u);
+      ty += rowH + 2;
+    };
+    const iconRow = (icon: string[], pal: Record<string, string>, txt: string, color: number) => {
+      const iconW = 7 * u;
+      const tw = this.textWidth(txt, u);
+      const w = 6 + iconW + 4 + tw + 6;
+      this.drawPlate(colX, ty, w, rowH);
+      this.drawIcon(icon, pal, colX + 6, ty + pad, u);
+      this.drawTextShadow(colX + 6 + iconW + 4, ty + pad, txt, color, u);
+      ty += rowH + 2;
+    };
+    if (player.armor > 0) textRow(t('hud.arm') + ' ' + Math.ceil(player.armor), 0xff40c0e0);
     if (mp) {
       // mode line: game mode + wave / frag progress
       let modeText = t(MODE_KEY[mp.mode] ?? 'mode.coop');
       if (mp.mode === MODE_SURVIVAL) modeText = mp.wave > 0 ? t('hud.wave') + ' ' + mp.wave : t('hud.getready');
       if (mp.mode === MODE_DM) modeText = t('hud.frags') + ' ' + player.frags + '/' + FRAG_LIMIT;
-      this.drawPlate(10, ty - 5, this.textWidth(modeText, 2) + 12, 19);
-      this.drawTextShadow(16, ty, modeText,
-        mp.mode === MODE_DM ? 0xffff8040 : 0xff60e060, 2);
-      ty += 20;
+      textRow(modeText, mp.mode === MODE_DM ? 0xffff8040 : 0xff60e060);
     }
     if (stats) {
-      // collectibles: coin counter + diamond/nova progress
-      const cText = t('hud.coins') + ' ' + stats.coins;
-      this.drawPlate(10, ty - 5, this.textWidth(cText, 2) + 12, 19);
-      this.drawTextShadow(16, ty, cText, 0xffffc828, 2);
-      ty += 20;
-      const dText = stats.nova > 0 ? t('hud.nova') + ' x' + stats.nova
-        : t('hud.gems') + ' ' + (stats.diamonds % 5) + '/5';
-      this.drawPlate(10, ty - 5, this.textWidth(dText, 2) + 12, 19);
-      this.drawTextShadow(16, ty, dText, 0xff58b0ff, 2);
-      ty += 20;
-    }
-    if (fps > 0) {
-      const fpsText = 'FPS ' + Math.floor(fps);
-      this.drawPlate(10, ty - 5, this.textWidth(fpsText, 2) + 12, 19);
-      this.drawTextShadow(16, ty, fpsText, 0xff909090, 2);
-      ty += 20;
+      // collectibles: icon counters instead of word labels (language-neutral)
+      iconRow(ICON_COIN, PAL_COIN, String(stats.coins), 0xffffd050);
+      iconRow(ICON_DIAMOND, PAL_DIAMOND, (stats.diamonds % 5) + '/5', 0xff7cd4ff);
+      if (stats.nova > 0) iconRow(ICON_NOVA, PAL_NOVA, 'x' + stats.nova, 0xffffe070);
     }
     this.hudColBottom = ty;
     const wn = t(WPN_KEY[player.currentWeapon] ?? 'wpn.pistol');
@@ -257,21 +355,22 @@ export class Renderer {
     else if (player.currentWeapon === WEAPON_PLASMA) { ammo = player.plasmaAmmo; ammoLabel = t('ammo.cells'); }
     else if (player.currentWeapon === WEAPON_BFG) { ammo = player.bfgAmmo; ammoLabel = t('ammo.bfg'); }
     const ammoText = player.currentWeapon !== WEAPON_FIST ? ammoLabel + ' ' + ammo : '';
-    const wW = Math.max(this.textWidth(wn, 2), this.textWidth(ammoText, 2)) + 12;
-    const wH = ammoText ? 42 : 22;
+    const wW = Math.max(this.textWidth(wn, u), this.textWidth(ammoText, u)) + 12;
+    const wH = ammoText ? 14 * u + 9 : 7 * u + 6;
     // Touch devices: the FIRE button owns the bottom-right corner, so the
     // ammo plate centers at the bottom instead of overlapping it.
-    const wx = touch ? (RENDER_W - wW) / 2 : RENDER_W - 16 - wW;
+    const wx = touch ? (RENDER_W - wW) / 2 : RENDER_W - 12 - wW;
+    const wy = RENDER_H - 8 - wH;
     // remembered for the mobile test's "controls don't cover the HUD" check
-    this.lastAmmoRect = { x: wx, y: RENDER_H - 46, w: wW, h: wH };
-    this.drawPlate(wx, RENDER_H - 46, wW, wH);
-    const wnX = touch ? wx + (wW - this.textWidth(wn, 2)) / 2
-      : RENDER_W - 16 - this.textWidth(wn, 2);
-    this.drawTextShadow(wnX, RENDER_H - 40, wn, 0xff30a0f0, 2);
+    this.lastAmmoRect = { x: wx, y: wy, w: wW, h: wH };
+    this.drawPlate(wx, wy, wW, wH);
+    const wnX = touch ? wx + (wW - this.textWidth(wn, u)) / 2
+      : RENDER_W - 12 - this.textWidth(wn, u);
+    this.drawTextShadow(wnX, wy + 3, wn, 0xff30a0f0, u);
     if (ammoText) {
-      const amX = touch ? wx + (wW - this.textWidth(ammoText, 2)) / 2
-        : RENDER_W - 16 - this.textWidth(ammoText, 2);
-      this.drawTextShadow(amX, RENDER_H - 22, ammoText, 0xffe8e8e8, 2);
+      const amX = touch ? wx + (wW - this.textWidth(ammoText, u)) / 2
+        : RENDER_W - 12 - this.textWidth(ammoText, u);
+      this.drawTextShadow(amX, wy + 7 * u + 6, ammoText, 0xffe8e8e8, u);
     }
     const killText =
       mp && mp.mode === MODE_DM
@@ -281,16 +380,18 @@ export class Renderer {
           : player.totalEnemies > 0
             ? t('hud.kills') + ' ' + player.kills + '/' + player.totalEnemies
             : t('hud.kills') + ' ' + player.kills;
-    this.drawPlate(10, RENDER_H - 28, this.textWidth(killText, 2) + 12, 19);
-    this.drawTextShadow(16, RENDER_H - 22, killText, 0xffd0d0d0, 2);
+    const killH = 7 * u + 6;
+    this.drawPlate(colX, RENDER_H - killH - 8, this.textWidth(killText, u) + 12, killH);
+    this.drawTextShadow(colX + 6, RENDER_H - killH - 8 + 3, killText, 0xffd0d0d0, u);
     this.drawCrosshair(hitMarker);
     this.drawHitDir(player);
     if (stats && stats.invuln > 0) {
       // pink crystal shield: banner under the pause button + soft border glow
       const txt = t('hud.invuln') + ' ' + Math.ceil(stats.invuln) + 's';
-      const w = this.textWidth(txt, 2);
-      this.drawPlate((RENDER_W - w - 12) / 2, 60, w + 12, 19);
-      this.drawTextShadow((RENDER_W - w) / 2, 66, txt, 0xffff6cd0, 2);
+      const w = this.textWidth(txt, u);
+      const bh = 7 * u + 6;
+      this.drawPlate((RENDER_W - w - 12) / 2, 60, w + 12, bh);
+      this.drawTextShadow((RENDER_W - w) / 2, 63, txt, 0xffff6cd0, u);
       const ctx = this.ctx;
       ctx.save();
       ctx.globalAlpha = 0.22 + 0.1 * Math.sin(stats.invuln * 6);
@@ -323,88 +424,51 @@ export class Renderer {
     ctx.restore();
   }
 
-  // Weapon sprite drawn as chunky pixel gun in bottom-center (procedural, 4x scale)
+  // Detailed first-person viewmodel: 96x64 procedural pixel-art weapon
+  // sprites (weaponart.ts) upscaled on the pixel grid, with figure-8 walk
+  // bob, weighty recoil kick and flickering two-frame muzzle flashes.
   drawWeapon(player: Player) {
-    const rgb = (r: number, g: number, b: number) =>
-      'rgb(' + r + ',' + g + ',' + b + ')';
     const ctx = this.ctx;
-    const bob = Math.sin(player.bobPhase) * player.bobAmount * 0.5;
-    const kick = player.weaponTimer > 0 ? player.weaponTimer * 60 : 0;
-    const S = 4; // pixel scale
-    const ox = Math.floor(RENDER_W / 2 - 24 * S);
-    const oy = Math.floor(RENDER_H - 46 * S + Math.abs(bob) * 4 + kick);
-    const w = player.currentWeapon;
-    const set = (x: number, y: number, col: string) => {
-      ctx.fillStyle = col;
-      ctx.fillRect(ox + x * S, oy + y * S, S, S);
-    };
-    const rect = (x0: number, y0: number, x1: number, y1: number, col: string) => {
-      ctx.fillStyle = col;
-      ctx.fillRect(ox + x0 * S, oy + y0 * S, (x1 - x0 + 1) * S, (y1 - y0 + 1) * S);
-    };
-    const dark = rgb(58, 58, 66), mid = rgb(108, 108, 118), light = rgb(156, 156, 166);
-    const wood = rgb(138, 106, 60), skin = rgb(200, 152, 120);
+    const w = Math.max(0, Math.min(6, player.currentWeapon | 0));
+    // Portrait phones keep the 2x HUD pixel grid so the gun does not swallow
+    // the narrow screen; desktop/landscape use the chunky 3x grid.
+    const S = RENDER_W < 440 ? 2 : 3;
+    const sprite = getWeaponSprite(w);
 
-    // hand / arm
-    rect(20, 20, 30, 34, skin);
-    rect(20, 20, 30, 22, rgb(216, 168, 136));
-    if (w === 0) { // fist
-      rect(18, 12, 32, 24, skin);
-      rect(18, 12, 32, 14, rgb(216, 168, 136));
-      rect(20, 16, 30, 16, rgb(176, 128, 96));
-    } else if (w === 1 || w === 3) { // pistol / chaingun
-      rect(17, 6, 32, 17, mid);          // wide slide body
-      rect(17, 6, 32, 8, light);         // top shine
-      rect(23, 0, 26, 6, dark);          // barrel
-      rect(24, 0, 25, 1, rgb(32, 32, 40)); // muzzle
-      rect(27, 10, 30, 13, rgb(70, 70, 80)); // ejection port
-      rect(21, 17, 27, 25, wood);        // grip
-      rect(19, 17, 20, 23, rgb(106, 80, 48)); // grip shade
-      if (w === 3) {                     // chaingun: side drums + barrels
-        rect(12, 6, 17, 14, dark);
-        rect(32, 6, 37, 14, dark);
-        rect(13, 7, 16, 8, light);
-        rect(33, 7, 36, 8, light);
-      }
-    } else if (w === 2) { // shotgun
-      rect(17, 2, 31, 10, dark);         // twin barrels
-      rect(17, 2, 31, 4, mid);
-      rect(22, 2, 23, 10, rgb(32, 32, 40));
-      rect(19, 10, 29, 22, wood);        // stock
-      rect(19, 10, 29, 12, rgb(160, 120, 72));
-    } else if (w === 4) { // rocket launcher
-      rect(10, 4, 38, 12, mid);          // tube
-      rect(10, 4, 38, 6, light);
-      rect(10, 4, 12, 12, dark);
-      rect(36, 4, 38, 12, dark);
-      rect(20, 12, 28, 26, dark);        // grip
-      rect(22, 0, 26, 4, rgb(192, 48, 48)); // sight
-    } else if (w === 5) { // plasma
-      rect(17, 4, 31, 14, mid);
-      rect(17, 4, 31, 6, light);
-      rect(20, 0, 28, 4, rgb(48, 112, 224)); // emitter
-      rect(22, 0, 26, 2, rgb(144, 208, 255));
-      rect(21, 14, 27, 26, wood);
-    } else if (w === 6) { // BFG
-      rect(8, 2, 40, 12, mid);
-      rect(8, 2, 40, 4, light);
-      rect(12, 0, 36, 2, rgb(48, 192, 64));  // green coil
-      rect(16, 0, 32, 1, rgb(128, 255, 144));
-      rect(20, 12, 28, 26, dark);
-      rect(22, 6, 26, 10, rgb(64, 224, 80)); // energy cell
-    }
+    // Walk bob: classic figure-8 sway (horizontal sin + vertical abs cos)
+    const bobX = Math.sin(player.bobPhase) * player.bobAmount * 1.35;
+    const bobY = Math.abs(Math.cos(player.bobPhase)) * player.bobAmount * 1.8;
+    // Recoil: heavier weapons kick harder; decays with weaponTimer.
+    const recoil = [3, 5, 8, 5, 9, 5, 10][w] ?? 5;
+    const k = player.weaponTimer > 0 ? Math.min(1, player.weaponTimer / 0.15) : 0;
+    const kick = Math.round(k * recoil);
 
-    // muzzle flash
+    const baseX = Math.floor((RENDER_W - WPN_ART_W * S) / 2);
+    const baseY = RENDER_H - (WPN_ART_H - 2) * S;
+    const dx = baseX + Math.round(bobX);
+    const dy = baseY + Math.round(bobY) - kick;
+
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(sprite, dx, dy, WPN_ART_W * S, WPN_ART_H * S);
+
+    // Muzzle flash attached to the weapon art (two-frame flicker)
     if (player.weaponTimer > 0.08 && w !== 0) {
-      const fy = w === 2 ? 0 : w === 4 ? 2 : w === 6 ? 0 : -2;
-      rect(22, fy - 2, 26, fy + 2, rgb(255, 224, 96));
-      rect(23, fy - 1, 25, fy + 1, rgb(255, 255, 240));
+      const frame = Math.floor((0.15 - player.weaponTimer) * 90) & 1;
+      const flash = getWeaponFlash(w, frame);
+      if (flash) ctx.drawImage(flash, dx, dy, WPN_ART_W * S, WPN_ART_H * S);
     }
   }
 
-  // Brief warm screen flash when firing (f: 0..0.16, from weaponTimer)
-  drawMuzzleFlash(f: number) {
-    this.ctx.fillStyle = 'rgba(255,236,196,' + (f * 0.5).toFixed(3) + ')';
+  // Test hook: sprite coverage/colour statistics for the viewmodels.
+  weaponSpriteStats(weapon: number) { return weaponArtStats(weapon); }
+
+  // Brief colored screen flash when firing (f: 0..0.16, from weaponTimer)
+  drawMuzzleFlash(f: number, weapon = 1) {
+    const col = weapon === 5 ? '120,200,255'
+      : weapon === 6 ? '120,255,150'
+      : weapon === 4 ? '255,190,110'
+      : '255,236,196';
+    this.ctx.fillStyle = 'rgba(' + col + ',' + (f * 0.5).toFixed(3) + ')';
     this.ctx.fillRect(0, 0, RENDER_W, RENDER_H);
   }
 
@@ -421,7 +485,8 @@ export class Renderer {
   }
 
   // Minimap in the top-right corner (drawn last, so screen tints don't dim it)
-  drawMinimap(player: Player, map: Map, enemies: { x: number; y: number; isDead: boolean }[]) {
+  drawMinimap(player: Player, map: Map, enemies: { x: number; y: number; isDead: boolean }[],
+              target?: { x: number; y: number } | null) {
     const ctx = this.ctx;
     const cell = 3;
     const size = 11 * cell;
@@ -458,6 +523,28 @@ export class Renderer {
       if (Math.abs(gx) > 5.5 || Math.abs(gy) > 5.5) continue;
       ctx.fillStyle = '#e04040';
       ctx.fillRect(mx + (gx + 5.5) * cell, my + (gy + 5.5) * cell, cell, cell);
+    }
+    // campaign objective beacon: gold diamond, clamped to the minimap rim
+    // with a direction hint when the target is outside the local 11x11 view
+    if (target) {
+      const gx = target.x - player.x, gy = target.y - player.y;
+      let px = gx * cell, py = gy * cell;
+      const lim = 5.5 * cell - 3;
+      if (Math.abs(gx) > 5.5 || Math.abs(gy) > 5.5) {
+        const a = Math.atan2(gy, gx);
+        px = Math.cos(a) * lim; py = Math.sin(a) * lim;
+      }
+      const cx = mx + 5.5 * cell + px, cy = my + 5.5 * cell + py;
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#ffe060';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 4); ctx.lineTo(cx + 4, cy);
+      ctx.lineTo(cx, cy + 4); ctx.lineTo(cx - 4, cy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#6a3c00';
+      ctx.fillRect(cx - 1, cy - 1, 2, 2);
+      ctx.globalAlpha = 0.75;
     }
     // player arrow
     ctx.fillStyle = '#40e070';

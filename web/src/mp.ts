@@ -103,7 +103,7 @@ export function mpTickRemotes(g: Game, dt: number) {
   }
 
   // Host: full-world snapshot over the fast channel.
-  // Player row: [id, x, y, angle, hp, alive, name, frags]
+  // Player row: [id, x, y, angle, hp, alive, name, frags, jumpZ]
   // Enemy row:  [slot, x, y, state, hp, type, elite]  (sparse — see es below)
 export function mpSendSnap(g: Game, ) {
     const ps: any[][] = [];
@@ -281,6 +281,7 @@ export function mpHostHandle(g: Game, id: number, msg: any) {
         const rp = g.remotes.find(r => r.id === id);
         if (rp) {
           rp.alive = true; rp.hp = 100; rp.lastHitBy = 0;
+          rp.lavaBurnT = 0; rp.pendingHits.length = 0;
           // claimed respawn seat: finite and inside the map or we keep the old one
           if (typeof msg.x === 'number' && Number.isFinite(msg.x) && Number.isFinite(msg.y) &&
               msg.x >= 0 && msg.x < MAP_W && msg.y >= 0 && msg.y < MAP_H) {
@@ -442,6 +443,7 @@ export function mpClientHandle(g: Game, msg: any) {
         const rm = g.remotes.find(r => r.id === msg.p);
         if (rm) {
           rm.alive = true; rm.hp = 100;
+          rm.lavaBurnT = 0;
           if (msg.x !== undefined) {
             rm.x = rm.px = rm.rx = rm.tx = msg.x;
             rm.y = rm.py = rm.ry = rm.ty = msg.y;

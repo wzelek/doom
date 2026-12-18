@@ -31,7 +31,7 @@ import { mpApplySnap } from '../src/mp.js';
 import {
   CHAPTERS, STORY_KEY, newStoryState, startChapter, startCampaign, retryChapter,
   updateStory, storyOnEnemyKilled, zonePoint, saveStoryProgress, loadStoryProgress,
-  campaignSummary,
+  campaignSummary, goalTarget, chapterLoadout, applyChapterLoadout,
 } from '../src/story.js';
 
 let failures = 0;
@@ -286,16 +286,20 @@ ok('RES_STEPS descend within (0,1]',
   const hostile = sanitizeKeybinds({ forward: 'Escape', back: '', left: 42, fire: 'x'.repeat(40) });
   ok('keybinds: Escape/empty/oversize/garbage fall back to defaults',
     hostile.forward === 'KeyW' && hostile.back === 'KeyS' &&
-    hostile.left === 'KeyA' && hostile.fire === 'Space');
+    hostile.left === 'KeyA' && hostile.fire === KEYBINDS_DEFAULT.fire);
+  ok('keybinds: PC defaults bind Space to jump and Ctrl to fire',
+    KEYBINDS_DEFAULT.jump === 'Space' && KEYBINDS_DEFAULT.fire === 'ControlLeft');
   resetSettings();
   setKeybind('fire', 'KeyW');
   ok('keybinds: rebinding to a used key swaps the other action',
-    settings.keybinds.fire === 'KeyW' && settings.keybinds.forward === 'Space');
+    settings.keybinds.fire === 'KeyW' &&
+    settings.keybinds.forward === KEYBINDS_DEFAULT.fire);
   setKeybind('fire', 'Escape');
   ok('keybinds: Escape cannot be bound', settings.keybinds.fire === 'KeyW');
   setKeybind('forward', 'KeyW'); // already taken by fire -> swaps back
-  ok('keybinds: swap restores forward to W and fire to Space',
-    settings.keybinds.forward === 'KeyW' && settings.keybinds.fire === 'Space');
+  ok('keybinds: swap restores forward to W and fire to Ctrl',
+    settings.keybinds.forward === 'KeyW' &&
+    settings.keybinds.fire === KEYBINDS_DEFAULT.fire);
   ok('keybinds: labels are human readable',
     keyLabel('KeyW') === 'W' && keyLabel('ArrowLeft') === '\u25c0' &&
     keyLabel('Space') === 'SPACE' && keyLabel('Digit3') === '3');
@@ -483,6 +487,83 @@ ok('RES_STEPS descend within (0,1]',
   ok('story: replaying a completed campaign returns to chapter 1',
     gf.story.chapter === 0 && gf.story.phase === 'intro');
 
+  // loadout progression: later chapters grant heavier hardware, never take away
+  const lp = new Player();
+  lp.reset(PLAYER_START.x, PLAYER_START.y, 0);
+  ok('story: chapter 1 keeps the base loadout',
+    applyChapterLoadout(lp, 0).length === 0 &&
+    !lp.ownsRocket && !lp.ownsPlasma && !lp.ownsBfg);
+  const l1 = chapterLoadout(1), l4 = chapterLoadout(4);
+  ok('story: loadout progression grows rocket/plasma/bfg/armor',
+    l1.rockets > 0 && l4.rockets >= l1.rockets && l4.plasma >= l1.plasma &&
+    l4.bfg > 0 && l4.armor >= chapterLoadout(2).armor);
+  const lnames = applyChapterLoadout(lp, 4);
+  ok('story: final chapter loadout unlocks all heavy weapons',
+    lp.ownsRocket && lp.ownsPlasma && lp.ownsBfg &&
+    lp.rocketAmmo === l4.rockets && lp.plasmaAmmo === l4.plasma &&
+    lp.bfgAmmo === l4.bfg && lp.armor === l4.armor &&
+    lnames.includes('ROCKET LAUNCHER') && lnames.includes('PLASMA') &&
+    lnames.includes('BFG'));
+  lp.rocketAmmo = 99;
+  const lagain = applyChapterLoadout(lp, 4);
+  ok('story: loadout is idempotent and never takes ammo away',
+    lp.rocketAmmo === 99 && lagain.length === 0);
+
+  // campaign totalKills survives chapter transitions and checkpoint retries
+  const gk = mkGame();
+  startChapter(gk, 0);
+  storyOnEnemyKilled(gk, { boss: false });
+  storyOnEnemyKilled(gk, { boss: false });
+  updateStory(gk, 2);   // intro -> goal
+  updateStory(gk, 44);
+  updateStory(gk, 2);   // survive completes -> outro
+  updateStory(gk, 5);   // next chapter starts
+  ok('story: campaign totalKills carries across chapters',
+    gk.story.chapter === 1 && gk.story.totalKills === 2);
+  ok('story: chapter start grants its loadout to the player',
+    !!(gk.player as any).ownsRocket && ((gk.player as any).rocketAmmo || 0) > 0);
+  updateStory(gk, 2);   // intro -> reach goal 0
+  gk.deathScreen = true;
+  retryChapter(gk);
+  ok('story: death retry keeps campaign totalKills',
+    gk.story.chapter === 1 && gk.story.totalKills === 2 &&
+    gk.story.phase === 'goal' && gk.story.goal === 0);
+
+  // goalTarget: reach objective exposes its world target for beacon/HUD
+  const gt = mkGame();
+  startChapter(gt, 1);
+  ok('story: no waypoint while intro is playing', goalTarget(gt) === null);
+  updateStory(gt, 2);
+  const wpt = zonePoint(CHAPTERS[1].zone, CHAPTERS[1].goals[0].point ?? 1);
+  const tgt = goalTarget(gt);
+  ok('story: reach goal exposes its world beacon target',
+    !!tgt && tgt.x === wpt.x && tgt.y === wpt.y && tgt.r > 0);
+  const gw = mkGame();
+  startChapter(gw, 0); // survive goal
+  updateStory(gw, 2);
+  ok('story: survive goal has no beacon target', goalTarget(gw) === null);
+
+  // boss spawn must never softlock when the whole enemy pool is occupied
+  const gb = mkGame();
+  for (const e of gb.enemies) { e.inPlay = true; e.state = 1; e.x = 10; e.y = 10; }
+  startChapter(gb, 2);
+  updateStory(gb, 2); // -> kill quota goal
+  for (let i = 0; i < 15; i++) storyOnEnemyKilled(gb, { boss: false });
+  updateStory(gb, 0.016); // boss goal begins: recycles a busy slot
+  const bs = gb.story.bossSlot;
+  const b = bs >= 0 ? gb.enemies[bs] : null;
+  ok('story: boss spawns even with a full enemy pool',
+    bs >= 0 && !!b && b.boss && b.inPlay && b.health === CHAPTERS[2].goals[1].bossHp);
+  gb.story.bossSlot = -1;
+  updateStory(gb, 0.016);
+  ok('story: missing boss slot is respawned on the next tick',
+    gb.story.bossSlot >= 0 && gb.enemies[gb.story.bossSlot].boss);
+  gb.story.bossSlot = 0;
+  gb.enemies[0].boss = false;
+  updateStory(gb, 0.016);
+  ok('story: missing/recycled boss slot completes the goal',
+    gb.story.phase === 'outro');
+
   if (prevLS === undefined) delete gs.localStorage;
   else gs.localStorage = prevLS;
 }
@@ -590,6 +671,18 @@ ok('RES_STEPS descend within (0,1]',
   ok('terrain is flat at walls and the start',
     terrainH(PLAYER_START.x, PLAYER_START.y) === 0 &&
     terrainH(PLAYER_START.x + 1, PLAYER_START.y) === 0);
+  // Bilinear mask keeps the ground continuous across grid-cell borders (the
+  // old nearest-cell lookup popped a step at every cell edge).
+  let borderJump = 0;
+  for (let y = 3; y < MAP_H - 3; y += 2)
+    for (let x = 3; x < MAP_W - 3; x += 2) {
+      if (WALL_MAP[y][x] > 0) continue;
+      borderJump = Math.max(borderJump,
+        Math.abs(terrainH(x + 0.5, y + 0.001) - terrainH(x + 0.5, y - 0.001)),
+        Math.abs(terrainH(x + 0.001, y + 0.5) - terrainH(x - 0.001, y + 0.5)));
+    }
+  ok('terrain height is continuous across cell borders', borderJump < 0.02,
+    borderJump.toFixed(4));
   let hill = 0;
   for (let y = 2; y < MAP_H; y += 3)
     for (let x = 2; x < MAP_W; x += 3)
@@ -621,6 +714,43 @@ ok('RES_STEPS descend within (0,1]',
   }
   ok('hop arcs near 0.75 and lands grounded',
     apex > 0.6 && apex < 0.9 && pl.grounded && pl.jumpZ === 0);
+}
+
+// ---- enemy melee routes through the owner callback ---------------------------
+// Game passes a callback that calls damagePlayer (so crystal invulnerability
+// still blocks melee); the default direct path stays for test helpers.
+{
+  let ax = 0, ay = 0, found = false;
+  outer: for (let y = 2; y < MAP_H - 2; y++) {
+    for (let x = 2; x < MAP_W - 2; x++) {
+      if (!bodyFree(x + 0.5, y + 0.5, 0.3) ||
+          !bodyFree(x + 1.5, y + 0.5, 0.3)) continue;
+      if (solidAt(x, y) || solidAt(x + 1, y)) continue;
+      ax = x + 0.5; ay = y + 0.5; found = true; break outer;
+    }
+  }
+  ok('melee test spot found', found);
+  const pl = new Player();
+  pl.reset(ax + 1, ay, 0);
+  const e = new EnemyCls();
+  e.reset(ax, ay, 0);
+  e.sightRange = 99; e.attackRange = 1.5; e.damage = 20; e.dmgMul = 1;
+  e.windupTimer = 0.05;
+  let hitDmg = -1, hitX = 0, hitY = 0;
+  e.update(0.1, pl, (dmg, fx, fy) => { hitDmg = dmg; hitX = fx; hitY = fy; });
+  ok('enemy melee routes through callback instead of direct takeHit',
+    hitDmg === 20 && hitX === ax && hitY === ay &&
+    pl.health === 100 && e.damageDealt > 0 &&
+    e.lavaBurnT === 0);
+  const pl2 = new Player();
+  pl2.reset(ax + 1, ay, 0);
+  const e2 = new EnemyCls();
+  e2.reset(ax, ay, 0);
+  e2.sightRange = 99; e2.attackRange = 1.5; e2.damage = 20; e2.dmgMul = 1;
+  e2.windupTimer = 0.05;
+  e2.update(0.1, pl2);
+  ok('enemy melee direct path still damages player when no callback',
+    pl2.health === 80);
 }
 
 // ---- ground lava + single-target hitscan -------------------------------------
