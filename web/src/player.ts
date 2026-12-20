@@ -19,6 +19,7 @@ export class Player {
   currentWeapon = WEAPON_PISTOL;
   weaponFrame = 0; weaponTimer = 0; shootTimer = 0;
   bobPhase = 0; bobAmount = 0; moving = false;
+  sprinting = false;          // last sprint flag while moving (viewmodel tilt)
   pitch = 0;               // vertical look offset in pixels (horizon shift)
   kills = 0; totalEnemies = 0;
   frags = 0; deaths = 0;   // deathmatch scoreboard (persist across respawns)
@@ -38,6 +39,7 @@ export class Player {
     this.currentWeapon = WEAPON_PISTOL; this.weaponFrame = 0;
     this.weaponTimer = 0; this.shootTimer = 0;
     this.bobPhase = 0; this.bobAmount = 0; this.moving = false;
+    this.sprinting = false;
     this.pitch = 0;
     this.jumpZ = 0; this.jumpVZ = 0; this.grounded = true;
     this.kills = 0;
@@ -138,6 +140,7 @@ export class Player {
     const vlen = Math.hypot(this.vx, this.vy);
 
     this.moving = vlen > 0.15;
+    this.sprinting = sprint && this.moving;
 
     if (this.moving) {
       this.bobPhase += dt * (sprint ? 13 : 9) * Math.min(1.5, vlen / this.speed);

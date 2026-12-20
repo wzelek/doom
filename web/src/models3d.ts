@@ -536,9 +536,14 @@ function buildProjectileGeo(type: number): GeoMat {
 
 export interface WeaponModel {
   group: THREE.Group;      // lit body (standard material)
-  glow: THREE.Mesh;        // unlit emissive-looking parts
+  glow: THREE.Mesh | null;      // unlit emissive-looking parts
+  glowMat: THREE.MeshBasicMaterial | null;
   flash: THREE.Mesh;       // muzzle flash burst (hidden until firing)
   flashAt: THREE.Vector3;  // local muzzle position
+  // animated action parts (null when the weapon has none):
+  slide: THREE.Mesh | null;   // pistol slide — racks back on the shot
+  pump: THREE.Mesh | null;    // shotgun forend — pumps after the shot
+  spin: THREE.Mesh | null;    // chaingun barrel cluster — spins while firing
 }
 
 const weaponMat = () => new THREE.MeshStandardMaterial({
@@ -547,7 +552,9 @@ const weaponMat = () => new THREE.MeshStandardMaterial({
 const glowMat = () => new THREE.MeshBasicMaterial({ vertexColors: true });
 
 interface WParts { body: THREE.BufferGeometry[]; glow: THREE.BufferGeometry[];
-  flashAt: [number, number, number]; }
+  flashAt: [number, number, number];
+  slide?: THREE.BufferGeometry[]; pump?: THREE.BufferGeometry[];
+  spin?: THREE.BufferGeometry[]; }
 
 function wpnFist(): WParts {
   const glove: RGB = [88, 73, 47], gloveHi: RGB = [123, 103, 65];
@@ -572,20 +579,23 @@ function wpnFist(): WParts {
 function wpnPistol(): WParts {
   const steel: RGB = [85, 92, 105], steelHi: RGB = [152, 162, 178];
   const wood: RGB = [116, 73, 35];
+  // frame + grip stay put; the slide (barrel + sights + serrations) racks back
   const body: THREE.BufferGeometry[] = [
-    box(0.06, 0.06, 0.26, 0, 0.05, -0.16, steel),
-    box(0.05, 0.03, 0.06, 0, 0.10, -0.26, steelHi),
     box(0.06, 0.05, 0.14, 0, -0.01, -0.06, steel),
     box(0.05, 0.14, 0.06, 0, -0.10, 0.02, wood, 0.35),
-    box(0.02, 0.02, 0.02, 0, 0.10, -0.29, steelHi),
   ];
-  const glow: THREE.BufferGeometry[] = [
-    box(0.015, 0.015, 0.015, 0, 0.11, -0.28, [100, 223, 110]),
+  const slide: THREE.BufferGeometry[] = [
+    box(0.06, 0.06, 0.26, 0, 0.05, -0.16, steel),
+    box(0.05, 0.03, 0.06, 0, 0.10, -0.26, steelHi),     // front sight
+    box(0.05, 0.03, 0.03, 0, 0.09, -0.05, steelHi),     // rear sight
+    box(0.066, 0.024, 0.018, 0, 0.05, -0.03, steelHi),  // serration ribs
+    box(0.066, 0.024, 0.018, 0, 0.05, -0.06, steelHi),
   ];
+  const glow: THREE.BufferGeometry[] = [];
   // right hand on the grip, left hand cradling it
   playerArm(body, glow, 0.30, -0.44, 0.34, 0.02, -0.10, 0.04);
   playerArm(body, glow, -0.30, -0.44, 0.34, -0.05, -0.10, 0.02);
-  return { body, glow, flashAt: [0, 0.05, -0.32] };
+  return { body, glow, slide, flashAt: [0, 0.05, -0.32] };
 }
 
 function wpnShotgun(): WParts {
@@ -594,8 +604,12 @@ function wpnShotgun(): WParts {
     cyl(0.028, 0.028, 0.34, 12, -0.032, 0.06, -0.18, steel, Math.PI / 2),
     cyl(0.028, 0.028, 0.34, 12, 0.032, 0.06, -0.18, steel, Math.PI / 2),
     box(0.09, 0.07, 0.12, 0, 0.00, -0.02, steel),
-    box(0.07, 0.05, 0.12, 0, 0.01, -0.14, wood),
     box(0.05, 0.12, 0.16, 0, -0.08, 0.06, wood, 0.4),
+  ];
+  // wooden forend slides back and forth on the shot (pump action)
+  const pump: THREE.BufferGeometry[] = [
+    box(0.07, 0.05, 0.12, 0, 0.01, -0.14, wood),
+    box(0.076, 0.02, 0.02, 0, 0.01, -0.10, shade(wood, 0.8)),
   ];
   const glow: THREE.BufferGeometry[] = [
     box(0.015, 0.015, 0.015, 0, 0.10, -0.30, [244, 207, 104]),
@@ -603,7 +617,7 @@ function wpnShotgun(): WParts {
   // left hand pumps, right hand on the stock wrist
   playerArm(body, glow, -0.30, -0.44, 0.34, 0.0, 0.01, -0.14);
   playerArm(body, glow, 0.30, -0.44, 0.34, 0.0, -0.08, 0.06);
-  return { body, glow, flashAt: [0, 0.06, -0.36] };
+  return { body, glow, pump, flashAt: [0, 0.06, -0.36] };
 }
 
 function wpnChaingun(): WParts {
@@ -612,20 +626,22 @@ function wpnChaingun(): WParts {
     box(0.12, 0.10, 0.16, 0, -0.02, 0.02, steel),
     box(0.06, 0.06, 0.10, 0, -0.10, 0.06, steelHi, 0.3),
   ];
-  // six-barrel cluster
+  // six-barrel cluster + muzzle ring, built around the bore axis (origin at
+  // the cluster centre) so the mesh can spin; the mesh sits at y = 0.04
+  const spin: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
-    body.push(cyl(0.02, 0.02, 0.30, 10, Math.cos(a) * 0.045, 0.04 + Math.sin(a) * 0.045,
+    spin.push(cyl(0.02, 0.02, 0.30, 10, Math.cos(a) * 0.045, Math.sin(a) * 0.045,
       -0.16, steelHi, Math.PI / 2));
   }
-  body.push(cyl(0.05, 0.05, 0.04, 14, 0, 0.04, -0.30, steel, Math.PI / 2));
+  spin.push(cyl(0.05, 0.05, 0.04, 14, 0, 0, -0.30, steel, Math.PI / 2));
   const glow: THREE.BufferGeometry[] = [
     box(0.03, 0.02, 0.02, 0.05, -0.02, 0.06, [255, 120, 60]),
   ];
   // both hands on the spade grips
   playerArm(body, glow, 0.30, -0.44, 0.34, 0.05, -0.10, 0.06);
   playerArm(body, glow, -0.30, -0.44, 0.34, -0.05, -0.10, 0.06);
-  return { body, glow, flashAt: [0, 0.04, -0.34] };
+  return { body, glow, spin, flashAt: [0, 0.04, -0.34] };
 }
 
 function wpnRocket(): WParts {
@@ -690,15 +706,23 @@ export function buildWeapon(w: number): WeaponModel {
   const parts = WPN_BUILDERS[i]();
   const group = new THREE.Group();
   group.add(new THREE.Mesh(merge(parts.body), weaponMat()));
-  const glow = new THREE.Mesh(merge(parts.glow), glowMat());
-  group.add(glow);
+  const gMat = parts.glow.length ? glowMat() : null;
+  const glow = gMat ? new THREE.Mesh(merge(parts.glow), gMat) : null;
+  if (glow) group.add(glow);
+  // animated action parts ride on the group at their baked positions
+  const slide = parts.slide ? new THREE.Mesh(merge(parts.slide), weaponMat()) : null;
+  if (slide) group.add(slide);
+  const pump = parts.pump ? new THREE.Mesh(merge(parts.pump), weaponMat()) : null;
+  if (pump) group.add(pump);
+  const spin = parts.spin ? new THREE.Mesh(merge(parts.spin), weaponMat()) : null;
+  if (spin) { spin.position.set(0, 0.04, 0); group.add(spin); }
   // muzzle flash: additive star burst, hidden until the weapon fires
   const f = parts.flashAt;
   const flashGeo = merge([
-    cone(0.05, 0.14, 4, f[0], f[1], f[2], [255, 224, 102], -Math.PI / 2),
-    cone(0.03, 0.10, 4, f[0], f[1], f[2] - 0.04, [255, 255, 240], -Math.PI / 2),
-    box(0.10, 0.02, 0.02, f[0], f[1], f[2], [255, 190, 80]),
-    box(0.02, 0.10, 0.02, f[0], f[1], f[2], [255, 190, 80]),
+    cone(0.07, 0.20, 4, f[0], f[1], f[2], [255, 224, 102], -Math.PI / 2),
+    cone(0.045, 0.14, 4, f[0], f[1], f[2] - 0.05, [255, 255, 240], -Math.PI / 2),
+    box(0.16, 0.03, 0.03, f[0], f[1], f[2], [255, 190, 80]),
+    box(0.03, 0.16, 0.03, f[0], f[1], f[2], [255, 190, 80]),
   ]);
   const flash = new THREE.Mesh(flashGeo, new THREE.MeshBasicMaterial({
     vertexColors: true, transparent: true, opacity: 0.95,
@@ -706,7 +730,10 @@ export function buildWeapon(w: number): WeaponModel {
   }));
   flash.visible = false;
   group.add(flash);
-  const model = { group, glow, flash, flashAt: new THREE.Vector3(f[0], f[1], f[2]) };
+  const model: WeaponModel = {
+    group, glow, glowMat: gMat, flash, slide, pump, spin,
+    flashAt: new THREE.Vector3(f[0], f[1], f[2]),
+  };
   weaponCache[i] = model;
   return model;
 }

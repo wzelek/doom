@@ -60,6 +60,21 @@ function hash(x: number, y: number, seed = 0): number {
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
+// Soft round dot sprite for star/firefly points (square points read as
+// pixels/blocks, a radial falloff reads as light)
+function dotTexture(): THREE.CanvasTexture {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 32;
+  const c = cv.getContext('2d')!;
+  const gr = c.createRadialGradient(16, 16, 0, 16, 16, 16);
+  gr.addColorStop(0, 'rgba(255,255,255,1)');
+  gr.addColorStop(0.45, 'rgba(255,255,255,0.7)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = gr;
+  c.fillRect(0, 0, 32, 32);
+  return new THREE.CanvasTexture(cv);
+}
+
 // Uint32 ABGR pixel texture -> canvas (RGBA, y-down like the generators)
 function texCanvas(t: Uint32Array): HTMLCanvasElement {
   const cv = document.createElement('canvas');
@@ -234,6 +249,21 @@ export class World3D {
   private flashT = 0;
   private nextFlashT = 10;
   private lastRenderT = -1;
+  // Wind sway: one shared time uniform drives the instanced vegetation shader
+  private windU = { value: 0 };
+  // Night atmosphere: star dome + fireflies, faded by setDayNight's day amount
+  private dayAmt = 1;
+  private starPts: THREE.Points | null = null;
+  private flyPts: THREE.Points | null = null;
+  private flyPos!: Float32Array;
+  private flyBase!: Float32Array;
+  private flyPh!: Float32Array;
+  private readonly FLY_N = 26;
+  // Viewmodel feel: switch dip, sprint tilt, chaingun spin angle
+  private lastWpn = -1;
+  private switchT = 0;
+  private wpnTilt = 0;
+  private spinA = 0;
   // Smoothed ground-follow height for the camera (keeps walking over hills
   // from jolting the view while jumps still track jumpZ exactly).
   private camGroundY = 0;
@@ -251,6 +281,7 @@ export class World3D {
   private enemyPrevX: Float32Array = new Float32Array(0);
   private enemyPrevY: Float32Array = new Float32Array(0);
   private enemyHadPrev: Uint8Array = new Uint8Array(0);
+  private enemyDieT: Float32Array = new Float32Array(0); // death anim start (-1 = alive)
   private remoteRigs: CharRig[] = [];
   private pickupModels: THREE.Mesh[] = [];
   private pickupType: Int16Array = new Int16Array(0);
@@ -359,12 +390,14 @@ export class World3D {
       this.scene.add(m);
       this.cloudMats.push(m.material as THREE.MeshBasicMaterial);
     };
-    band(this.cloudTex1, 250, 35, 360, 0.85, -2);
-    band(this.cloudTex2, 235, 50, 330, 0.5, -1);
+    band(this.cloudTex1, 250, 35, 360, 0.85, -1);
+    band(this.cloudTex2, 235, 50, 330, 0.5, 0);
 
     this.buildWorld();
     this.buildVegetation();
     this.buildWeather();
+    this.buildStars();
+    this.buildFireflies();
     this.buildBeacon();
 
     // muzzle flash light (parked at the camera each frame)
@@ -607,6 +640,58 @@ export class World3D {
     this.scene.add(this.rainPts);
   }
 
+  // Night sky: a dome of pin-sharp star points (no size attenuation, so they
+  // read as 2px dots) that fades in once the sun drops. Rendered between the
+  // sky dome (-3) and the cloud bands (-1/0) so wisps pass in front of them.
+  private buildStars() {
+    const N = 240;
+    const pos = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      const a = Math.random() * PI * 2;
+      const el = 0.12 + Math.random() * 0.88;          // elevation above horizon
+      const r = Math.sqrt(Math.max(0, 1 - el * el));
+      pos[i * 3] = Math.cos(a) * r * 420;
+      pos[i * 3 + 1] = el * 420;
+      pos[i * 3 + 2] = Math.sin(a) * r * 420;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    const m = new THREE.PointsMaterial({
+      color: 0xd8e6ff, size: 3.2, sizeAttenuation: false, map: dotTexture(),
+      transparent: true, opacity: 0, depthWrite: false, fog: false,
+      toneMapped: false,
+    });
+    this.starPts = new THREE.Points(g, m);
+    this.starPts.frustumCulled = false;
+    this.starPts.renderOrder = -2;
+    this.scene.add(this.starPts);
+  }
+
+  // Fireflies: additive warm dots drifting low around the camera, only lit at
+  // night and doused by rain. Positions are camera-relative offsets updated
+  // per frame with per-particle sine drift.
+  private buildFireflies() {
+    this.flyPos = new Float32Array(this.FLY_N * 3);
+    this.flyBase = new Float32Array(this.FLY_N * 3);
+    this.flyPh = new Float32Array(this.FLY_N);
+    for (let i = 0; i < this.FLY_N; i++) {
+      this.flyBase[i * 3] = (Math.random() - 0.5) * 14;
+      this.flyBase[i * 3 + 1] = 0;
+      this.flyBase[i * 3 + 2] = (Math.random() - 0.5) * 14;
+      this.flyPh[i] = Math.random() * PI * 2;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(this.flyPos, 3));
+    const m = new THREE.PointsMaterial({
+      color: 0xffd76a, size: 0.11, sizeAttenuation: true, map: dotTexture(),
+      transparent: true, opacity: 0, depthWrite: false,
+      blending: THREE.AdditiveBlending, fog: false, toneMapped: false,
+    });
+    this.flyPts = new THREE.Points(g, m);
+    this.flyPts.frustumCulled = false;
+    this.scene.add(this.flyPts);
+  }
+
   // 0 = clear, 1 = rain; `instant` snaps the fade (screenshots/tests)
   setWeather(w: number, instant = false) {
     this.weather = w > 0.5 ? 1 : 0;
@@ -723,6 +808,32 @@ export class World3D {
     this.scene.add(floor);
   }
 
+  // Gentle wind sway for instanced foliage: two sine octaves phased by the
+  // instance's world position (so neighbours don't move in lockstep) scaled by
+  // local height (tips move more than bases). The shared uWindTime uniform is
+  // advanced once per frame in render(). Shadows are baked, so they stay put —
+  // the amplitude is small enough that the mismatch never reads.
+  private windify(mat: THREE.MeshStandardMaterial, amp: number) {
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uWindTime = this.windU;
+      sh.uniforms.uWindAmp = { value: amp };
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>',
+          '#include <common>\nuniform float uWindTime;\nuniform float uWindAmp;')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+#ifdef USE_INSTANCING
+          vec3 wOff = vec3(instanceMatrix[3][0], instanceMatrix[3][1], instanceMatrix[3][2]);
+#else
+          vec3 wOff = vec3(0.0);
+#endif
+          float wPh = wOff.x * 1.7 + wOff.z * 2.3;
+          float wS = sin(uWindTime * 1.6 + wPh) + 0.5 * sin(uWindTime * 3.1 + wPh * 1.9);
+          float wH = clamp(transformed.y + 0.55, 0.15, 1.5);
+          transformed.x += wS * uWindAmp * wH;
+          transformed.z += wS * uWindAmp * 0.6 * wH;`);
+    };
+  }
+
   // ---- vegetation: instanced low-poly trees / pines / bushes / rocks / flowers
   // Real geometry (flat-shaded), NOT grid cubes. Trunks come from map.ts props.
   private buildVegetation() {
@@ -767,6 +878,7 @@ export class World3D {
 
     // broadleaf canopies: two flat-shaded icosahedron blobs per tree
     const leafMat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0, flatShading: true });
+    this.windify(leafMat, 0.022);
     const canopies = instanced(new THREE.IcosahedronGeometry(0.52, 1), leafMat, broad.length * 2);
     if (canopies) {
       let i = 0;
@@ -797,6 +909,7 @@ export class World3D {
 
     // pines: two stacked cones
     const pineMat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, flatShading: true });
+    this.windify(pineMat, 0.016);
     const cones = instanced(new THREE.ConeGeometry(0.5, 1.25, 7), pineMat, pines.length * 2);
     if (cones) {
       let i = 0;
@@ -827,6 +940,7 @@ export class World3D {
 
     // bushes: squashed icosahedron, varied greens
     const bushMat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, flatShading: true });
+    this.windify(bushMat, 0.02);
     const bushMesh = instanced(new THREE.IcosahedronGeometry(0.34, 1), bushMat, bushes.length);
     if (bushMesh) {
       bushes.forEach((p, i) => {
@@ -864,6 +978,7 @@ export class World3D {
     const stemMat = new THREE.MeshStandardMaterial({ color: 0x4a7a34, roughness: 0.9, flatShading: true });
     const stems = instanced(new THREE.ConeGeometry(0.055, 0.16, 5), stemMat, flowers.length, false);
     const bloomMat = new THREE.MeshStandardMaterial({ roughness: 0.7, flatShading: true });
+    this.windify(bloomMat, 0.03);
     const blooms = instanced(new THREE.IcosahedronGeometry(0.05, 0), bloomMat, flowers.length, false);
     if (stems && blooms) {
       const BLOOM: [number, number, number][] = [
@@ -989,15 +1104,20 @@ export class World3D {
     this.enemyPrevX = new Float32Array(enemyCount);
     this.enemyPrevY = new Float32Array(enemyCount);
     this.enemyHadPrev = new Uint8Array(enemyCount);
+    this.enemyDieT = new Float32Array(enemyCount).fill(-1);
     this.pickupType = new Int16Array(pickupCount).fill(-1);
     this.projType = new Int16Array(50).fill(-1);
     for (let i = 0; i < enemyCount; i++) {
       const rig = buildCritter(0);
+      // YXZ so the walk waddle (Z) and the death topple (X) apply in the
+      // facing frame instead of the world frame
+      rig.group.rotation.order = 'YXZ';
       this.scene.add(rig.group);
       this.enemyRigs.push(rig);
     }
     for (let i = 0; i < remoteCount; i++) {
       const rig = buildMarine();
+      rig.group.rotation.order = 'YXZ';
       this.scene.add(rig.group);
       this.remoteRigs.push(rig);
     }
@@ -1115,6 +1235,7 @@ export class World3D {
   // phase 0 = noon, 0.5 = midnight; the painted sun disc dims into a moon.
   setDayNight(phase: number) {
     const day = 0.5 + 0.5 * Math.cos(phase * PI * 2);   // 1 noon .. 0 midnight
+    this.dayAmt = day;
     // sky dome + cloud bands: white day -> deep blue night
     const r = 0.07 + 0.93 * day, g = 0.09 + 0.91 * day, b = 0.24 + 0.76 * day;
     this.skyMat.color.setRGB(r, g, b);
@@ -1140,23 +1261,49 @@ export class World3D {
   }
 
   // First-person weapon overlay: poses the active 3D viewmodel (bob, recoil,
-  // muzzle flash) in its own scene; rendered after the world pass.
-  private renderViewmodel(p: Player, time: number) {
+  // switch dip, sprint tilt, action parts, muzzle flash) in its own scene;
+  // rendered after the world pass.
+  private renderViewmodel(p: Player, time: number, rdt: number) {
     const cur = Math.max(0, Math.min(6, p.currentWeapon | 0));
     for (let i = 0; i < this.wpnModels.length; i++)
       this.wpnModels[i].group.visible = i === cur;
     const wm = this.wpnModels[cur];
+    // weapon switch: a quick dip-and-raise so swaps read as a motion
+    if (cur !== this.lastWpn) { this.switchT = 0.22; this.lastWpn = cur; }
+    if (this.switchT > 0) this.switchT -= rdt;
+    const dip = this.switchT > 0
+      ? Math.sin((1 - this.switchT / 0.22) * PI) : 0;
+    // sprint: the gun leans and drops slightly, eased in/out
+    const tiltT = p.sprinting ? 1 : 0;
+    this.wpnTilt += (tiltT - this.wpnTilt) * Math.min(1, rdt * 8);
     const bobX = Math.sin(p.bobPhase) * p.bobAmount * 0.015;
     const bobY = Math.abs(Math.cos(p.bobPhase)) * p.bobAmount * 0.02;
     const k = p.weaponTimer > 0 ? Math.min(1, p.weaponTimer / 0.15) : 0;
     // held low-right and yawed so the side profile reads (classic FPS pose),
     // far enough that perspective doesn't balloon the near end of the gun
-    this.wpnRoot.position.set(0.24 + bobX, -0.30 + bobY, -0.9 + k * 0.05);
-    this.wpnRoot.rotation.set(0.05 + k * 0.3, 0.15, 0);
+    this.wpnRoot.position.set(
+      0.24 + bobX + this.wpnTilt * 0.03,
+      -0.30 + bobY - dip * 0.22 - this.wpnTilt * 0.06,
+      -0.9 + k * 0.05);
+    this.wpnRoot.rotation.set(
+      0.05 + k * 0.3 + dip * 0.5 + this.wpnTilt * 0.12,
+      0.15 - this.wpnTilt * 0.22,
+      -this.wpnTilt * 0.14);
     this.wpnRoot.scale.setScalar(0.85);
+    // action parts: slide racks back, pump cycles, barrels spin, glow pulses
+    if (wm.slide) wm.slide.position.z = k * 0.055;
+    if (wm.pump) wm.pump.position.z = Math.sin(k * PI) * 0.055;
+    if (wm.spin) {
+      if (p.weaponTimer > 0) this.spinA += rdt * 22;
+      wm.spin.rotation.z = this.spinA;
+    }
+    if (wm.glowMat) {
+      const g = 1 + k * 0.9;
+      wm.glowMat.color.setRGB(g, g, g);
+    }
     const firing = p.weaponTimer > 0.08 && cur !== 0;
     wm.flash.visible = firing;
-    if (firing) wm.flash.scale.setScalar(0.8 + 0.35 * Math.sin(time * 70));
+    if (firing) wm.flash.scale.setScalar(1.05 + 0.4 * Math.sin(time * 70));
   }
 
   // Campaign reach-goal beacon: a tall translucent light column, a ground
@@ -1256,8 +1403,8 @@ export class World3D {
       const scale = (ENEMY_SCALE[e.type] ?? 0.75) *
         (e.boss ? 2.4 : e.elite ? 1.7 : 1);
       const dying = e.state === ENTITY_DYING;
+      const walking = e.state === ENTITY_WALKING;
       rig.group.position.set(e.x, g0, e.y);
-      rig.group.scale.set(scale, dying ? scale * 0.45 : scale, scale);
       // facing: yaw eases toward the movement direction (map +y = three +z)
       const dx = e.x - this.enemyPrevX[i], dy = e.y - this.enemyPrevY[i];
       let yaw = this.enemyYaw[i];
@@ -1274,9 +1421,35 @@ export class World3D {
       this.enemyHadPrev[i] = 1;
       rig.group.rotation.y = yaw;
       // walk cycle: pendulum legs while striding
-      const swing = e.state === ENTITY_WALKING ? Math.sin(e.animPhase) * 0.55 : 0;
+      const swing = walking ? Math.sin(e.animPhase) * 0.55 : 0;
       rig.legL.rotation.x = swing;
       rig.legR.rotation.x = -swing;
+      // body language: stride bob + waddle roll + forward lean while moving,
+      // a slow breathing pulse while idle, and a backward topple when dying
+      let bob = 0, roll = 0, pitch = 0, breathe = 1;
+      if (walking) {
+        bob = Math.abs(Math.sin(e.animPhase)) * 0.05;
+        roll = Math.sin(e.animPhase) * 0.07;
+        pitch = 0.07;
+      } else if (!dying) {
+        breathe = 1 + Math.sin(time * 2.2 + i * 1.7) * 0.012;
+      }
+      if (dying) {
+        if (this.enemyDieT[i] < 0) this.enemyDieT[i] = time;
+        const prog = Math.min(1, (time - this.enemyDieT[i]) / 0.45);
+        pitch = -prog * 1.45;                 // fall backwards around the feet
+        bob = -prog * 0.10;                   // sink a little while toppling
+        roll = Math.sin(prog * PI) * 0.25;    // sideways wobble on the way down
+      } else {
+        this.enemyDieT[i] = -1;
+      }
+      rig.group.position.y = g0 + bob;
+      rig.group.rotation.z = roll;
+      rig.group.rotation.x = pitch;
+      rig.group.scale.set(
+        scale * breathe,
+        (dying ? scale * 0.45 : scale) * breathe,
+        scale * breathe);
       // tint: white hit-flash / orange attack telegraph / red death fade
       let cr = 1, cg = 1, cb = 1;
       if (e.hitFlash > 0) {
@@ -1362,11 +1535,14 @@ export class World3D {
       rig.group.visible = true;
       rig.group.rotation.y = Math.atan2(
         Math.cos(r.angle * PI / 180), Math.sin(r.angle * PI / 180));
-      const swing = r.frame ? 0.45 : -0.45;
+      // smooth stride + stride bob while the snapshot says they're walking
+      const swing = r.frame ? Math.sin(time * 10 + i * 2.1) * 0.5 : 0;
       rig.legL.rotation.x = swing;
       rig.legR.rotation.x = -swing;
       const rg = terrainH(r.x, r.y) + (r.jz || 0);
-      rig.group.position.set(r.x, rg, r.y);
+      rig.group.position.set(
+        r.x, rg + (r.frame ? Math.abs(Math.sin(time * 10 + i * 2.1)) * 0.03 : 0), r.y);
+      rig.group.rotation.z = r.frame ? Math.sin(time * 10 + i * 2.1) * 0.05 : 0;
       rig.group.scale.setScalar(0.78);
       const bar = this.hpBars[this.enemyRigs.length + i];
       const frac = r.hp < 100 ? Math.max(0, r.hp / 100) : -1;
@@ -1416,6 +1592,33 @@ export class World3D {
     });
     this.cloudTex1.offset.x = (-time * 0.0035) % 1;
     this.cloudTex2.offset.x = (time * 0.006) % 1;
+    this.windU.value = time;
+
+    // Night atmosphere: stars fade in overhead (camera-locked), fireflies
+    // drift low around the player; the storm washes both out.
+    const night = 1 - this.dayAmt;
+    if (this.starPts) {
+      const sm = this.starPts.material as THREE.PointsMaterial;
+      sm.opacity = Math.pow(night, 1.4) * (1 - 0.85 * this.wet) * 0.9;
+      this.starPts.visible = sm.opacity > 0.02;
+      this.starPts.position.copy(this.camera.position);
+    }
+    if (this.flyPts) {
+      const fm = this.flyPts.material as THREE.PointsMaterial;
+      fm.opacity = night * (1 - this.wet) * 0.85;
+      this.flyPts.visible = fm.opacity > 0.02;
+      if (this.flyPts.visible) {
+        for (let i = 0; i < this.FLY_N; i++) {
+          const ph = this.flyPh[i];
+          this.flyPos[i * 3] = this.flyBase[i * 3] + Math.sin(time * 0.5 + ph) * 1.1;
+          this.flyPos[i * 3 + 1] = this.camGroundY + 0.35 +
+            0.45 * (0.5 + 0.5 * Math.sin(time * 0.9 + ph * 2));
+          this.flyPos[i * 3 + 2] = this.flyBase[i * 3 + 2] + Math.cos(time * 0.4 + ph) * 1.1;
+        }
+        (this.flyPts.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+        this.flyPts.position.set(this.camera.position.x, 0, this.camera.position.z);
+      }
+    }
 
     // muzzle flash light rides with the camera
     const wt = p.weaponTimer;
@@ -1481,7 +1684,7 @@ export class World3D {
     }
 
     // first-person weapon overlay pose (its own scene, drawn last)
-    this.renderViewmodel(p, time);
+    this.renderViewmodel(p, time, rdt);
 
     if (this.quality === QUALITY_LOW)
       this.renderer.render(this.scene, this.camera);

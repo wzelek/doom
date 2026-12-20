@@ -85,7 +85,8 @@ export function hitscanFrom(g: Game, ox: number, oy: number, angleDeg: number,
   let bestI = -1, bestD = Infinity;
   for (let i = 0; i < g.enemies.length; i++) {
     const e = g.enemies[i];
-    if (!e.inPlay || e.state === ENTITY_DEAD) continue;
+    // dying corpses are already dead: no re-hits, no wasted ammo
+    if (!e.inPlay || e.state >= ENTITY_DYING) continue;
     const edx = e.x - ox, edy = e.y - oy;
     const edist = Math.hypot(edx, edy);
     if (edist > range || edist < 0.01) continue;
@@ -150,7 +151,7 @@ export function explodeRocket(g: Game, x: number, y: number, byId: number) {
   if (g.mpActive) g.net!.send({ t: 'boom', x, y });
   for (let i = 0; i < g.enemies.length; i++) {
     const e = g.enemies[i];
-    if (!e.inPlay || e.state === ENTITY_DEAD) continue;
+    if (!e.inPlay || e.state >= ENTITY_DYING) continue;
     const d = Math.hypot(e.x - x, e.y - y);
     if (d < 1.6) {
       applyEnemyDamage(g, i, 50 * (1 - d / 1.6 * 0.6), byId, x, y);

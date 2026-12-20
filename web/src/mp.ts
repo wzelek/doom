@@ -320,7 +320,9 @@ export function mpClientHandle(g: Game, msg: any) {
         e.hitFlash = 0.15;
         if (msg.dead && e.state < ENTITY_DYING) {
           e.state = ENTITY_DYING;
-          e.deathTimer = 0; // mirrors host: corpse settles next tick
+          // mirrors host: the death topple plays out over the species' dying
+          // duration before the corpse settles
+          e.deathTimer = ENEMY_STATS[e.type]?.[7] ?? 1.0;
           g.soundManager.playEnemyDeathAt(e.x, e.y);
           g.spawnCritterPop(e);
           if (msg.by === g.myId && !e.killCounted) {

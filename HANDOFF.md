@@ -136,6 +136,16 @@ Other messages: `welcome`, `shoot`, `hit`, `pickup`, `pkup`, `dead`, `respawn`,
   shotgun 14, BFG 48 cells; projectile lifetimes raised).
 - PBR/PMREM graphics, baked soft shadows, fog, instanced vegetation
   (pmndrs threejs-journey look).
+- **Animation & atmosphere pass**: wind sway on instanced foliage (vertex
+  shader, per-instance phase via `instanceMatrix`, shared `uWindTime`);
+  critter body language (stride bob + waddle roll + lean, idle breathing,
+  backward death topple); weapon action parts (pistol slide racks, shotgun
+  forend pumps, chaingun barrel cluster spins, glow pulses), switch dip and
+  eased sprint tilt, bigger additive muzzle flash; night sky gets a star dome
+  + drifting fireflies (both faded by weather). Death-state fix: `takeDamage`
+  used to zero `deathTimer`, collapsing ENTITY_DYING to one frame so no death
+  animation ever played (host + MP client now use the species' dying
+  duration); hitscan/splash skip DYING corpses so ammo isn't wasted on them.
 - Phone fullscreen aspect fix (stage fills viewport, internal resolution
   follows device aspect — no 4:3 letterbox, no stretch).
 - **Browser fullscreen mode**: `#btn-fs` menu button + `F` key (phones

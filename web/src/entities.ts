@@ -109,7 +109,9 @@ export class Enemy {
     }
     if (this.health <= 0) {
       this.state = ENTITY_DYING;
-      this.deathTimer = 0;
+      // per-species dying duration (the renderer's death topple plays out
+      // over it) — zeroing it here collapsed DYING to a single frame
+      this.deathTimer = ENEMY_STATS[this.type]?.[7] ?? 1.0;
     }
   }
 
