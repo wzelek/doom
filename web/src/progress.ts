@@ -23,6 +23,30 @@ export const XP_CHAPTER = 120;   // campaign chapter cleared
 export const XP_CAMPAIGN = 600;  // campaign finished
 export const xpWave = (wave: number) => 25 + 5 * Math.max(0, wave | 0);
 
+// ---- weapon mastery (per-weapon damage tiers) --------------------------------
+// Every weapon levels independently: landed hits earn points (damage-proportional
+// with a floor so cheap shots still count), kills add a bonus. Crossing a tier
+// threshold permanently boosts that weapon's damage — lifetime progression that
+// persists in ProgressData.mastery (sanitized on load).
+export const MASTERY_TIERS = [0, 120, 320, 700]; // points needed for tier 0..3
+export const MASTERY_MAX = 99999;                 // sanitize cap per weapon
+export const MASTERY_KILL_BONUS = 4;              // extra points per kill
+export const MASTERY_ROMAN = ['', 'I', 'II', 'III'];
+export function masteryTier(points: number): number {
+  const p = Math.max(0, Math.floor(points) || 0);
+  let tier = 0;
+  for (let i = 1; i < MASTERY_TIERS.length; i++) if (p >= MASTERY_TIERS[i]) tier = i;
+  return tier;
+}
+// +15% damage per tier (max +45% at tier III)
+export function masteryMul(tier: number): number {
+  return 1 + 0.15 * Math.max(0, Math.min(MASTERY_TIERS.length - 1, tier | 0));
+}
+// Points for one landed hit: damage-proportional with a floor of 2.
+export function masteryHitPoints(dmg: number): number {
+  return Math.max(2, Math.round((dmg || 0) / 5));
+}
+
 // ---- levels -----------------------------------------------------------------
 // XP needed to advance FROM `level` grows linearly; level 1 -> 2 costs 100.
 export function levelNeed(level: number): number {
@@ -109,11 +133,13 @@ export interface ProgressData {
   playtime: number;    // lifetime seconds
   bestWave: number;    // best survival wave ever
   achievements: Record<string, number>; // id -> unlock timestamp (ms)
+  mastery: number[];   // per-weapon mastery points (index = weapon type)
 }
 
 export function newProgress(): ProgressData {
   return { xp: 0, kills: 0, bosses: 0, coins: 0, diamonds: 0, novas: 0,
-    runs: 0, playtime: 0, bestWave: 0, achievements: {} };
+    runs: 0, playtime: 0, bestWave: 0, achievements: {},
+    mastery: [0, 0, 0, 0, 0, 0, 0] };
 }
 
 const num = (v: unknown, min = 0): number =>
@@ -141,6 +167,12 @@ export function loadProgress(): ProgressData {
         if (ACH_IDS.has(id) && typeof ts === 'number' && Number.isFinite(ts) && ts > 0)
           p.achievements[id] = ts;
       }
+    }
+    // mastery: fixed 7-slot table, each slot clamped to [0, MASTERY_MAX];
+    // missing/garbage entries degrade to zero (old saves simply had no field)
+    if (Array.isArray(raw.mastery)) {
+      for (let i = 0; i < p.mastery.length; i++)
+        p.mastery[i] = Math.min(MASTERY_MAX, num(raw.mastery[i]));
     }
     return p;
   } catch {

@@ -12,8 +12,9 @@ import { rayHit } from './map.js';
 import {
   PI, MODE_DM, ENTITY_DEAD, ENTITY_DYING,
   WEAPON_FIRE_RATE, WEAPON_BFG, WEAPON_ROCKET_LAUNCHER, HITSCAN_PARAMS,
-  WEAPON_SHOTGUN, WEAPON_CHAINGUN, TRACER_COLORS,
+  WEAPON_SHOTGUN, WEAPON_CHAINGUN, TRACER_COLORS, WEAPON_PLASMA,
 } from './types.js';
+import { masteryHitPoints, MASTERY_KILL_BONUS } from './progress.js';
 
 export function shoot(g: Game) {
   if (g.paused || !g.gameActive || g.deathScreen || g.victoryScreen
@@ -79,18 +80,21 @@ export function mpSendShot(g: Game, wp: number) {
 // 2+ = remote player (host applies their shots authoritatively).
 export function fireWeapon(g: Game, wp: number, shooterId: number,
                            ox: number, oy: number, angleDeg: number) {
+  // Mastery tier boosts the shooter's OWN damage (SP + host's own fire;
+  // remote MP shots keep base damage — see Game.weaponDamageMul)
+  const mul = shooterId === g.myId ? (g.weaponDamageMul?.(wp) ?? 1) : 1;
   const hp = HITSCAN_PARAMS[wp];
   if (hp) {
-    hitscanFrom(g, ox, oy, angleDeg, hp[0], hp[1], hp[2], shooterId,
-      TRACER_COLORS[wp] ?? 0xffe9a8);
+    hitscanFrom(g, ox, oy, angleDeg, hp[0], hp[1], hp[2] * mul, shooterId,
+      TRACER_COLORS[wp] ?? 0xffe9a8, wp);
     return;
   }
   const rad = angleDeg * PI / 180;
   const p = new Projectile();
   p.x = ox; p.y = oy;
   p.dx = Math.cos(rad); p.dy = Math.sin(rad);
-  if (wp === WEAPON_ROCKET_LAUNCHER) { p.speed = 6; p.damage = 50; p.lifetime = 6; p.type = 0; }
-  else { p.speed = 10; p.damage = 15; p.lifetime = 4.5; p.type = 1; }
+  if (wp === WEAPON_ROCKET_LAUNCHER) { p.speed = 6; p.damage = 50 * mul; p.lifetime = 6; p.type = 0; }
+  else { p.speed = 10; p.damage = 15 * mul; p.lifetime = 4.5; p.type = 1; }
   p.active = true; p.owner = shooterId;
   g.projectiles.push(p);
 }
@@ -100,7 +104,8 @@ export function fireWeapon(g: Game, wp: number, shooterId: number,
 // players. Broadcasts damage events in multiplayer.
 export function hitscanFrom(g: Game, ox: number, oy: number, angleDeg: number,
                             halfAngleDeg: number, range: number, damage: number,
-                            shooterId: number, tracerColor = 0xffe9a8) {
+                            shooterId: number, tracerColor = 0xffe9a8,
+                            wp = -1) {
   const rad = angleDeg * PI / 180;
   const cosA = Math.cos(rad), sinA = Math.sin(rad);
   const local = shooterId === g.myId;
@@ -127,7 +132,7 @@ export function hitscanFrom(g: Game, ox: number, oy: number, angleDeg: number,
   let endX = ox + dx * range * 0.85, endY = oy + dy * range * 0.85;
   if (bestI >= 0) {
     const e = g.enemies[bestI];
-    applyEnemyDamage(g, bestI, damage, shooterId, ox, oy);
+    applyEnemyDamage(g, bestI, damage, shooterId, ox, oy, wp);
     if (local) {
       g.player.shotsHit++;
       g.hitMarker = 0.18;
@@ -193,12 +198,15 @@ export function explodeRocket(g: Game, x: number, y: number, byId: number) {
   g.ringFx?.(x, y, 0xffa050, 0.4, 2.4, 0.35); // ground shockwave
   g.shakeTimer = 0.3; g.shakeMag = 3.0;
   if (g.mpActive) g.net!.send({ t: 'boom', x, y });
+  // every rocket is the launcher: mastery scales the shooter's own splash
+  const mul = byId === g.myId ? (g.weaponDamageMul?.(WEAPON_ROCKET_LAUNCHER) ?? 1) : 1;
   for (let i = 0; i < g.enemies.length; i++) {
     const e = g.enemies[i];
     if (!e.inPlay || e.state >= ENTITY_DYING) continue;
     const d = Math.hypot(e.x - x, e.y - y);
     if (d < 1.6) {
-      applyEnemyDamage(g, i, 50 * (1 - d / 1.6 * 0.6), byId, x, y);
+      applyEnemyDamage(g, i, 50 * mul * (1 - d / 1.6 * 0.6), byId, x, y,
+        WEAPON_ROCKET_LAUNCHER);
       if (byId === g.myId) { g.hitMarker = 0.18; g.player.shotsHit++; }
     }
   }
@@ -233,11 +241,13 @@ export function pvpDamage(g: Game, tgt: Player | RemotePlayer, dmg: number,
 // Apply damage to enemy `idx` from shooter `byId`, with kill bookkeeping
 // (attribution: only the actual killer's client counts the kill) and, in
 // multiplayer, a damage event broadcast so every peer sees the same HP.
+// `wp` (when known) credits weapon mastery for the shooter's own hits.
 export function applyEnemyDamage(g: Game, idx: number, dmg: number, byId: number,
-                                fx?: number, fy?: number) {
+                                fx?: number, fy?: number, wp = -1) {
   const e = g.enemies[idx];
   e.takeDamage(dmg, fx, fy);
-  if (e.state >= ENTITY_DYING && !e.killCounted) {
+  const killed = e.state >= ENTITY_DYING && !e.killCounted;
+  if (killed) {
     e.killCounted = true;
     g.soundManager.playEnemyDeathAt(e.x, e.y);
     g.spawnCritterPop(e);
@@ -248,6 +258,9 @@ export function applyEnemyDamage(g: Game, idx: number, dmg: number, byId: number
     }
     storyOnEnemyKilled(g, e); // campaign goals (SP only; ignores MP)
   }
+  // Weapon mastery: points for landing the hit (+ kill bonus), own shots only
+  if (byId === g.myId && wp >= 0)
+    g.addMastery?.(wp, masteryHitPoints(dmg) + (killed ? MASTERY_KILL_BONUS : 0));
   if (g.mpActive) sendEnemyDmg(g, idx, byId);
 }
 

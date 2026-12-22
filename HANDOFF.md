@@ -240,9 +240,11 @@ history lives in the git log — every commit message is a detailed
 multi-paragraph summary. What is actually left:
 
 ### Gameplay depth
-1. **Weapon damage/upgrade tiers** — the arsenal has no progression yet
-   (damage tiers, mods, alternate fire). The main gameplay-depth well left
-   dry. (Boss variants + enrage phases shipped — see the git log.)
+1. **Weapon mods / alternate fire** — the damage-tier half shipped as
+   **weapon mastery** (per-weapon points → 3 damage tiers, +15% each,
+   progress.ts + HUD badge + feed toast; unit-checked). Remaining depth
+   ideas: mods, alternate fire modes, tuning the mastery economy with
+   playtest data.
 2. **Pickup weight tuning** — the table is now pure + exported
    (`rollPickupType` in game.ts; unit-checked: ids in range, DM never drops
    the crystal, SP crystal rare but reachable); actual rebalancing still
@@ -306,6 +308,10 @@ multi-paragraph summary. What is actually left:
 - Boss traits/enrage are **SP-only** (the story never runs in MP): snapshot
   `es` rows carry no boss/trait flags, so never render boss-only state from
   snapshot data.
+- Weapon mastery credits only the **simulating side's own shots**
+  (`byId/shooterId === g.myId`): in MP the host never learns a peer's
+  lifetime table, so remote shots land at base damage — by design, not a
+  sync bug.
 
 ## 6. Conventions & gotchas
 

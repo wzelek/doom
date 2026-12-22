@@ -33,6 +33,7 @@ import {
   levelFromXp, levelNeed, addXp, newProgress, loadProgress, saveProgress,
   pendingAchievements, unlockAchievements, newRunContext, rankKey, xpWave,
   PROGRESS_KEY, MAX_LEVEL,
+  masteryTier, masteryMul, masteryHitPoints, MASTERY_TIERS, MASTERY_MAX,
 } from '../src/progress.js';
 import {
   CHAPTERS, STORY_KEY, newStoryState, startChapter, startCampaign, retryChapter,
@@ -1008,6 +1009,33 @@ ok('RES_STEPS descend within (0,1]',
     store.set(PROGRESS_KEY, '{bad json');
     ok('progress: corrupt json falls back to fresh progress',
       loadProgress().xp === 0 && Object.keys(loadProgress().achievements).length === 0);
+
+    // weapon mastery: tier thresholds, damage multipliers, hit points
+    ok('mastery: fresh progress has a zeroed 7-slot table',
+      newProgress().mastery.length === 7 && newProgress().mastery.every(v => v === 0));
+    ok('mastery: tier thresholds are exact and monotonic',
+      masteryTier(0) === 0 && masteryTier(MASTERY_TIERS[1] - 1) === 0 &&
+      masteryTier(MASTERY_TIERS[1]) === 1 && masteryTier(MASTERY_TIERS[2]) === 2 &&
+      masteryTier(MASTERY_TIERS[3]) === 3 && masteryTier(1e9) === 3);
+    ok('mastery: multiplier is +15% per tier, capped at III',
+      masteryMul(0) === 1 && Math.abs(masteryMul(1) - 1.15) < 1e-9 &&
+      Math.abs(masteryMul(3) - 1.45) < 1e-9 && masteryMul(9) === masteryMul(3));
+    ok('mastery: hit points scale with damage, floor of 2',
+      masteryHitPoints(25) === 5 && masteryHitPoints(12) === 2 &&
+      masteryHitPoints(50) === 10 && masteryHitPoints(0) === 2);
+    // persistence: mastery rides the save round-trip and sanitizes garbage
+    p.mastery[2] = 250; p.mastery[5] = 700;
+    saveProgress(p);
+    const mrt = loadProgress();
+    ok('mastery: points round-trip through storage',
+      mrt.mastery[2] === 250 && mrt.mastery[5] === 700);
+    store.set(PROGRESS_KEY,
+      '{"mastery":["x",-5,1e9,null,250],"xp":1}');
+    const mclean = loadProgress();
+    ok('mastery: corrupt table sanitizes (zeros, clamps to cap)',
+      mclean.mastery.length === 7 && mclean.mastery[0] === 0 &&
+      mclean.mastery[1] === 0 && mclean.mastery[2] === MASTERY_MAX &&
+      mclean.mastery[3] === 0 && mclean.mastery[4] === 250);
     store.clear();
   } finally {
     if (prevLS === undefined) delete gs.localStorage;

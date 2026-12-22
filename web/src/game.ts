@@ -17,7 +17,7 @@ import { Enemy, Projectile, Pickup, Particle, separateEnemies } from './entities
 import { Map, WALL_MAP, PLAYER_START, ENEMY_SPAWNS,
   PICKUP_SPAWNS, RESPAWN_POINTS, solidAt, zoneAt, lavaAt, PROPS, sightFree } from './map.js';
 import { World3D, RemoteSprite } from './scene3d.js';
-import { Renderer } from './renderer.js';
+import { Renderer, WPN_KEY } from './renderer.js';
 import { SoundManager } from './sound.js';
 import { drawEndScreens, drawMessages, drawPlayerList, drawScoreboard,
   drawStoryHud } from './screens.js';
@@ -43,6 +43,7 @@ import {
   pendingAchievements, unlockAchievements,
   XP_KILL, XP_ELITE, XP_BOSS, XP_COIN, XP_DIAMOND, XP_CRYSTAL, XP_FRAG,
   XP_GOAL, XP_CHAPTER, XP_CAMPAIGN, xpWave,
+  masteryTier, masteryMul, MASTERY_ROMAN,
 } from './progress.js';
 import type { ProgressData, RunContext } from './progress.js';
 
@@ -485,6 +486,31 @@ export class Game {
     if (boss) { this.progress.bosses++; this.run.bosses++; }
     this.awardXp(boss ? XP_BOSS : elite ? XP_ELITE : XP_KILL);
     this.checkAchievements();
+  }
+
+  // ---- weapon mastery (progress.ts mastery table) ----------------------------
+  // Damage multiplier for the local player's own shots: SP + the host's own
+  // fire. Remote MP shots keep base damage (the host never learns a peer's
+  // lifetime mastery) — mastery is a personal progression, documented as such.
+  weaponDamageMul(wp: number): number {
+    return masteryMul(masteryTier(this.progress.mastery[wp] ?? 0));
+  }
+
+  // Bank mastery points for one weapon; a tier crossing fires the feed beat
+  // + chime and persists immediately (a rage-quit mid-run keeps the tier).
+  addMastery(wp: number, pts: number) {
+    if (wp < 0 || wp >= this.progress.mastery.length) return;
+    const before = masteryTier(this.progress.mastery[wp]);
+    this.progress.mastery[wp] += Math.max(0, Math.floor(pts) || 0);
+    const after = masteryTier(this.progress.mastery[wp]);
+    if (after > before) {
+      const pct = Math.round((masteryMul(after) - 1) * 100);
+      this.addMessage(t(WPN_KEY[wp] ?? 'wpn.pistol') + ' ' + t('feed.mastery') +
+        ' ' + (MASTERY_ROMAN[after] ?? '') + ' - ' + t('feed.masteryDmg') + pct + '%',
+        0xff60c8f0);
+      this.soundManager.playAch();
+      saveProgress(this.progress);
+    }
   }
 
   // Campaign milestones (story.ts calls these; absent on test fakes).
@@ -1664,7 +1690,9 @@ export class Game {
               p.active = false;
               explodeRocket(this, p.x, p.y, p.owner);
             } else {
-              applyEnemyDamage(this, i, p.damage, p.owner, p.x - p.dx, p.y - p.dy);
+              // plasma bolt: wp credits the plasma mastery table
+              applyEnemyDamage(this, i, p.damage, p.owner, p.x - p.dx, p.y - p.dy,
+                WEAPON_PLASMA);
               this.spawnBlood(e.x, e.y, 4);
               if (p.owner === this.myId) {
                 this.player.shotsHit++;
@@ -2059,7 +2087,8 @@ export class Game {
       this.mpActive ? { mode: this.mpMode, wave: this.wave } : undefined,
       this.touchDevice,
       { coins: this.coins, diamonds: this.diamonds, nova: this.novaCharges,
-        invuln: this.invulnTimer, xp: levelFromXp(this.progress.xp) },
+        invuln: this.invulnTimer, xp: levelFromXp(this.progress.xp),
+        mastery: masteryTier(this.progress.mastery[this.player.currentWeapon] ?? 0) },
       { colY: hudColY });
     if (this.mpActive) drawPlayerList(this, r);
     drawMessages(this, r);
@@ -2085,8 +2114,9 @@ export class Game {
   shoot() { shoot(this); }
   beginCampaign() { startCampaign(this); }
   retryChapter() { retryChapter(this); }
-  applyEnemyDamage(idx: number, dmg: number, byId: number, fx?: number, fy?: number) {
-    applyEnemyDamage(this, idx, dmg, byId, fx, fy);
+  applyEnemyDamage(idx: number, dmg: number, byId: number, fx?: number, fy?: number,
+                   wp = -1) {
+    applyEnemyDamage(this, idx, dmg, byId, fx, fy, wp);
   }
 
   // ---- multiplayer -----------------------------------------------------------

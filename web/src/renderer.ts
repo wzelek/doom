@@ -13,9 +13,10 @@ import {
 import { Player } from './player.js';
 import { Map, PROPS } from './map.js';
 import { t, foldChar } from './i18n.js';
+import { MASTERY_ROMAN } from './progress.js';
 
 // i18n keys for HUD vocabulary (weapon / mode names)
-const WPN_KEY = ['wpn.fist', 'wpn.pistol', 'wpn.shotgun', 'wpn.chaingun',
+export const WPN_KEY = ['wpn.fist', 'wpn.pistol', 'wpn.shotgun', 'wpn.chaingun',
   'wpn.rocket', 'wpn.plasma', 'wpn.bfg'];
 const MODE_KEY = ['mode.coop', 'mode.survival', 'mode.dm'];
 
@@ -297,7 +298,8 @@ export class Renderer {
   drawHUD(player: Player, hitMarker = 0,
           mp?: { mode: number; wave: number }, touch = false,
           stats?: { coins: number; diamonds: number; nova: number; invuln: number;
-                    xp?: { level: number; into: number; need: number } },
+                    xp?: { level: number; into: number; need: number };
+                    mastery?: number },
           layout?: { colY: number }) {
     const hp = Math.max(0, Math.ceil(player.health));
     const hpCol = hp > 60 ? 0xff50e050 : hp > 25 ? 0xff50d0e0 : 0xff4040f0;
@@ -368,7 +370,10 @@ export class Renderer {
       }
     }
     this.hudColBottom = ty;
-    const wn = t(WPN_KEY[player.currentWeapon] ?? 'wpn.pistol');
+    const wn = t(WPN_KEY[player.currentWeapon] ?? 'wpn.pistol') +
+      // mastery tier badge: "PISTOL II" once the weapon has leveled up
+      ((stats?.mastery ?? 0) > 0
+        ? ' ' + MASTERY_ROMAN[Math.min(3, stats!.mastery!)] : '');
     // every weapon has its own stash — show the right one with its own label
     let ammo = player.bullets, ammoLabel = t('ammo.bullets');
     if (player.currentWeapon === WEAPON_SHOTGUN) { ammo = player.shells; ammoLabel = t('ammo.shells'); }

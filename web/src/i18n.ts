@@ -198,6 +198,8 @@ const DICT: Record<string, [string, string]> = {
   'feed.loadout': ['LOADOUT:', 'EKWIPUNEK:'],
   'feed.levelup': ['LEVEL UP!', 'POZIOM W GÓRĘ!'],
   'feed.ach': ['ACHIEVEMENT:', 'OSIĄGNIĘCIE:'],
+  'feed.mastery': ['MASTERY', 'MISTRZOSTWO'],
+  'feed.masteryDmg': ['DAMAGE +', 'OBRAŻENIA +'],
   'menu.achievements': ['ACHIEVEMENTS', 'OSIĄGNIĘCIA'],
   'main.levelPre': ['LV ', 'POZ '],
   'feed.playermode': ['PLAYER', 'GRACZ'],
