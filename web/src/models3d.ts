@@ -1036,6 +1036,16 @@ export function buildWeapon(w: number): WeaponModel {
   return model;
 }
 
+// Collectible glow pulse: crystal + diamond breathe (their unlit materials
+// are shared per type, so every instance pulses together — same treat).
+export function pulsePickupGlow(time: number) {
+  const k = 1 + 0.18 * Math.sin(time * 4.2);
+  for (const t of [13, 14]) {
+    const g = pickupGeoCache[t];
+    if (g && g.mat instanceof THREE.MeshBasicMaterial) g.mat.color.setScalar(k);
+  }
+}
+
 // Debug/test hook: mesh + triangle counts per viewmodel (smoke test guards
 // that the 3D weapons stay detailed enough).
 export function weaponModelStats(w: number): { meshes: number; tris: number } {

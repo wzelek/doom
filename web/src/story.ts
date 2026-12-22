@@ -449,6 +449,9 @@ function spawnBoss(g: Game, goal: StoryGoal, zone: number) {
   slot.alerted = true;
   slot.state = ENTITY_WALKING;
   g.story.bossSlot = g.enemies.indexOf(slot);
+  // entrance beat: red shockwave + a ground shake so the AWAKENS line lands
+  g.ringFx?.(nx, ny, 0xff5040, 0.5, 4.0, 0.7);
+  g.shakeTimer = 0.4; g.shakeMag = 2.5;
   g.addMessage((goal.bossName ?? 'BOSS') + ' AWAKENS!', 0xffff5040);
 }
 

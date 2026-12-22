@@ -30,7 +30,7 @@ import { gTextures } from './textures.js';
 import { settings, QUALITY_LOW, QUALITY_MED } from './settings.js';
 import {
   CharRig, buildCritter, buildMarine, getCritterGeo,
-  makePickup, makeProjectile, buildWeapon, WeaponModel,
+  makePickup, makeProjectile, buildWeapon, WeaponModel, pulsePickupGlow,
 } from './models3d.js';
 
 // Sky / fog palette
@@ -1600,6 +1600,8 @@ export class World3D {
       this.projModels[i].visible = false;
 
     // pickups: spinning low-poly models + ground shadows
+    // collectible treats breathe (crystal / diamond glow pulse)
+    pulsePickupGlow(time);
     for (let i = 0; i < pickups.length && i < this.pickupModels.length; i++) {
       const pk = pickups[i];
       const m = this.pickupModels[i];
