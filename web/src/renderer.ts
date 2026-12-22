@@ -296,7 +296,8 @@ export class Renderer {
   // mp (optional): { mode, wave } — multiplayer mode line + scoreboard text
   drawHUD(player: Player, hitMarker = 0,
           mp?: { mode: number; wave: number }, touch = false,
-          stats?: { coins: number; diamonds: number; nova: number; invuln: number },
+          stats?: { coins: number; diamonds: number; nova: number; invuln: number;
+                    xp?: { level: number; into: number; need: number } },
           layout?: { colY: number }) {
     const hp = Math.max(0, Math.ceil(player.health));
     const hpCol = hp > 60 ? 0xff50e050 : hp > 25 ? 0xff50d0e0 : 0xff4040f0;
@@ -343,6 +344,28 @@ export class Renderer {
       iconRow(ICON_COIN, PAL_COIN, String(stats.coins), 0xffffd050);
       iconRow(ICON_DIAMOND, PAL_DIAMOND, (stats.diamonds % 5) + '/5', 0xff7cd4ff);
       if (stats.nova > 0) iconRow(ICON_NOVA, PAL_NOVA, 'x' + stats.nova, 0xffffe070);
+      if (stats.xp) {
+        // gamification: LV badge + gold XP progress bar under the stat rows
+        const xp = stats.xp;
+        const lvText = 'LV ' + xp.level;
+        const tw = this.textWidth(lvText, u);
+        const barW = 56;
+        const barH = 5;
+        this.drawPlate(colX, ty, 12 + tw + 6 + barW, rowH);
+        this.drawTextShadow(colX + 6, ty + pad, lvText, 0xffffd050, u);
+        const bx = colX + 6 + tw + 6;
+        const by = ty + Math.floor((rowH - barH) / 2);
+        const ctx = this.ctx;
+        ctx.fillStyle = 'rgba(24,18,4,0.92)';
+        ctx.fillRect(bx, by, barW, barH);
+        const frac = Math.max(0, Math.min(1, xp.into / Math.max(1, xp.need)));
+        ctx.fillStyle = '#ffd050';
+        ctx.fillRect(bx, by, Math.round(barW * frac), barH);
+        ctx.strokeStyle = 'rgba(255,224,140,0.5)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx + 0.5, by + 0.5, barW - 1, barH - 1);
+        ty += rowH + 2;
+      }
     }
     this.hudColBottom = ty;
     const wn = t(WPN_KEY[player.currentWeapon] ?? 'wpn.pistol');

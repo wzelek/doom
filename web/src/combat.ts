@@ -221,7 +221,10 @@ export function applyEnemyDamage(g: Game, idx: number, dmg: number, byId: number
     g.soundManager.playEnemyDeathAt(e.x, e.y);
     g.spawnCritterPop(e);
     if (e.elite) dropLoot(g, e); // elites leave loot behind (host/SP)
-    if (byId === g.myId) g.player.kills++;
+    if (byId === g.myId) {
+      g.player.kills++;
+      g.progressKill?.(e.type, e.elite, e.boss); // gamification: XP + achievements
+    }
     storyOnEnemyKilled(g, e); // campaign goals (SP only; ignores MP)
   }
   if (g.mpActive) sendEnemyDmg(g, idx, byId);

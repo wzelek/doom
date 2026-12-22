@@ -38,6 +38,13 @@ import {
   newStoryState, startCampaign, updateStory, retryChapter, goalTarget,
 } from './story.js';
 import type { StoryState } from './story.js';
+import {
+  loadProgress, saveProgress, newRunContext, addXp, levelFromXp, rankKey,
+  pendingAchievements, unlockAchievements,
+  XP_KILL, XP_ELITE, XP_BOSS, XP_COIN, XP_DIAMOND, XP_CRYSTAL, XP_FRAG,
+  XP_GOAL, XP_CHAPTER, XP_CAMPAIGN, xpWave,
+} from './progress.js';
+import type { ProgressData, RunContext } from './progress.js';
 
 interface Message { text: string; timer: number; color: number; }
 
@@ -145,6 +152,11 @@ export class Game {
 
   // ---- mode state ----
   story: StoryState = newStoryState();        // single-player campaign flow
+  // ---- gamification (progress.ts): lifetime XP/level/rank/achievements ----
+  progress: ProgressData = loadProgress();
+  run: RunContext = newRunContext();          // this-run counters for checks
+  chapterFlawless = true;                     // campaign: no damage since chapter start
+  private bankedTime = 0;                     // gameTime already added to playtime
   wave = 0;                                  // survival wave number
   waveState: 'intermission' | 'active' = 'intermission';
   waveTimer = 0;
@@ -186,6 +198,7 @@ export class Game {
   // End the current run (quit button / ESC on an end screen): tear the
   // session down and idle the loop until the next start.
   quitToMenu() {
+    this.bankProgress(false); // bank whatever playtime the run reached
     if (this.mpActive) { try { this.net?.close(); } catch { /* already closed */ } }
     this.mpActive = false;
     this.mpHost = false;
@@ -354,6 +367,10 @@ export class Game {
     this.respawnTimer = 0;
     this.remotes.length = 0;
     this.enTgtX.length = this.enTgtY.length = 0;
+    // gamification: fresh run segment (playtime banking restarts from zero)
+    this.run = newRunContext();
+    this.chapterFlawless = true;
+    this.bankedTime = 0;
   }
 
   // (Re)build the enemy roster for the current mode:
@@ -394,6 +411,70 @@ export class Game {
       }
       localStorage.setItem(key, JSON.stringify(best));
     } catch { /* storage unavailable (private mode / file://) */ }
+    this.bankProgress(true); // the run is over: bank playtime + count it
+  }
+
+  // ---- gamification (progress.ts) -------------------------------------------
+  // Bank the elapsed gameTime into lifetime playtime. bankedTime guards
+  // against double-counting when several hooks fire for one run segment
+  // (death banks the remainder, a later victory banks only what is left).
+  bankProgress(countRun: boolean) {
+    const p = this.progress;
+    const t = Math.max(0, Math.floor(this.gameTime));
+    if (t > this.bankedTime) { p.playtime += t - this.bankedTime; this.bankedTime = t; }
+    if (countRun) p.runs++;
+    saveProgress(p);
+  }
+
+  // Award XP; a level crossing fires the toast + arpeggio exactly once.
+  private awardXp(amount: number) {
+    const newLevel = addXp(this.progress, amount);
+    if (newLevel !== null) {
+      this.addMessage(t('feed.levelup') + ' ' + newLevel + ' - ' + t(rankKey(newLevel)), 0xffffd050);
+      this.soundManager.playLevelUp();
+      saveProgress(this.progress);
+      this.checkAchievements();
+    }
+  }
+
+  // Achievement sweep: idempotent, cheap; unlocks toast + persist.
+  private checkAchievements() {
+    const r = this.run;
+    // sync the run-scoped fields the game already tracks
+    r.kills = this.player.kills; r.coins = this.coins; r.diamonds = this.diamonds;
+    r.frags = this.player.frags; r.wave = this.wave;
+    r.time = Math.floor(this.gameTime);
+    const ids = pendingAchievements(this.progress, r);
+    if (!ids.length) return;
+    const defs = unlockAchievements(this.progress, ids);
+    for (const d of defs)
+      this.addMessage(t('feed.ach') + ' ' + t(d.nameKey), 0xff60ff90);
+    if (defs.length) {
+      this.soundManager.playAch();
+      saveProgress(this.progress);
+    }
+  }
+
+  // Kill credit (own kills only — MP attribution rides byId === myId).
+  progressKill(_type: number, elite: boolean, boss: boolean) {
+    this.progress.kills++;
+    if (boss) { this.progress.bosses++; this.run.bosses++; }
+    this.awardXp(boss ? XP_BOSS : elite ? XP_ELITE : XP_KILL);
+    this.checkAchievements();
+  }
+
+  // Campaign milestones (story.ts calls these; absent on test fakes).
+  onStoryMilestone(kind: 'goal' | 'chapter' | 'campaign') {
+    if (this.mpActive) return;
+    if (kind === 'goal') this.awardXp(XP_GOAL);
+    else if (kind === 'chapter') {
+      this.awardXp(XP_CHAPTER);
+      if (this.chapterFlawless) this.run.flawless = true;
+    } else {
+      this.run.campaign = true;
+      this.awardXp(XP_CAMPAIGN);
+    }
+    this.checkAchievements();
   }
 
   // Critter mix ramps with elapsed time (same curve as the survival waves).
@@ -830,6 +911,8 @@ export class Game {
       if (!byId && fromX !== undefined && fromY !== undefined)
         this.soundManager.playEnemyAttackAt(fromX, fromY);
       this.shakeTimer = 0.2; this.shakeMag = 2.5;
+      // a landed hit ends any flawless-chapter streak (campaign only)
+      if (!this.mpActive) this.chapterFlawless = false;
     }
   }
 
@@ -840,6 +923,9 @@ export class Game {
   useNova() {
     if (this.novaCharges <= 0 || this.deathScreen || !this.gameActive) return;
     this.novaCharges--;
+    this.run.novas++;
+    this.progress.novas++;
+    this.checkAchievements();
     const x = this.player.x, y = this.player.y;
     if (this.mpActive && !this.mpHost) {
       this.net!.send({ t: 'nova', x, y });
@@ -950,6 +1036,9 @@ export class Game {
         this.waveState = 'intermission';
         this.waveTimer = 5;
         this.addMessage(t('hud.wave') + ' ' + this.wave + ' ' + t('msg.waveclear'), 0xff60e060);
+        if (this.wave > this.progress.bestWave) this.progress.bestWave = this.wave;
+        this.awardXp(xpWave(this.wave));
+        this.checkAchievements();
       }
     }
   }
@@ -1477,7 +1566,12 @@ export class Game {
     this.player.health = 0;
     this.player.deaths++;
     this.deathScreen = true;
-    if (!this.mpActive) return; // single player: R restarts the level
+    if (!this.mpActive) {
+      // single player: R restarts the level; bank lifetime stats first
+      // (bankedTime keeps a later victory from double-counting this time)
+      this.bankProgress(false);
+      return;
+    }
     this.respawnTimer = this.mpMode === MODE_DM ? DM_RESPAWN_DELAY : COOP_RESPAWN_DELAY;
     if (this.mpHost) {
       const killer = this.lastHitBy;
@@ -1603,7 +1697,12 @@ export class Game {
 
   // Host-side frag bookkeeping (the host is the scoreboard authority)
   private addFrag(id: number): { name: string; frags: number } | null {
-    if (id === this.myId) { this.player.frags++; return { name: this.myName, frags: this.player.frags }; }
+    if (id === this.myId) {
+      this.player.frags++;
+      this.awardXp(XP_FRAG);
+      this.checkAchievements();
+      return { name: this.myName, frags: this.player.frags };
+    }
     const r = this.remotes.find(r => r.id === id);
     if (r) { r.frags++; return { name: r.name, frags: r.frags }; }
     return null;
@@ -1687,16 +1786,19 @@ export class Game {
           case PICKUP_COIN:
             this.coins++; this.soundManager.playCoin(); took = true;
             this.spawnCollectFx(p.x, p.y, 255, 200, 60);
+            this.awardXp(XP_COIN);
             break;
           case PICKUP_CRYSTAL:
             pl.health = 100; this.invulnTimer = INVULN_TIME;
             this.soundManager.playCrystal(); took = true;
             this.spawnCollectFx(p.x, p.y, 255, 120, 200);
             this.addMessage(t('msg.crystalPre') + INVULN_TIME + 's ' + t('msg.invuln'), 0xffff6cd0);
+            this.awardXp(XP_CRYSTAL);
             break;
           case PICKUP_DIAMOND:
             this.diamonds++; took = true;
             this.spawnCollectFx(p.x, p.y, 120, 190, 255);
+            this.awardXp(XP_DIAMOND);
             if (this.diamonds % DIAMONDS_PER_NOVA === 0) {
               this.novaCharges++;
               this.addMessage(t('msg.novaready'), 0xff58b0ff);
@@ -1709,6 +1811,8 @@ export class Game {
         if (took) {
           p.active = false;
           this.pkPending.add(pi); // stay hidden until the host confirms
+          this.run.pickups++;
+          this.checkAchievements();
           if (newGun) this.soundManager.playWeaponPickup();
           else if (p.type !== PICKUP_COIN && p.type !== PICKUP_CRYSTAL)
             this.soundManager.playPickup(); // coin/crystal chime inside their case
@@ -1793,7 +1897,7 @@ export class Game {
       this.mpActive ? { mode: this.mpMode, wave: this.wave } : undefined,
       this.touchDevice,
       { coins: this.coins, diamonds: this.diamonds, nova: this.novaCharges,
-        invuln: this.invulnTimer },
+        invuln: this.invulnTimer, xp: levelFromXp(this.progress.xp) },
       { colY: hudColY });
     if (this.mpActive) drawPlayerList(this, r);
     drawMessages(this, r);

@@ -456,10 +456,12 @@ function completeGoal(g: Game) {
   const s = g.story;
   const ch = CHAPTERS[s.chapter];
   s.goal++;
+  g.onStoryMilestone?.('goal'); // gamification XP (absent on test fakes)
   if (s.goal < ch.goals.length) {
     beginGoal(g);
     return;
   }
+  g.onStoryMilestone?.('chapter');
   s.phase = 'outro';
   s.phaseT = 4.2;
   s.bossSlot = -1;
@@ -503,6 +505,7 @@ export function updateStory(g: Game, dt: number) {
         s.completed = true;
         saveStoryProgress(s.chapter, true);
         g.victoryScreen = true;
+        g.onStoryMilestone?.('campaign'); // XP before the bank/save hooks
         g.saveBest();
         g.soundManager.playVictory();
         g.addMessage('CAMPAIGN COMPLETE — THE FLUFF FALLS QUIET', 0xff60ff90);

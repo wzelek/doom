@@ -367,6 +367,20 @@ export class SoundManager {
     }
   }
 
+  // Level-up fanfare: a quick rising arpeggio (distinct from the pickup chime
+  // so a level crossing always reads as the bigger event).
+  playLevelUp() {
+    const seq: [number, number][] = [[523, 0], [659, 90], [784, 180], [1047, 270]];
+    for (const [f, ms] of seq)
+      setTimeout(() => { if (this.ctx) this.playTone(f, 0.14, 6, 'square'); }, ms);
+  }
+
+  // Achievement unlocked: bright two-note confirmation.
+  playAch() {
+    this.playTone(880, 0.09, 6, 'sine');
+    setTimeout(() => { if (this.ctx) this.playTone(1175, 0.12, 6, 'sine'); }, 100);
+  }
+
   playEnemyDeath() {
     this.playTone(150, 0.3, 5, 'sawtooth');
     this.playNoise(0.2, 6);

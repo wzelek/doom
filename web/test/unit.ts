@@ -29,6 +29,11 @@ import { mapGamepad, deadzone } from '../src/gamepad.js';
 import { hitscanFrom } from '../src/combat.js';
 import { mpApplySnap } from '../src/mp.js';
 import {
+  levelFromXp, levelNeed, addXp, newProgress, loadProgress, saveProgress,
+  pendingAchievements, unlockAchievements, newRunContext, rankKey, xpWave,
+  PROGRESS_KEY, MAX_LEVEL,
+} from '../src/progress.js';
+import {
   CHAPTERS, STORY_KEY, newStoryState, startChapter, startCampaign, retryChapter,
   updateStory, storyOnEnemyKilled, zonePoint, saveStoryProgress, loadStoryProgress,
   campaignSummary, goalTarget, chapterLoadout, applyChapterLoadout,
@@ -810,6 +815,84 @@ ok('RES_STEPS descend within (0,1]',
     }
   }
   ok('map: rayHit lands on the adjacent solid cell', aimOk);
+}
+
+// ---- gamification: XP curve, ranks, achievements, persistence ---------------
+{
+  const gs = globalThis as any;
+  const prevLS = gs.localStorage;
+  const store = new Map<string, string>();
+  gs.localStorage = {
+    getItem: (k: string) => store.has(k) ? store.get(k)! : null,
+    setItem: (k: string, v: string) => { store.set(k, String(v)); },
+    removeItem: (k: string) => { store.delete(k); },
+    clear: () => { store.clear(); },
+  };
+  try {
+    ok('progress: level 1 starts at 0/100',
+      levelFromXp(0).level === 1 && levelFromXp(0).into === 0 && levelFromXp(0).need === 100);
+    ok('progress: level thresholds ascend',
+      levelNeed(1) < levelNeed(2) && levelNeed(5) > levelNeed(2));
+    const cum = levelNeed(1) + levelNeed(2) + levelNeed(3) + levelNeed(4);
+    const l5 = levelFromXp(cum);
+    ok('progress: cumulative xp maps to the right level',
+      l5.level === 5 && l5.into === 0);
+    ok('progress: level caps at MAX_LEVEL', levelFromXp(1e9).level === MAX_LEVEL);
+    ok('progress: negative xp floors to level 1', levelFromXp(-50).level === 1);
+
+    const p = newProgress();
+    ok('progress: addXp below the threshold returns null',
+      addXp(p, 50) === null && p.xp === 50);
+    ok('progress: addXp crossing a level returns the new level',
+      addXp(p, 60) === 2 && p.xp === 110);
+    ok('progress: rank bands map levels to keys',
+      rankKey(1) === 'rank.recruit' && rankKey(3) === 'rank.gunner' &&
+      rankKey(7) === 'rank.warden' && rankKey(20) === 'rank.legend');
+    ok('progress: wave xp grows with the wave', xpWave(10) > xpWave(1) && xpWave(1) > 0);
+
+    // achievements: first blood -> unlock -> no repeat; run-context gates
+    const run = newRunContext();
+    p.kills = 1; run.kills = 1;
+    let pend = pendingAchievements(p, run);
+    ok('progress: first blood unlocks on the first kill', pend.includes('first_blood'));
+    unlockAchievements(p, pend);
+    ok('progress: unlocked achievements never repeat',
+      !pendingAchievements(p, run).includes('first_blood') && p.achievements.first_blood > 0);
+    run.coins = 149;
+    ok('progress: hoarder stays locked at 149 run coins',
+      !pendingAchievements(p, run).includes('hoarder'));
+    run.coins = 150;
+    ok('progress: hoarder unlocks at 150 run coins',
+      pendingAchievements(p, run).includes('hoarder'));
+    p.kills = 250;
+    ok('progress: exterminator tracks lifetime kills',
+      pendingAchievements(p, run).includes('exterminator'));
+    p.kills = 1000; p.bosses = 1; p.novas = 1; p.playtime = 3600; run.pickups = 75;
+    const many = pendingAchievements(p, run);
+    ok('progress: lifetime milestones all pending at once',
+      ['fluffpocalypse', 'boss_slayer', 'nova_awake', 'time_veteran', 'collector']
+        .every(id => many.includes(id)));
+
+    // persistence: round-trip + sanitizing of a corrupt/hand-edited blob
+    saveProgress(p);
+    const rt = loadProgress();
+    ok('progress: round-trips through storage',
+      rt.xp === p.xp && rt.kills === p.kills && rt.achievements.first_blood === p.achievements.first_blood);
+    store.set(PROGRESS_KEY,
+      '{"xp":-5,"kills":"x","playtime":1e99,"bestWave":3.7,"achievements":{"fake":1,"first_blood":123,"boss_slayer":"no"}}');
+    const clean = loadProgress();
+    ok('progress: corrupt values sanitize safely',
+      clean.xp === 0 && clean.kills === 0 && clean.bestWave === 3 &&
+      clean.achievements.fake === undefined && clean.achievements.first_blood === 123 &&
+      clean.achievements.boss_slayer === undefined);
+    store.set(PROGRESS_KEY, '{bad json');
+    ok('progress: corrupt json falls back to fresh progress',
+      loadProgress().xp === 0 && Object.keys(loadProgress().achievements).length === 0);
+    store.clear();
+  } finally {
+    if (prevLS === undefined) delete gs.localStorage;
+    else gs.localStorage = prevLS;
+  }
 }
 
 if (failures > 0) {

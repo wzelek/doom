@@ -17,6 +17,7 @@ import {
 } from './settings.js';
 import type { KeybindAction } from './settings.js';
 import { campaignSummary } from './story.js';
+import { loadProgress, progressSummary } from './progress.js';
 import { t, getLang, setLang } from './i18n.js';
 
 // Two layered canvases in #stage: the 3D world (WebGL/three.js) below and the
@@ -382,6 +383,13 @@ const refreshBestLine = () => {
   $('best-line').textContent = text;
 };
 
+// ---- gamification line: level/rank · achievements · lifetime kills --------
+const refreshProgressLine = () => {
+  let text = '';
+  try { text = progressSummary(loadProgress()); } catch { /* storage unavailable */ }
+  $('progress-line').textContent = text;
+};
+
 // ---- language (PL/EN): re-label every data-i18n node + dynamic UI ----
 const applyLang = () => {
   document.querySelectorAll<HTMLElement>('[data-i18n]').forEach(el => {
@@ -392,6 +400,7 @@ const applyLang = () => {
   });
   syncSettingsUi();
   refreshBestLine();
+  refreshProgressLine();
   $('campaign-line').textContent = campaignSummary();
 };
 // Language switch lives in the main menu (PL/EN toggle updates every
