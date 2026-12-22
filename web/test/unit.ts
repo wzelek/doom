@@ -759,6 +759,52 @@ ok('RES_STEPS descend within (0,1]',
     pl2.health === 80);
 }
 
+// ---- boss variants: enrage phase + trait timers --------------------------------
+{
+  const pl = new Player();
+  pl.reset(10.5, 10.5, 0); // placement only matters for the charger's range gate
+  const mkBoss = (trait: number) => {
+    const e = new EnemyCls();
+    e.reset(10.5, 10.5, 0);
+    e.boss = true; e.bossTrait = trait;
+    e.maxHealth = 100; e.health = 100;
+    e.moveSpeed = 2; e.dmgMul = 1; e.damage = 10;
+    e.sightRange = 99; e.attackRange = 1.5;
+    return e;
+  };
+  // enrage below 35% HP: one-shot speed/damage boost + pending announcement
+  const b = mkBoss(0);
+  b.health = 30;
+  b.update(0.016, pl);
+  ok('boss: enrages below the HP threshold (faster, harder, announced)',
+    b.enraged && b.enragePending &&
+    Math.abs(b.moveSpeed - 2.6) < 1e-9 && Math.abs(b.dmgMul - 1.25) < 1e-9);
+  b.enragePending = false;
+  b.update(0.016, pl);
+  ok('boss: enrage never stacks', !b.enragePending &&
+    Math.abs(b.moveSpeed - 2.6) < 1e-9);
+  // charger: the dash window opens when the cooldown expires at range
+  const c = mkBoss(1);
+  c.dashT = 0.01;
+  pl.reset(14.5, 10.5, 0); // 4 units away: > attackRange, < 12
+  c.update(0.016, pl);
+  ok('boss charger: dash burst fires at range and resets the cooldown',
+    c.dashUntil > 0 && c.dashT > 3.9);
+  // summoner: the brood call flags game.ts and rearms the timer
+  const s = mkBoss(2);
+  s.summonT = 0.01;
+  s.update(0.016, pl);
+  ok('boss summoner: brood call flags the game and rearms the timer',
+    s.summonRequest && Math.abs(s.summonT - 11) < 1e-9);
+  // every campaign boss carries a variant gimmick; MATKA enrages early
+  const bossGoals = CHAPTERS.flatMap(ch => ch.goals.filter(gl => gl.kind === 'boss'));
+  ok('story: every boss has a trait and MATKA enrages at half HP',
+    bossGoals.length === 5 &&
+    bossGoals.every(gl => gl.bossTrait === 1 || gl.bossTrait === 2 ||
+      gl.bossTrait === 3) &&
+    bossGoals[4].bossEnrageAt === 0.5);
+}
+
 // ---- ground lava + single-target hitscan -------------------------------------
 {
   ok('lava pools exist and stay localised',

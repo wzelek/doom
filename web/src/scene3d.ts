@@ -1532,6 +1532,10 @@ export class World3D {
         pitch += 0.16;
         breathe *= 0.96;
       }
+      if (!dying && e.dashUntil > 0) {
+        // charger dash: lean hard into the burst
+        pitch += 0.24;
+      }
       if (!dying && e.type === ENEMY_FROG && walking) {
         // springy double-time hop instead of the generic waddle
         bob = Math.abs(Math.sin(e.animPhase * 2)) * 0.10;
@@ -1554,6 +1558,13 @@ export class World3D {
       if (e.windupTimer > 0) {
         const f = 0.25 + 0.2 * Math.sin(time * 22);
         cr *= 1 + f; cg *= 1 - f * 0.5; cb *= 1 - f * 0.7;
+      }
+      if (e.enraged && !dying) {
+        // enrage phase: a slow red throb — distinct from the fast windup
+        // flicker, so a boss below its enrage threshold reads as angry even
+        // at a glance from across the arena
+        const f = 0.16 + 0.10 * Math.sin(time * 6);
+        cr *= 1 + f; cg *= 1 - f * 0.55; cb *= 1 - f * 0.55;
       }
       if (dying) { cr = 1.4; cg = 0.5; cb = 0.5; }
       rig.mat.color.setRGB(cr, cg, cb);

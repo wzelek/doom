@@ -1,6 +1,7 @@
 import {
   ENTITY_IDLE, ENTITY_WALKING, ENTITY_ATTACKING, ENTITY_DYING, ENTITY_DEAD,
-  PI, ENEMY_STATS, ENEMY_BUNNY
+  PI, ENEMY_STATS, ENEMY_BUNNY,
+  BOSS_TRAIT_CHARGER, BOSS_TRAIT_SUMMONER,
 } from './types.js';
 import { Player } from './player.js';
 import { sightFree, bodyFree as bodyFreeAt } from './map.js';
@@ -15,6 +16,16 @@ export class Enemy {
   dmgMul = 1;            // difficulty multiplier applied to this critter's hits
   elite = false;         // horde director's big variant: 4x HP, hits harder, drops loot
   boss = false;          // campaign boss: giant sprite, bar HUD, heavy knockback resist
+  // Boss variants (story goals assign one per boss; see BOSS_TRAIT_* in types):
+  bossTrait = 0;         // 0 none, 1 charger (dash bursts), 2 summoner (brood), 3 quaker (slam shove)
+  bossName = '';         // feed messages ("X IS ENRAGED!")
+  enraged = false;       // below enrageAt HP: faster + harder hitting, red pulse tint
+  enragePending = false; // one-frame flag: game.ts announces the enrage, then clears
+  enrageAt = 0.35;       // HP fraction that triggers the enrage phase
+  dashT = 3;             // charger: seconds until the next dash burst
+  dashUntil = 0;         // charger: remaining dash window (speed burst)
+  summonT = 8;           // summoner: seconds until the next brood call
+  summonRequest = false; // set when the summoner wants game.ts to wake minions
   sightRange = 15; attackRange = 1.5;
   attackCooldown = 0;
   damageDealt = 0;
@@ -44,6 +55,10 @@ export class Enemy {
     this.dmgMul = 1; // spawn sites re-apply the difficulty multiplier
     this.elite = false;   // spawn sites may promote the slot via applyElite()
     this.boss = false;    // campaign boss spawns set this explicitly
+    this.bossTrait = 0; this.bossName = '';
+    this.enraged = false; this.enragePending = false; this.enrageAt = 0.35;
+    this.dashT = 3; this.dashUntil = 0;
+    this.summonT = 8; this.summonRequest = false;
     this.targetX = x; this.targetY = y;
     this.inPlay = true; this.alerted = false; this.alertNotified = false;
     this.wanderT = 0; this.wanderX = x; this.wanderY = y; this.stuckT = 0;
@@ -134,6 +149,33 @@ export class Enemy {
     const dist = Math.sqrt(dx * dx + dy * dy);
     const ranged = this.isRanged();
 
+    // Boss enrage phase: below the threshold the boss speeds up and hits
+    // harder — one-shot (the guard makes reset() the only way back). The
+    // pending flag lets game.ts announce it (message + growl + shake).
+    if (this.boss && !this.enraged && this.health > 0 &&
+        this.health < this.maxHealth * this.enrageAt) {
+      this.enraged = true;
+      this.enragePending = true;
+      this.moveSpeed *= 1.3;
+      this.dmgMul *= 1.25;
+    }
+    // Boss trait timers run regardless of sight — a boss is always fighting.
+    if (this.bossTrait === BOSS_TRAIT_CHARGER) {
+      if (this.dashUntil > 0) this.dashUntil -= dt;
+      else {
+        this.dashT -= dt;
+        if (this.dashT <= 0 && dist > this.attackRange && dist < 12) {
+          this.dashT = 4; this.dashUntil = 0.55; // burst toward the player
+        }
+      }
+    } else if (this.bossTrait === BOSS_TRAIT_SUMMONER) {
+      this.summonT -= dt;
+      if (this.summonT <= 0) {
+        this.summonT = 11;
+        this.summonRequest = true; // game.ts wakes brood minions near the boss
+      }
+    }
+
     if (dist < this.sightRange && this.canSeeTarget(player.x, player.y)) {
       if (this.state === ENTITY_IDLE || this.state === ENTITY_WALKING) {
         this.state = ENTITY_WALKING;
@@ -174,7 +216,8 @@ export class Enemy {
         // Move toward player; if a corner blocks both axes, sidestep
         // perpendicular so obstacles never permanently trap an enemy
         const nx = dx / dist, ny = dy / dist;
-        const speed = this.moveSpeed * dt;
+        // charger bosses burst ~2.8x inside their dash window
+        const speed = this.moveSpeed * (this.dashUntil > 0 ? 2.8 : 1) * dt;
         const moved = this.tryMove(nx, ny, speed) ||
           this.tryMove(-ny, nx, speed) || this.tryMove(ny, -nx, speed);
         if (moved) this.animPhase += dt * this.moveSpeed * 3.0;

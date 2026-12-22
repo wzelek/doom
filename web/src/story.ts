@@ -8,6 +8,7 @@ import type { Game } from './game.js';
 import {
   ENTITY_DYING, ENTITY_DEAD, ENTITY_WALKING, ENEMY_FENNEC, ENEMY_REDPANDA,
   ENEMY_OWL, ENEMY_PANDA, MAX_ENEMIES,
+  BOSS_TRAIT_CHARGER, BOSS_TRAIT_SUMMONER, BOSS_TRAIT_QUAKER,
 } from './types.js';
 import {
   ZONE_FORTRESS, ZONE_FOREST, ZONE_INDUSTRIAL, ZONE_LAVA, ZONE_PLAZA,
@@ -30,6 +31,8 @@ export interface StoryGoal {
   bossHp?: number;
   bossDmg?: number;
   bossSpeed?: number;
+  bossTrait?: number;    // BOSS_TRAIT_* — variant gimmick (charge/brood/slam)
+  bossEnrageAt?: number; // HP fraction that triggers the enrage phase (default 0.35)
 }
 
 export interface StoryChapter {
@@ -90,6 +93,7 @@ export const CHAPTERS: StoryChapter[] = [
       {
         kind: 'boss', label: 'DESTROY PROTOTYPE-9', bossName: 'PROTOTYPE-9',
         bossType: ENEMY_FENNEC, bossHp: 900, bossDmg: 26, bossSpeed: 2.0,
+        bossTrait: BOSS_TRAIT_CHARGER,
       },
     ],
     outro: [
@@ -112,6 +116,7 @@ export const CHAPTERS: StoryChapter[] = [
       {
         kind: 'boss', label: 'SLAY THE BRIAR MAW', bossName: 'BRIAR MAW',
         bossType: ENEMY_OWL, bossHp: 1000, bossDmg: 28, bossSpeed: 2.05,
+        bossTrait: BOSS_TRAIT_SUMMONER,
       },
     ],
     outro: [
@@ -135,6 +140,7 @@ export const CHAPTERS: StoryChapter[] = [
       {
         kind: 'boss', label: 'SLAY THE ASH TYRANT', bossName: 'ASH TYRANT',
         bossType: ENEMY_FENNEC, bossHp: 1200, bossDmg: 32, bossSpeed: 2.1,
+        bossTrait: BOSS_TRAIT_QUAKER,
       },
     ],
     outro: [
@@ -157,6 +163,7 @@ export const CHAPTERS: StoryChapter[] = [
       {
         kind: 'boss', label: 'DESTROY THE SLAG COLOSSUS', bossName: 'SLAG COLOSSUS',
         bossType: ENEMY_PANDA, bossHp: 1400, bossDmg: 34, bossSpeed: 1.9,
+        bossTrait: BOSS_TRAIT_CHARGER,
       },
     ],
     outro: [
@@ -176,6 +183,7 @@ export const CHAPTERS: StoryChapter[] = [
       {
         kind: 'boss', label: 'DESTROY MATKA', bossName: 'MATKA',
         bossType: ENEMY_REDPANDA, bossHp: 1600, bossDmg: 38, bossSpeed: 2.2,
+        bossTrait: BOSS_TRAIT_SUMMONER, bossEnrageAt: 0.5,
       },
     ],
     outro: [
@@ -445,6 +453,9 @@ function spawnBoss(g: Game, goal: StoryGoal, zone: number) {
   slot.moveSpeed = goal.bossSpeed ?? 2.0;
   slot.elite = true;      // loot on death + knockback resistance
   slot.boss = true;       // giant scale + boss bar
+  slot.bossTrait = goal.bossTrait ?? 0;   // variant gimmick (charge/brood/slam)
+  slot.bossName = goal.bossName ?? '';    // enrage feed message
+  slot.enrageAt = goal.bossEnrageAt ?? 0.35;
   slot.sightRange = 99;   // the boss always knows where its guest is
   slot.alerted = true;
   slot.state = ENTITY_WALKING;

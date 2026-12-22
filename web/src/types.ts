@@ -141,6 +141,12 @@ export const ENEMY_OWL = 10;
 export const ENEMY_FROG = 11;
 export const ENEMY_REDPANDA = 12;
 
+// Boss variants (story goals assign one per boss — see CHAPTERS):
+export const BOSS_TRAIT_NONE = 0;
+export const BOSS_TRAIT_CHARGER = 1;   // periodic dash bursts toward the player
+export const BOSS_TRAIT_SUMMONER = 2;  // wakes pool slots as brood minions
+export const BOSS_TRAIT_QUAKER = 3;    // melee slams shove the player + shockwave
+
 // Enemy visual scale (fraction of wall height) — small and huggable
 export const ENEMY_SCALE: Record<number, number> = {
   0: 0.62, 1: 0.62, 2: 0.68, 3: 0.52, 4: 0.72, 5: 0.52, 6: 0.9, 7: 0.72, 8: 0.68, 9: 0.62,

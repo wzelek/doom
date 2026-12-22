@@ -11,7 +11,7 @@ import { RENDER_W, RENDER_H, PI, MAP_W, MAP_H, MAX_ENEMIES, MAX_PLAYERS, MOUSE_S
   INVULN_TIME, DIAMONDS_PER_NOVA, NOVA_RADIUS,
   MODE_COOP, MODE_SURVIVAL, MODE_DM, MODE_NAMES, FRAG_LIMIT,
   DM_RESPAWN_DELAY, COOP_RESPAWN_DELAY, ENEMY_FLUFF, DAY_LENGTH,
-  DIFF_NORMAL, DIFFICULTY_MUL } from './types.js';
+  DIFF_NORMAL, DIFFICULTY_MUL, BOSS_TRAIT_QUAKER } from './types.js';
 import { Player } from './player.js';
 import { Enemy, Projectile, Pickup, Particle, separateEnemies } from './entities.js';
 import { Map, WALL_MAP, PLAYER_START, ENEMY_SPAWNS,
@@ -1262,6 +1262,35 @@ export class Game {
     }
   }
 
+  // Summoner boss brood: wake up to two free pool slots right next to the
+  // boss (never inside geometry, never on top of the player). Minions use
+  // the normal horde species table + difficulty scaling, so the call stays
+  // relevant as the run ramps up.
+  private bossBrood(src: Enemy) {
+    let spawned = 0;
+    for (const slot of this.enemies) {
+      if (spawned >= 2) break;
+      // free slot = never played or a finished corpse (the director recycles
+      // both); never the summoner itself
+      if (slot === src || (slot.inPlay && slot.state !== ENTITY_DEAD)) continue;
+      // ring of candidate spots around the boss, biased away from the player
+      let bx = src.x, by = src.y;
+      for (let a = 0; a < 10; a++) {
+        const ang = Math.random() * 2 * PI;
+        const r = 1.3 + Math.random() * 1.4;
+        const cx = src.x + Math.cos(ang) * r, cy = src.y + Math.sin(ang) * r;
+        const pd = Math.hypot(cx - this.player.x, cy - this.player.y);
+        if (slot.bodyFree(cx, cy) && pd > 2.5) { bx = cx; by = cy; break; }
+        if (a === 9 && slot.bodyFree(cx, cy)) { bx = cx; by = cy; } // last resort
+      }
+      const [sx, sy] = this.nudgeSpawn(slot, bx, by);
+      slot.reset(sx, sy, this.hordeType());
+      applyDifficulty(this, slot);
+      spawned++;
+    }
+    if (spawned > 0) this.addMessage('BROOD SUMMONED!', 0xffe070ff);
+  }
+
   update(dt: number) {
     // Gamepad is polled first: it drives movement below and its own edge
     // buttons (pause/respawn/nova/weapon cycle) even on end screens.
@@ -1458,9 +1487,32 @@ export class Game {
       if (best === this.player) {
         // Route local melee through damagePlayer so crystal invulnerability
         // (invulnTimer) and hurt feedback apply exactly like ranged damage.
-        e.update(dt, best, (dmg, fx, fy) => this.damagePlayer(dmg, fx, fy));
+        // Quaker bosses slam the ground with every landed hit: shockwave ring
+        // + a shove that breaks the player's follow-up spacing.
+        e.update(dt, best, (dmg, fx, fy) => {
+          this.damagePlayer(dmg, fx, fy);
+          if (e.bossTrait === BOSS_TRAIT_QUAKER) {
+            this.ringFx(e.x, e.y, 0xffa050, 0.4, 2.6, 0.35);
+            const kdx = this.player.x - e.x, kdy = this.player.y - e.y;
+            const kd = Math.hypot(kdx, kdy) || 1;
+            this.player.kick(kdx / kd * 4.5, kdy / kd * 4.5);
+            this.shakeTimer = 0.25; this.shakeMag = 2.0;
+          }
+        });
       } else {
         e.update(dt, best as unknown as Player);
+      }
+      // Boss enrage announcement: one-shot feed beat when the phase flips
+      if (e.enragePending) {
+        e.enragePending = false;
+        this.addMessage((e.bossName || 'BOSS') + ' IS ENRAGED!', 0xffff4040);
+        this.soundManager.playEnemyAttackAt(e.x, e.y);
+        this.shakeTimer = 0.3; this.shakeMag = 2.0;
+      }
+      // Summoner bosses call brood: wake free pool slots near the boss
+      if (e.summonRequest) {
+        e.summonRequest = false;
+        this.bossBrood(e);
       }
       // Melee swing release (entities.ts stamps damageDealt): consume it here —
       // growl from the attacker's position, plus the pain response when it

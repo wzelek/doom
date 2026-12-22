@@ -240,9 +240,9 @@ history lives in the git log — every commit message is a detailed
 multi-paragraph summary. What is actually left:
 
 ### Gameplay depth
-1. **Weapon damage/upgrade tiers + boss variants** — the arsenal has no
-   progression yet (damage tiers, mods, alternate fire); bosses are one stat
-   stick per species. The main gameplay-depth well left dry.
+1. **Weapon damage/upgrade tiers** — the arsenal has no progression yet
+   (damage tiers, mods, alternate fire). The main gameplay-depth well left
+   dry. (Boss variants + enrage phases shipped — see the git log.)
 2. **Pickup weight tuning** — the table is now pure + exported
    (`rollPickupType` in game.ts; unit-checked: ids in range, DM never drops
    the crystal, SP crystal rare but reachable); actual rebalancing still
@@ -303,6 +303,9 @@ multi-paragraph summary. What is actually left:
   foot height, and joiner seats are walkability-guarded (`bodyFree` at seat
   time, fallback `pickRespawnPoint`) — a bad seat would freeze a remote
   forever because every packet gets rejected.
+- Boss traits/enrage are **SP-only** (the story never runs in MP): snapshot
+  `es` rows carry no boss/trait flags, so never render boss-only state from
+  snapshot data.
 
 ## 6. Conventions & gotchas
 
