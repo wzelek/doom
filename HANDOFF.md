@@ -48,6 +48,8 @@ puppeteer, each spins its own HTTP server):
 node scripts/mp-test.mjs         # port 8933 — co-op MP: sync, pickups, director  (~40 s)
 node scripts/dm-test.mjs         # port 8934 — deathmatch: frags, respawn, win
 node scripts/survival-test.mjs   # port 8935 — waves, wave sync
+node scripts/mobile-test.mjs     # port 8935 (same as survival — run serially) —
+                                 #   phone emulation: portrait/landscape, touch
 node scripts/smoke.mjs /tmp/out  # port 8940 — single-player smoke + biome screenshots
 npx tsc --noEmit                 # typecheck (also runs inside npm run build)
 ```
@@ -68,10 +70,12 @@ npm run test:unit                # test/unit.ts bundled by esbuild, runs in Node
 ```
 
 Puppeteer E2E suites (`smoke`, `mp`, `dm`, `survival`, `mobile`, `stress`,
-`longrun`) are local-only; CI runs `tsc --noEmit` + build on every push
-(`.github/workflows/build.yml`, job `test`). Workflows: `build.yml`
-(typecheck, web zip, debug APK, release), `pages.yml` (deploy on push to
-`main`), `android.yml` (manual APK).
+`longrun`). CI (`.github/workflows/build.yml`) runs per push: job `test`
+(typecheck + unit + build), then job `e2e` (build; mp/dm/survival/mobile
+suites with up to 3 attempts each; smoke likewise). `stress` (8 contexts)
+and `longrun` (10-minute soak) stay manual — too heavy for a shared
+runner. Workflows: `build.yml` (typecheck, web zip, debug APK, release),
+`pages.yml` (deploy on push to `main`), `android.yml` (manual APK).
 
 ## 3. Architecture (web/)
 
@@ -260,15 +264,11 @@ multi-paragraph summary. What is actually left:
 7. **Real-device perf numbers** — dynamic resolution is only exercised
    headless; draw calls + fps on a real low-end phone are the missing
    measurement (also the gate for ever revisiting SSAO).
-8. **CI: mobile + stress suites** — the e2e job runs mp/dm/survival/smoke;
-   the mobile-viewport and 8-player suites are manual (8 swiftshader
-   contexts are heavy).
-9. **Unit test remainder** — hitscan cone math, pickup rolls and the
-   geometric-sight semantics are covered; still open: map-generator
-   connectivity proofs and director-curve checks (need exporting a few more
-   internals).
 
 ### Decisions — do not revisit
+- **stress/longrun stay out of CI** — 8 swiftshader contexts and a
+  10-minute soak are too heavy for a shared runner; run them manually
+  before MP-heavy releases.
 - **No iOS.** The Capacitor layer (`web/ios`, `@capacitor/ios`, ios.yml) was
   removed on purpose (2026-12-22); only Android ships as a native wrap. The
   safe-area / `viewport-fit=cover` CSS stays — it serves Android notch

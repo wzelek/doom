@@ -12,7 +12,7 @@ import {
   PROPS, PROP_SOLID, PICKUP_SPAWNS, ENEMY_SPAWNS, RESPAWN_POINTS,
   PLAYER_START, solidAt, bodyFree, zoneAt, WALL_MAP, rayHit, sightFree, TRUNK_R,
   ZONE_FORTRESS, ZONE_LAVA, ZONE_FOREST, ZONE_INDUSTRIAL, ZONE_PLAZA,
-  BLOBS, distToBlob, terrainH, H_AMP, LAVA_POOLS, lavaAt,
+  BLOBS, distToBlob, terrainH, H_AMP, LAVA_POOLS, lavaAt, validateWorld,
 } from '../src/map.js';
 import { Player } from '../src/player.js';
 import { spawnInterval, hordeCap, applyElite } from '../src/directors.js';
@@ -833,6 +833,12 @@ ok('RES_STEPS descend within (0,1]',
 
 // ---- bullet-ray impact queries (map.rayHit) ----------------------------------
 {
+  // connectivity proof: the generator must place every spawn/respawn/pickup
+  // inside the world AND reachable from the start (flood fill). The module
+  // already warns at load; this pins it as a hard failure instead.
+  ok('map: generated world validates (all spawns reachable, none in lava)',
+    validateWorld().length === 0);
+
   // the world is enclosed by walls: every ray from a validated walkable
   // anchor must land on something well inside the 120-unit search radius
   let allHit = true, matsOk = true;

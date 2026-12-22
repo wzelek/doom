@@ -55,12 +55,12 @@ jobs:
           npm ci
           npm run build
 
-      - name: Multiplayer E2E (co-op, deathmatch, survival)
+      - name: Multiplayer + mobile E2E (co-op, deathmatch, survival, phone)
         run: |
           # The suites drive real WebRTC sessions in headless Chrome on a
           # shared runner; occasional timing flakes happen (e.g. pickup sync).
           # Give each suite up to 3 attempts before failing the job.
-          for suite in mp dm survival; do
+          for suite in mp dm survival mobile; do
             ok=0
             for attempt in 1 2 3; do
               if node scripts/$suite-test.mjs; then ok=1; break; fi
