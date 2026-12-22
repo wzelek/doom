@@ -27,6 +27,7 @@ export class Player {
   hurtTimer = 0;          // >0: i-frames after taking damage (drives red flash)
   hitDir = 0;             // relative bearing of the last damage source (deg, 0 = ahead)
   hitDirT = 0;            // seconds left to show the hit-direction arrow
+  hitPvp = false;         // last damage came from a player (arrow turns orange/diamond)
   ownsShotgun = true; ownsRocket = false; ownsPlasma = false; ownsBfg = false;
   shotsFired = 0; shotsHit = 0;
 
@@ -46,6 +47,7 @@ export class Player {
     this.frags = 0; this.deaths = 0;
     this.hurtTimer = 0;
     this.hitDirT = 0;
+    this.hitPvp = false;
     this.ownsShotgun = true; this.ownsRocket = false; this.ownsPlasma = false; this.ownsBfg = false;
     this.shotsFired = 0; this.shotsHit = 0;
   }

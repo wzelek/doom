@@ -48,9 +48,18 @@ import type { ProgressData, RunContext } from './progress.js';
 
 interface Message { text: string; timer: number; color: number; }
 
-// Hitscan weapon ballistics: [half-angle deg, range, damage].
-// Ranges are tuned for the 64x64 open world — anything a player can SEE
-// through the fog (~50 cells) is within reach.
+// Pickup roll table (pure + exported so unit tests can pin the weights):
+// meds, armor, ammo and guns in roughly equal measure; coins flow often and
+// crystals/diamonds are rare treats. Each weapon's own ammo keeps flowing:
+// bullets, shells and belts for the starting guns, cells/rockets for the
+// heavy stuff. Deathmatch drops no crystal: its invulnerability would break
+// the frag race (PvP must always land).
+export function rollPickupType(dm: boolean): number {
+  const pool = [1, 1, 2, 2, 3, 3, 3, 10, 10, 11, 11, 4, 5, 6, 7, 8, 9, 12, 12, 12, 14, 14];
+  return dm ? pool[(Math.random() * pool.length) | 0]
+    : pool.concat(13)[(Math.random() * (pool.length + 1)) | 0];
+}
+
 // Another human in a multiplayer session. On the host it is a simulation
 // target (enemies chase/attack it, other players frag it); on clients it is
 // an interpolated sprite.
@@ -895,6 +904,8 @@ export class Game {
     if (byId) this.lastHitBy = byId;
     const before = this.player.health;
     this.player.takeHit(dmg, fromX, fromY); // (fromX, fromY) drives knockback
+    // the hit arrow doubles as a source tell: orange diamond = another player
+    this.player.hitPvp = byId !== 0;
     if (this.player.health < before) {
       this.soundManager.playHurt();
       // enemy melee: also a growl from the attacker's position (PvP hits stay
@@ -1199,16 +1210,10 @@ export class Game {
     return Math.max(2.0, 6.5 - this.gameTime * 0.02);
   }
 
-  // Meds, armor, ammo and guns in roughly equal measure
+  // Meds, armor, ammo and guns in roughly equal measure (table + weights
+  // live in rollPickupType so unit tests can pin them)
   private pickupType(): number {
-    // each weapon's own ammo keeps flowing: bullets, shells and belts for the
-    // starting guns, cells/rockets for the heavy stuff; coins flow often and
-    // crystals/diamonds are rare treats. Deathmatch drops the crystal: its
-    // invulnerability would break the frag race (PvP must always land).
-    const dm = this.mpActive && this.mpMode === MODE_DM;
-    const pool = [1, 1, 2, 2, 3, 3, 3, 10, 10, 11, 11, 4, 5, 6, 7, 8, 9, 12, 12, 12, 14, 14];
-    return dm ? pool[(Math.random() * pool.length) | 0]
-      : pool.concat(13)[(Math.random() * (pool.length + 1)) | 0];
+    return rollPickupType(this.mpActive && this.mpMode === MODE_DM);
   }
 
   activatePickup(i: number) {

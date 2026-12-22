@@ -16,7 +16,7 @@ import {
   DM_RESPAWN_DELAY, COOP_RESPAWN_DELAY, WEAPON_FIRE_RATE,
   WEAPON_ROCKET_LAUNCHER, WEAPON_PLASMA, HITSCAN_PARAMS, PI, TRACER_COLORS,
 } from './types.js';
-import { PLAYER_START, rayHit } from './map.js';
+import { PLAYER_START, rayHit, bodyFree } from './map.js';
 import { Projectile } from './entities.js';
 import { blastShove } from './combat.js';
 const MODE_KEY = ['mode.coop', 'mode.survival', 'mode.dm'];
@@ -62,6 +62,9 @@ export function mpProcess(g: Game, dt: number) {
 export function mpHandleWelcome(g: Game, msg: any) {
     g.myId = msg.id;
     if (typeof msg.mode === 'number') g.mpMode = msg.mode;
+    // host difficulty propagates (backlog P0 #2): validated to the three
+    // known bands so a garbage/old-host packet can't corrupt the local pick
+    if (msg.diff === 0 || msg.diff === 1 || msg.diff === 2) g.difficulty = msg.diff;
     // seat ourselves where the host put us (host-authoritative spawn)
     if (typeof msg.x === 'number' && typeof msg.y === 'number' &&
         Number.isFinite(msg.x) && Number.isFinite(msg.y)) {
@@ -184,6 +187,14 @@ export function mpHostHandle(g: Game, id: number, msg: any) {
             rp.x = rp.px = rp.tx = rp.rx = PLAYER_START.x + ((id % 3) - 1) * 0.8;
             rp.y = rp.py = rp.ty = rp.ry = PLAYER_START.y - 1.2;
           }
+          // the seat must be walkable at the token radius the pos walkability
+          // check uses, or the joiner's very first packets would be rejected
+          // forever and the remote would freeze at the seat
+          if (!bodyFree(rp.x, rp.y, 0.1)) {
+            const pt = g.pickRespawnPoint();
+            rp.x = rp.px = rp.tx = rp.rx = pt.x;
+            rp.y = rp.py = rp.ty = rp.ry = pt.y;
+          }
           g.remotes.push(rp);
           g.addMessage(rp.name + ' JOINED (' + (g.remotes.length + 1) + '/' + MAX_PLAYERS + ')',
             0xff60e060);
@@ -191,9 +202,10 @@ export function mpHostHandle(g: Game, id: number, msg: any) {
         // host-authoritative spawn seat: the client seats itself here on
         // welcome, so its first 'pos' packets are small steps — the position
         // plausibility check can never lock out a joiner whose local start
-        // point disagreed with the host's placement
+        // point disagreed with the host's placement. The host's difficulty
+        // rides along too: joiners fight the same horde scaling the host ran.
         g.net!.send({ t: 'welcome', id, mode: g.mpMode, fragLimit: FRAG_LIMIT,
-          x: +rp.x.toFixed(2), y: +rp.y.toFixed(2) }, id);
+          diff: g.difficulty, x: +rp.x.toFixed(2), y: +rp.y.toFixed(2) }, id);
         break;
       }
       case 'pos': {
@@ -213,6 +225,11 @@ export function mpHostHandle(g: Game, id: number, msg: any) {
         const now = performance.now();
         const dt = Math.min(5, (now - (g.mpLastPosT[id] ?? 0)) / 1000);
         if (Math.hypot(x - rp.x, y - rp.y) > 6 * dt + 1.5) break;
+        // walkability (backlog P1 #8): the distance window stops teleports,
+        // not wall-clipping — the claimed point must be free even at a token
+        // radius (0.1 rejects standing inside geometry, tolerates grazing),
+        // evaluated at the claimed foot height so hops over mounds pass.
+        if (!bodyFree(x, y, 0.1, typeof msg.j === 'number' ? msg.j : 0)) break;
         g.mpLastPosT[id] = now;
         rp.x = x; rp.y = y; rp.angle = ((a % 360) + 360) % 360;
         rp.tx = x; rp.ty = y; // glide target for the host's rendering

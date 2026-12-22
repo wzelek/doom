@@ -27,6 +27,7 @@ import {
 } from '../src/settings.js';
 import { mapGamepad, deadzone } from '../src/gamepad.js';
 import { hitscanFrom } from '../src/combat.js';
+import { rollPickupType } from '../src/game.js';
 import { mpApplySnap } from '../src/mp.js';
 import {
   levelFromXp, levelNeed, addXp, newProgress, loadProgress, saveProgress,
@@ -780,6 +781,54 @@ ok('RES_STEPS descend within (0,1]',
   hitscanFrom(g, 0, 0, 0, 10, 20, 20, 1);
   ok('hitscan stops at the nearest enemy',
     e1.health === 10 && e2.health === 30);
+
+  // cone edges: on-axis takes the hit, 25 deg off-axis is outside a 20 deg
+  // half-cone (the acos dot-product gate), beyond-range is skipped outright
+  const mk2 = (x: number, y: number) => ({
+    inPlay: true, state: 0, x, y, health: 30, elite: false, killCounted: false,
+    takeDamage(d: number) { this.health -= d; if (this.health <= 0) this.state = 3; },
+  });
+  const g2: any = {
+    enemies: [], myId: 1, mpActive: false,
+    lineOfSight: () => true,
+    player: { shotsFired: 0, shotsHit: 0, kills: 0, hitMarker: 0 },
+    soundManager: { playHit() {}, playEnemyDeathAt() {} },
+    spawnBlood() {}, spawnCritterPop() {}, spawnImpactFx() {},
+    story: { active: false },
+  };
+  const off = mk2(3 * Math.cos(25 * Math.PI / 180), 3 * Math.sin(25 * Math.PI / 180));
+  const on = mk2(3, 0);
+  g2.enemies = [off, on];
+  hitscanFrom(g2, 0, 0, 0, 20, 20, 20, 1);
+  ok('hitscan cone: on-axis hit, 25 deg off-axis missed',
+    on.health === 10 && off.health === 30 && g2.player.shotsHit === 1);
+  const far = mk2(30, 0);
+  g2.enemies = [far];
+  hitscanFrom(g2, 0, 0, 0, 20, 20, 20, 1);
+  ok('hitscan range gate: on-axis but out of range takes nothing',
+    far.health === 30);
+  const corpse = mk2(2, 0);
+  corpse.state = 3; // ENTITY_DYING: corpses are never re-hit
+  g2.enemies = [corpse];
+  hitscanFrom(g2, 0, 0, 0, 20, 20, 20, 1);
+  ok('hitscan corpse gate: dying enemies take no damage',
+    corpse.health === 30 && g2.player.shotsHit === 1);
+}
+
+// ---- pickup roll table (exported weights) ------------------------------------
+{
+  let dmCrystal = false, spCrystal = false, bad = false;
+  for (let i = 0; i < 400; i++) {
+    const t1 = rollPickupType(true), t2 = rollPickupType(false);
+    if (t1 === 13) dmCrystal = true;
+    if (t2 === 13) spCrystal = true;
+    if (t1 < 1 || t1 > 14 || t2 < 1 || t2 > 14 ||
+        (t1 | 0) !== t1 || (t2 | 0) !== t2) bad = true;
+  }
+  ok('pickups: rolls stay inside the pickup id range', !bad);
+  ok('pickups: deathmatch never drops the crystal (PvP must always land)',
+    !dmCrystal);
+  ok('pickups: single-player crystal is rare but reachable', spCrystal);
 }
 
 // ---- bullet-ray impact queries (map.rayHit) ----------------------------------

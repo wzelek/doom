@@ -424,9 +424,10 @@ export class Renderer {
     }
   }
 
-  // Red arrow circling the crosshair, pointing at whatever just hurt you
-  // (relative bearing in player.hitDir, 0 = straight ahead). Fades out with
-  // hitDirT — hit from off-screen no longer leaves you guessing.
+  // Direction indicator circling the crosshair, pointing at whatever just
+  // hurt you (relative bearing in player.hitDir, 0 = straight ahead). Fades
+  // out with hitDirT — hit from off-screen no longer leaves you guessing.
+  // Red triangle = critter; orange diamond = another player (PvP tell).
   private drawHitDir(player: Player) {
     if (player.hitDirT <= 0) return;
     const ctx = this.ctx;
@@ -436,11 +437,21 @@ export class Renderer {
     ctx.globalAlpha = Math.min(1, player.hitDirT / 0.35);
     ctx.translate(RENDER_W / 2, RENDER_H / 2);
     ctx.rotate(a);
-    ctx.fillStyle = '#ff3838';
     ctx.beginPath();
-    ctx.moveTo(0, -R - 8);   // tip points away from the centre
-    ctx.lineTo(-7, -R + 2);
-    ctx.lineTo(7, -R + 2);
+    if (player.hitPvp) {
+      // diamond: tip away from the centre, wide waist — reads differently
+      // from the critter triangle at a glance, even in peripheral vision
+      ctx.fillStyle = '#ffa028';
+      ctx.moveTo(0, -R - 10);
+      ctx.lineTo(8, -R);
+      ctx.lineTo(0, -R + 10);
+      ctx.lineTo(-8, -R);
+    } else {
+      ctx.fillStyle = '#ff3838';
+      ctx.moveTo(0, -R - 8);   // tip points away from the centre
+      ctx.lineTo(-7, -R + 2);
+      ctx.lineTo(7, -R + 2);
+    }
     ctx.closePath();
     ctx.fill();
     ctx.restore();

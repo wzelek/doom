@@ -96,19 +96,47 @@ async function main() {
     };
 
     // Walk the client to a target in <=1-unit hops: the host rejects
-    // implausible position jumps (anti-cheat), so a cross-map teleport would
-    // (rightly) be dropped — real movement never jumps like that.
+    // implausible position jumps AND wall-clipping positions (anti-cheat),
+    // so the walk follows a BFS path over walkable cells — a straight line
+    // through walls would be dropped packet by packet and never land.
     const walkClientTo = async (tx, ty) => {
-      const from = await client.evaluate(() =>
-        ({ x: window.game.player.x, y: window.game.player.y }));
-      const hops = Math.max(1, Math.ceil(Math.hypot(tx - from.x, ty - from.y)));
-      for (let i = 1; i <= hops; i++) {
-        const f = i / hops;
+      const path = await client.evaluate(([tx, ty]) => {
+        const g = window.game;
+        const W = 64, H = 64; // map grid (tests already hardcode map coords)
+        const sx = Math.floor(g.player.x), sy = Math.floor(g.player.y);
+        const gx = Math.floor(tx), gy = Math.floor(ty);
+        const key = (x, y) => y * W + x;
+        const prev = new Int32Array(W * H).fill(-2);
+        prev[key(sx, sy)] = -1;
+        const q = [key(sx, sy)];
+        let head = 0;
+        while (head < q.length) {
+          const k = q[head++];
+          const x = k % W, y = (k / W) | 0;
+          if (x === gx && y === gy) break;
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const nx = x + dx, ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+            const nk = key(nx, ny);
+            if (prev[nk] !== -2) continue;
+            prev[nk] = k;
+            if (g.player.canMoveTo(nx + 0.5, ny + 0.5)) q.push(nk);
+          }
+        }
+        if (prev[key(gx, gy)] === -2) return null; // unreachable
+        const cells = [];
+        for (let k = key(gx, gy); k !== -1; k = prev[k])
+          cells.push([k % W + 0.5, ((k / W) | 0) + 0.5]);
+        cells.reverse();
+        return cells;
+      }, [tx, ty]);
+      if (!path) { console.log('walk: no walkable path to', tx, ty); return; }
+      for (const [x, y] of path) {
         await client.evaluate(([x, y]) => {
           const g = window.game;
           g.player.x = x; g.player.y = y;
           g.mpTimer = 0; g.update(1 / 60); // force the 'pos' send now
-        }, [from.x + (tx - from.x) * f, from.y + (ty - from.y) * f]);
+        }, [x, y]);
         await host.evaluate(() => {
           window.game.mpTimer = 0; window.game.update(1 / 60); // drain + apply
         });
