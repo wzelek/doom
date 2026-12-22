@@ -3,7 +3,7 @@ import {
   PI, ENEMY_STATS, ENEMY_BUNNY
 } from './types.js';
 import { Player } from './player.js';
-import { solidAt, bodyFree as bodyFreeAt } from './map.js';
+import { sightFree, bodyFree as bodyFreeAt } from './map.js';
 
 export class Enemy {
   x = 0; y = 0;
@@ -79,17 +79,9 @@ export class Enemy {
   }
 
   canSeeTarget(tx: number, ty: number): boolean {
-    const dx = tx - this.x, dy = ty - this.y;
-    const dist = Math.sqrt(dx * dx + dy * dy);
-    if (dist <= 0.01) return true;
-    const steps = Math.floor(dist * 4);
-    const stepX = dx / steps, stepY = dy / steps;
-    let cx = this.x + stepX, cy = this.y + stepY;
-    for (let i = 0; i < steps; i++) {
-      if (solidAt(Math.floor(cx), Math.floor(cy))) return false;
-      cx += stepX; cy += stepY;
-    }
-    return true;
+    // geometric sight shared with the player's hitscan (map.sightFree):
+    // walls block as cells, trunks only via their bark circle
+    return sightFree(this.x, this.y, tx, ty);
   }
 
   takeDamage(amount: number, fx?: number, fy?: number) {
@@ -215,12 +207,17 @@ export class Enemy {
         } else {
           this.stuckT += dt;
         }
-        // unstick: no progress for a while -> hop to a free neighbouring cell
+        // unstick: no progress for a while -> hop free. Six candidate angles
+        // (random base + 60° fan) so a mob wedged trunk-vs-wall can find the
+        // gap instead of grinding against the same blocked direction.
         if (this.stuckT > 1.2) {
           this.stuckT = 0;
-          const ha = Math.random() * 2 * PI;
-          const hx = this.x + Math.cos(ha) * 0.7, hy = this.y + Math.sin(ha) * 0.7;
-          if (this.bodyFree(hx, hy)) { this.x = hx; this.y = hy; }
+          const base = Math.random() * 2 * PI;
+          for (let k = 0; k < 6; k++) {
+            const ha = base + k * (PI / 3);
+            const hx = this.x + Math.cos(ha) * 0.7, hy = this.y + Math.sin(ha) * 0.7;
+            if (this.bodyFree(hx, hy)) { this.x = hx; this.y = hy; break; }
+          }
         }
         this.state = ENTITY_WALKING; // drifting counts as walking for the anim
       } else {

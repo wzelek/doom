@@ -10,7 +10,7 @@ import {
 } from '../src/types.js';
 import {
   PROPS, PROP_SOLID, PICKUP_SPAWNS, ENEMY_SPAWNS, RESPAWN_POINTS,
-  PLAYER_START, solidAt, bodyFree, zoneAt, WALL_MAP, rayHit,
+  PLAYER_START, solidAt, bodyFree, zoneAt, WALL_MAP, rayHit, sightFree, TRUNK_R,
   ZONE_FORTRESS, ZONE_LAVA, ZONE_FOREST, ZONE_INDUSTRIAL, ZONE_PLAZA,
   BLOBS, distToBlob, terrainH, H_AMP, LAVA_POOLS, lavaAt,
 } from '../src/map.js';
@@ -815,6 +815,25 @@ ok('RES_STEPS descend within (0,1]',
     }
   }
   ok('map: rayHit lands on the adjacent solid cell', aimOk);
+}
+
+// ---- geometric sight: bark-circle trunks, not whole cells -------------------
+{
+  const trunk = PROPS.find(p => p.type === 0 || p.type === 1);
+  ok('map: a trunk exists for the sight test', !!trunk);
+  if (trunk) {
+    const tx = Math.floor(trunk.x) + 0.5, ty = Math.floor(trunk.y) + 0.5;
+    // both segments stay inside the trunk cell: grazing the bark circle must
+    // be free (the eye sees past a thin trunk), through the centre blocked
+    ok('map: sight grazes a trunk bark circle',
+      sightFree(tx + TRUNK_R + 0.06, ty - 0.4, tx + TRUNK_R + 0.06, ty + 0.4));
+    ok('map: sight through the trunk centre is blocked',
+      !sightFree(tx, ty - 0.4, tx, ty + 0.4));
+    // and the body test still collides with the bark circle up close, while
+    // a body a step further out slides free — collision vs sight, on purpose
+    ok('map: grazing body collides with bark, one step out slides free',
+      !bodyFree(tx + TRUNK_R + 0.06, ty, 0.3) && bodyFree(tx + 0.62, ty, 0.3));
+  }
 }
 
 // ---- gamification: XP curve, ranks, achievements, persistence ---------------

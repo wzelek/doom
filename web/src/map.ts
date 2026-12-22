@@ -276,6 +276,31 @@ export function solidAt(gx: number, gy: number): boolean {
   return WALL_MAP[gy][gx] > 0 || PROP_SOLID[gy * MAP_W + gx] === 1;
 }
 
+// Line-of-sight / bullet-ray test against the VISIBLE geometry: walls block
+// as full cell squares, trunks only inside their bark circle (TRUNK_R). The
+// old full-cell trunk test cut shots and sight through gaps the eye can
+// plainly see through ("invisible walls" beside a tree). Organic blobs stay
+// below the eye line and are ignored here, same as before. Steps are 0.08 —
+// finer than any chord worth blocking, so grazing rays can't tunnel.
+export function sightFree(x0: number, y0: number, x1: number, y1: number): boolean {
+  const dist = Math.hypot(x1 - x0, y1 - y0);
+  if (dist < 0.01) return true;
+  const n = Math.ceil(dist / 0.08);
+  const sx = (x1 - x0) / n, sy = (y1 - y0) / n;
+  let cx = x0, cy = y0;
+  for (let i = 0; i <= n; i++) {
+    const gx = Math.floor(cx), gy = Math.floor(cy);
+    if (gx < 0 || gy < 0 || gx >= MAP_W || gy >= MAP_H) return false;
+    if (WALL_MAP[gy][gx] > 0) return false;
+    if (PROP_SOLID[gy * MAP_W + gx] === 1) {
+      const tx = cx - (gx + 0.5), ty = cy - (gy + 0.5);
+      if (tx * tx + ty * ty < TRUNK_R * TRUNK_R) return false;
+    }
+    cx += sx; cy += sy;
+  }
+  return true;
+}
+
 // Trunk collision radius in world units — matches the rendered cylinder
 // (base radius 0.15 * prop scale <= 1.3 ≈ 0.2). The old full-cell test left
 // an invisible wall ~0.3 wider than the bark on every side, so players stuck

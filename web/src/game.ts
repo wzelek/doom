@@ -15,7 +15,7 @@ import { RENDER_W, RENDER_H, PI, MAP_W, MAP_H, MAX_ENEMIES, MAX_PLAYERS, MOUSE_S
 import { Player } from './player.js';
 import { Enemy, Projectile, Pickup, Particle, separateEnemies } from './entities.js';
 import { Map, WALL_MAP, PLAYER_START, ENEMY_SPAWNS,
-  PICKUP_SPAWNS, RESPAWN_POINTS, solidAt, zoneAt, lavaAt, PROPS } from './map.js';
+  PICKUP_SPAWNS, RESPAWN_POINTS, solidAt, zoneAt, lavaAt, PROPS, sightFree } from './map.js';
 import { World3D, RemoteSprite } from './scene3d.js';
 import { Renderer } from './renderer.js';
 import { SoundManager } from './sound.js';
@@ -678,18 +678,8 @@ export class Game {
   }
 
   lineOfSight(x0: number, y0: number, x1: number, y1: number): boolean {
-    const dx = x1 - x0, dy = y1 - y0;
-    const dist = Math.hypot(dx, dy);
-    if (dist < 0.01) return true;
-    const steps = Math.floor(dist * 6) + 1;
-    const sx = dx / steps, sy = dy / steps;
-    let cx = x0, cy = y0;
-    for (let i = 0; i < steps; i++) {
-      cx += sx; cy += sy;
-      // walls and tree trunks both block sight
-      if (solidAt(Math.floor(cx), Math.floor(cy))) return false;
-    }
-    return true;
+    // geometric sight (bark-circle trunks, full-cell walls) — see map.sightFree
+    return sightFree(x0, y0, x1, y1);
   }
 
   spawnBlood(x: number, y: number, count: number) {

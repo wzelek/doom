@@ -738,6 +738,15 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     badge + gold XP bar under the stat column (feed stacks below); menu:
     `#progress-line`. Sounds: `playLevelUp` arpeggio + `playAch` chime.
     23 unit checks cover curve, gates, unlock idempotence, sanitizing.
+59. **Geometric sight fix ("invisible walls")** — user report: critters wedged
+    beside a trunk were unshootable through gaps the eye sees through, and
+    mobs ground against trunk-vs-wall pinches. `map.sightFree()` replaces the
+    full-cell sight test: walls still block as full cell squares, trunks only
+    inside their bark circle (TRUNK_R), 0.08 steps so grazing rays can't
+    tunnel; `Game.lineOfSight` and `Enemy.canSeeTarget` delegate to it (hitscan
+    cones, spawn placement and enemy AI all benefit). Enemy unstick hops try a
+    six-angle fan instead of one random angle so a wedged mob finds the gap.
+    Unit checks: graze free / centre blocked / body-vs-bark semantics.
 58. **Combat feel + atmosphere pass** — scene3d gained two recycled additive
     pools: 16 bullet tracers (thin streak muzzle→stop point, 0.08 s fade,
     `spawnTracer`) and 8 ground shockwave rings (`spawnRing`, fast-out ease);
