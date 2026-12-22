@@ -327,13 +327,13 @@ ok('RES_STEPS descend within (0,1]',
     pad.fire && pad.sprint && pad.buttons[6] && pad.buttons[2] && !pad.buttons[0]);
 }
 
-// ---- story campaign: 5 chapters, 3 bosses, goals, checkpoints, persistence ----
+// ---- story campaign: 7 chapters, 5 bosses, goals, checkpoints, persistence ----
 {
   const bosses = CHAPTERS.flatMap(c => c.goals.filter(g => g.kind === 'boss'));
-  ok('story: five chapters with intro, goals and outro',
-    CHAPTERS.length === 5 && CHAPTERS.every(c =>
+  ok('story: seven chapters with intro, goals and outro',
+    CHAPTERS.length === 7 && CHAPTERS.every(c =>
       c.intro.length > 0 && c.goals.length > 0 && c.outro.length > 0));
-  ok('story: three named bosses across the chapters', bosses.length === 3 &&
+  ok('story: five named bosses across the chapters', bosses.length === 5 &&
     bosses.every(b => !!b.bossName && (b.bossHp ?? 0) >= 800));
 
   // mock localStorage for progress persistence checks
@@ -353,7 +353,7 @@ ok('RES_STEPS descend within (0,1]',
   saveStoryProgress(3, false);
   ok('story: progress persists and summary reflects it',
     loadStoryProgress().chapter === 3 &&
-    campaignSummary().includes('CHAPTER 4/5'));
+    campaignSummary().includes('CHAPTER 4/7'));
   store.set(STORY_KEY, '{bad json');
   ok('story: corrupt stored progress falls back safely',
     loadStoryProgress().chapter === 0 && !loadStoryProgress().completed);
@@ -403,7 +403,7 @@ ok('RES_STEPS descend within (0,1]',
   startChapter(g, 0);
   ok('story: chapter start resets the world and plays intro',
     g.story.active && g.story.phase === 'intro' && g.story.chapter === 0 &&
-    g.msgs.some(m => m.includes('CHAPTER 1/5')));
+    g.msgs.some(m => m.includes('CHAPTER 1/7')));
   // zone anchors: player placed at the chapter zone anchor
   const a0 = zonePoint(CHAPTERS[0].zone, 0);
   ok('story: start places the player at the chapter anchor',
@@ -477,7 +477,7 @@ ok('RES_STEPS descend within (0,1]',
   updateStory(gf, 2);
   const finalBoss = gf.enemies[gf.story.bossSlot];
   ok('story: final boss spawns with the configured name/hp',
-    !!finalBoss && finalBoss.boss && finalBoss.health === CHAPTERS[4].goals[0].bossHp);
+    !!finalBoss && finalBoss.boss && finalBoss.health === CHAPTERS[6].goals[0].bossHp);
   storyOnEnemyKilled(gf, finalBoss);
   updateStory(gf, 5);
   ok('story: final outro sets victory and marks the campaign complete',
@@ -493,19 +493,19 @@ ok('RES_STEPS descend within (0,1]',
   ok('story: chapter 1 keeps the base loadout',
     applyChapterLoadout(lp, 0).length === 0 &&
     !lp.ownsRocket && !lp.ownsPlasma && !lp.ownsBfg);
-  const l1 = chapterLoadout(1), l4 = chapterLoadout(4);
+  const l1 = chapterLoadout(1), l6 = chapterLoadout(6);
   ok('story: loadout progression grows rocket/plasma/bfg/armor',
-    l1.rockets > 0 && l4.rockets >= l1.rockets && l4.plasma >= l1.plasma &&
-    l4.bfg > 0 && l4.armor >= chapterLoadout(2).armor);
-  const lnames = applyChapterLoadout(lp, 4);
+    l1.rockets > 0 && l6.rockets >= l1.rockets && l6.plasma >= l1.plasma &&
+    l6.bfg > 0 && l6.armor >= chapterLoadout(2).armor);
+  const lnames = applyChapterLoadout(lp, 6);
   ok('story: final chapter loadout unlocks all heavy weapons',
     lp.ownsRocket && lp.ownsPlasma && lp.ownsBfg &&
-    lp.rocketAmmo === l4.rockets && lp.plasmaAmmo === l4.plasma &&
-    lp.bfgAmmo === l4.bfg && lp.armor === l4.armor &&
+    lp.rocketAmmo === l6.rockets && lp.plasmaAmmo === l6.plasma &&
+    lp.bfgAmmo === l6.bfg && lp.armor === l6.armor &&
     lnames.includes('ROCKET LAUNCHER') && lnames.includes('PLASMA') &&
     lnames.includes('BFG'));
   lp.rocketAmmo = 99;
-  const lagain = applyChapterLoadout(lp, 4);
+  const lagain = applyChapterLoadout(lp, 6);
   ok('story: loadout is idempotent and never takes ammo away',
     lp.rocketAmmo === 99 && lagain.length === 0);
 

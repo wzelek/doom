@@ -1,4 +1,4 @@
-// Single-player campaign: five chapters across the existing districts, short
+// Single-player campaign: seven chapters across the existing districts, short
 // radio dialogue, sequential goals (hold out / reach beacons / kill quotas /
 // bosses), chapter checkpoints and a final boss. Pure state machine: reads and
 // mutates Game through the instance, never imports game.ts at runtime (type
@@ -6,7 +6,8 @@
 
 import type { Game } from './game.js';
 import {
-  ENTITY_DYING, ENTITY_DEAD, ENTITY_WALKING, ENEMY_FENNEC, ENEMY_REDPANDA, MAX_ENEMIES,
+  ENTITY_DYING, ENTITY_DEAD, ENTITY_WALKING, ENEMY_FENNEC, ENEMY_REDPANDA,
+  ENEMY_OWL, ENEMY_PANDA, MAX_ENEMIES,
 } from './types.js';
 import {
   ZONE_FORTRESS, ZONE_FOREST, ZONE_INDUSTRIAL, ZONE_LAVA, ZONE_PLAZA,
@@ -98,6 +99,28 @@ export const CHAPTERS: StoryChapter[] = [
   },
   {
     id: 3,
+    title: 'THE BRIAR COURT',
+    zone: ZONE_FOREST,
+    intro: [
+      'THE BROOD FLEES THROUGH THE OVERGROWN RELAY FOREST.',
+      'SOMETHING BIG IS WEAVING A NEST IN THE CANOPY.',
+      'CUT THROUGH THE BRIARS AND PUT IT DOWN.',
+    ],
+    goals: [
+      { kind: 'reach', point: 1, label: 'REACH THE CANOPY BEACON' },
+      { kind: 'survive', amount: 30, label: 'HOLD THE BRIAR COURT' },
+      {
+        kind: 'boss', label: 'SLAY THE BRIAR MAW', bossName: 'BRIAR MAW',
+        bossType: ENEMY_OWL, bossHp: 1000, bossDmg: 28, bossSpeed: 2.05,
+      },
+    ],
+    outro: [
+      'BRIAR MAW FELLED.',
+      'THE CANOPY OPENS — THE CALDERA BURNS BEYOND.',
+    ],
+  },
+  {
+    id: 4,
     title: 'CALDERA RUN',
     zone: ZONE_LAVA,
     intro: [
@@ -117,11 +140,32 @@ export const CHAPTERS: StoryChapter[] = [
     outro: [
       'ASH TYRANT SLAIN.',
       'THE CALDERA QUIETS.',
-      'MATKA IS WAITING AT THE CORE.',
+      'SOMETHING HUGE WALKS THE SLAG RIVERS BEYOND.',
     ],
   },
   {
-    id: 4,
+    id: 5,
+    title: 'SLAG HEART',
+    zone: ZONE_INDUSTRIAL,
+    intro: [
+      'THE FOUNDRY\'S DEEP FORGE NEVER COOLED.',
+      'SOMETHING HUGE WALKS THE SLAG RIVERS.',
+      'CLEAR THE FLOOR AND BREAK ITS CORE.',
+    ],
+    goals: [
+      { kind: 'kill', amount: 22, label: 'CLEAR THE SLAG FLOOR' },
+      {
+        kind: 'boss', label: 'DESTROY THE SLAG COLOSSUS', bossName: 'SLAG COLOSSUS',
+        bossType: ENEMY_PANDA, bossHp: 1400, bossDmg: 34, bossSpeed: 1.9,
+      },
+    ],
+    outro: [
+      'SLAG COLOSSUS BROKEN.',
+      'THE FORGE DARKS. ONLY THE PLAZA REMAINS.',
+    ],
+  },
+  {
+    id: 6,
     title: 'MATKA',
     zone: ZONE_PLAZA,
     intro: [
@@ -174,7 +218,9 @@ const LOADOUTS: ChapterLoadout[] = [
   { rockets: 0, plasma: 0, bfg: 0, shells: 0, belts: 0, bullets: 0, armor: 0 },
   { rockets: 8, plasma: 0, bfg: 0, shells: 16, belts: 60, bullets: 0, armor: 0 },
   { rockets: 10, plasma: 0, bfg: 0, shells: 24, belts: 100, bullets: 0, armor: 50 },
+  { rockets: 12, plasma: 60, bfg: 0, shells: 24, belts: 110, bullets: 0, armor: 60 },
   { rockets: 12, plasma: 80, bfg: 0, shells: 24, belts: 120, bullets: 0, armor: 75 },
+  { rockets: 14, plasma: 100, bfg: 2, shells: 28, belts: 140, bullets: 0, armor: 90 },
   { rockets: 16, plasma: 120, bfg: 4, shells: 32, belts: 160, bullets: 0, armor: 100 },
 ];
 
