@@ -247,9 +247,9 @@ multi-paragraph summary. What is actually left:
    (`rollPickupType` in game.ts; unit-checked: ids in range, DM never drops
    the crystal, SP crystal rare but reachable); actual rebalancing still
    wants playtest data before touching the weights.
-3. **Leaderboard / per-difficulty records** — `doomcraft:best` stores
-   personal bests and progress.ts has ranks/achievements; a records screen
-   would round out the gamification layer.
+3. **Leaderboard screen** — per-difficulty records now persist (`best.per`
+   table + a difficulty tag on every menu best record); a dedicated records
+   screen on top of that data is still open.
 
 ### Multiplayer
 4. **Real host migration** — clients already get a clear HOST DISCONNECTED

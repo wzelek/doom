@@ -403,21 +403,35 @@ export class Game {
   saveBest() {
     try {
       const key = 'doomcraft:best';
-      const best: Record<string, { f?: number; w?: number; k?: number; t?: number;
-        coins?: number }> = JSON.parse(localStorage.getItem(key) || '{}');
+      const best: Record<string, any> = JSON.parse(localStorage.getItem(key) || '{}');
       // coins are a cross-mode souvenir: the richest run ever shows on the menu
       if (this.coins > (best.coins?.k ?? -1)) best.coins = { k: this.coins };
+      // every record carries the difficulty it was set on (tagged on the menu
+      // best line); a per-difficulty table feeds future records screens. DM is
+      // excluded from the table: no horde there, difficulty never applies.
+      const d = this.difficulty;
+      const better = (mode: string, a: any, b: any) =>
+        mode === 'surv' ? (a.w > b.w || (a.w === b.w && a.k > b.k))
+          : mode === 'dm' ? a.f > b.f
+            : a.k > b.k; // coop: kills
+      const mode = this.mpMode === MODE_SURVIVAL ? 'surv'
+        : this.mpMode === MODE_DM ? 'dm' : 'coop';
+      let rec: any = null;
       if (this.mpMode === MODE_DM) {
-        const f = this.player.frags;
-        if (!best.dm || f > (best.dm.f ?? -1)) best.dm = { f };
+        rec = { f: this.player.frags, d };
+        if (!best.dm || better('dm', rec, best.dm)) best.dm = rec;
       } else if (this.mpMode === MODE_SURVIVAL) {
-        const rec = { w: this.wave, k: this.player.kills };
-        const old = best.surv;
-        if (!old || rec.w > (old.w ?? -1) ||
-            (rec.w === old.w && rec.k > (old.k ?? -1))) best.surv = rec;
+        rec = { w: this.wave, k: this.player.kills, d };
+        if (!best.surv || better('surv', rec, best.surv)) best.surv = rec;
       } else {
-        const rec = { k: this.player.kills, t: Math.floor(this.gameTime) };
-        if (!best.coop || rec.k > (best.coop.k ?? -1)) best.coop = rec;
+        rec = { k: this.player.kills, t: Math.floor(this.gameTime), d };
+        if (!best.coop || better('coop', rec, best.coop)) best.coop = rec;
+      }
+      if (mode !== 'dm' && rec) {
+        if (!best.per || typeof best.per !== 'object') best.per = {};
+        if (!Array.isArray(best.per[mode])) best.per[mode] = [null, null, null];
+        const old = best.per[mode][d];
+        if (!old || better(mode, rec, old)) best.per[mode][d] = rec;
       }
       localStorage.setItem(key, JSON.stringify(best));
     } catch { /* storage unavailable (private mode / file://) */ }

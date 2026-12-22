@@ -368,15 +368,19 @@ window.addEventListener('keydown', (e) => {
 (window as any).setKeybind = setKeybind;
 
 // ---- best records from previous runs (written by the game on run end) ----
+const DIFF_TAGS = ['diff.easy', 'diff.normal', 'diff.nightmare'];
 const refreshBestLine = () => {
   const mmss = (x: number) => Math.floor(x / 60) + ':' + String(Math.floor(x % 60)).padStart(2, '0');
+  // difficulty tag for a record (old records predate the field: no tag)
+  const tag = (r: any) => typeof r?.d === 'number' && r.d >= 0 && r.d <= 2
+    ? ' (' + t(DIFF_TAGS[r.d]) + ')' : '';
   let text = '';
   try {
     const best = JSON.parse(localStorage.getItem('doomcraft:best') || '{}');
     const parts: string[] = [];
-    if (best.coop) parts.push(t('mode.coop') + ' ' + best.coop.k + ' ' + t('hud.kills') + ' ' + mmss(best.coop.t || 0));
-    if (best.surv) parts.push(t('mode.survival') + ' ' + t('hud.wave') + ' ' + best.surv.w + ' (' + best.surv.k + ' ' + t('hud.kills') + ')');
-    if (best.dm) parts.push(t('mode.dm') + ' ' + best.dm.f + ' ' + t('hud.frags'));
+    if (best.coop) parts.push(t('mode.coop') + ' ' + best.coop.k + ' ' + t('hud.kills') + ' ' + mmss(best.coop.t || 0) + tag(best.coop));
+    if (best.surv) parts.push(t('mode.survival') + ' ' + t('hud.wave') + ' ' + best.surv.w + ' (' + best.surv.k + ' ' + t('hud.kills') + ')' + tag(best.surv));
+    if (best.dm) parts.push(t('mode.dm') + ' ' + best.dm.f + ' ' + t('hud.frags') + tag(best.dm));
     if (best.coins) parts.push(t('hud.coins') + ' ' + best.coins.k);
     if (parts.length) text = t('main.best') + ' ' + parts.join('  ·  ');
   } catch { /* no records yet */ }
