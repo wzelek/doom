@@ -1,15 +1,14 @@
 # Doomcraft — agent handoff
 
-Last updated: 2026-12-18 (3D detail + first-person arms increment).
-Session summary: forest-wood pixel menu + single main-menu language switch,
-compact icon HUD (no FPS) with clear phone layout, full 3D rebuild of
-characters / pickups / projectiles / first-person weapons (models3d.ts),
-campaign loadouts/beacons/retry fixes/
-end-screen MAIN MENU button, Space-jump/Ctrl-fire defaults with migration,
-authoritative lava burn and crystal-invulnerability melee routing, bilinear
-terrain + smoothed camera, pointer-lock/Escape guards, Android context-aware
-Back, README cleanup (no Three.js 3D framing); unit, smoke, mobile and MP
-suites green.
+Last updated: 2026-12-22 (AAA model pass + obstacle impact FX + 7-chapter
+campaign + gamification layer + iOS wrapper removed).
+Session summary: iOS Capacitor layer deleted on user request; models3d
+detail uplift across critters/marine/viewmodels/pickups/projectiles;
+rayHit-based material impact FX for every shot that dies on geometry
+(plus MP relays); campaign grown to 7 chapters / 5 bosses with new
+Briar Court + Slag Heart arcs; progress.ts gamification (XP/levels/
+ranks/14 achievements, HUD bar, menu line, persistence); README
+screenshots regenerated; suites green.
 
 This document is a starting point for another agent continuing development.
 Read it before touching the code.
@@ -81,7 +80,9 @@ Puppeteer E2E suites (`smoke`, `mp`, `dm`, `survival`, `mobile`, `stress`,
 | `src/game.ts` | 1950 | **The god object.** Game loop, SP logic, MP host/client sync (`mpSendSnap`/`mpApplySnap`/`mpClientHandle`), spawn + pickup directors, hitscan/projectile combat, pickups, waves, death/victory screens. Split this first if you touch it heavily. |
 | `src/scene3d.ts` | 894 | Three.js layer: PBR walls/floor/props, PMREM env from sky canvas, baked 4096px PCF shadows, instanced vegetation, sprite enemy pool, `relayout()` for aspect changes. |
 | `src/textures.ts` | 930 | All procedural pixel art: `genCritter()` + `CRITTERS[13]` (13 cute species, 2 walk frames), walls/floor/sky/weapons. |
-| `src/map.ts` | 546 | 64×64 open-world generator (fortress/lava/forest/industrial/plaza + ring corridor), `PROP_SOLID`/`solidAt()`, spawn tables, flood-fill `validateWorld()`. |
+| `src/map.ts` | 546 | 64×64 open-world generator (fortress/lava/forest/industrial/plaza + ring corridor), `PROP_SOLID`/`solidAt()`, `rayHit()` bullet-ray queries, spawn tables, flood-fill `validateWorld()`. |
+| `src/story.ts` | 560 | 7-chapter campaign state machine: goals (survive/kill/reach/boss), 5 bosses, checkpoints, loadouts. |
+| `src/progress.ts` | 230 | Gamification: XP curve, levels, ranks, 14 achievements, sanitized persistence. Pure module. |
 | `src/renderer.ts` | 387 | 2D HUD canvas (minimap, bars, kill text) + `relayout()`. |
 | `src/entities.ts` | 255 | `Enemy` (critter AI: sight/alarm, drift-toward-player idle, unstick hop), `Projectile`, `Pickup`. |
 | `src/net.ts` | 276 | WebRTC wrapper (PeerJS broker for room codes, manual copy-paste fallback). |
@@ -686,6 +687,57 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     is gone and must not be resurrected. Only Android ships as a native wrap.
     The safe-area / `viewport-fit=cover` CSS in `index.html` stays — it serves
     Android notch devices and mobile browsers too.
+54. **AAA model pass** — models3d.ts detail uplift, same low-poly identity:
+    critters gained rump/hip/neck blocks, chest + spine fluff tufts, muzzle
+    bridge, tilted brow ridges, cheek ruffs on fluffy species, 6-segment ear
+    cones with base fluff, layered wing feathers, tail tips/rings/pompoms,
+    two-segment legs with talons (birds) / claws (felines), and per-species
+    marks (puppy tongue, chick tuft, hamster saddle, penguin patches, fennec
+    whiskers, owl speckles, frog throat + spots, red panda ear tufts).
+    Marine: bedroll, slung rifle, crossed belts, helmet lamp, rivets, knee
+    pads, boot soles. Viewmodels: trigger guards, ejection ports, serrations,
+    tube mags, action bars, motor housings, clamp plates, ammo-belt stubs,
+    scopes + lenses, heat-sink fins, coil emitters, core cages, vents,
+    warning stripes. Pickups: trim rails, chevrons + rivets, crate planks +
+    corner caps, mini weapon silhouettes, shell crimps, coin star + milled
+    rim, crystal bipyramid, diamond brilliant cut. Projectiles: rocket
+    stripe + cross fins + exhaust glow, plasma torus ring, fireball licks.
+    Gotcha: keep `legGeo`'s hip origin and the spin-cluster origin so the
+    walk cycle / barrel rotation keep pivoting correctly.
+55. **Obstacle impact FX** — `map.rayHit(ox,oy,dx,dy,maxDist)` marches the
+    real collision geometry (wall cells → material code, trunk bark circles,
+    organic blobs via the broadphase index; `Blob.mat` tags source prop type)
+    and returns the stop point. `Game.spawnImpactFx` bursts material-flavoured
+    particles + flash + `sound.playImpact` (positional, material-coded) and
+    scatters petals / sheds leaves near the hit. Wiring: hitscan misses raycast
+    on the simulating side; MP clients predict their own miss; `shotfx` now
+    carries x/y/a so peers replay impacts; `Projectile.impHit/impX/impY` mark
+    geometry deaths and the host relays `impfx` (validated bounds, material
+    clamp) for plasma/fireball wall hits. Rocks/boulders got subdivided
+    polyhedra (detail 1) — same collision radius, richer silhouettes.
+    Unit checks: every ray from a respawn anchor lands inside the enclosed
+    world; null in clear space; lands at an adjacent solid cell.
+56. **Campaign 5 → 7 chapters / 3 → 5 bosses** — ch3 THE BRIAR COURT (forest:
+    reach + survive 30 s + BRIAR MAW owl boss 1000 HP) and ch5 SLAG HEART
+    (industrial: kill 22 + SLAG COLOSSUS panda boss 1400 HP) inserted;
+    Caldera renumbered ch4, MATKA ch6; LOADOUTS extended to 7 tiers (plasma
+    arrives at ch3 with 60 cells). i18n re-keyed ch3–ch6 with full EN/PL.
+    Unit tests follow the spec (7 chapters / 5 bosses / CHAPTER x/7 strings /
+    final loadout on ch6).
+57. **Gamification (progress.ts)** — pure module: XP economy constants,
+    `levelNeed(level)=100+70*(level-1)` (cap 50), `levelFromXp`, rank bands
+    RECRUIT→LEGEND (8 i18n keys), 14 achievements with idempotent
+    `pendingAchievements` + `unlockAchievements`, sanitized
+    `loadProgress`/`saveProgress` under `doomcraft:progress`. Game hooks:
+    `progressKill` (credited kills only — combat.ts), pickup XP (coin/diamond/
+    crystal + pickup counter), nova use, DM frags, survival wave clears +
+    `bestWave`, story milestones via `onStoryMilestone` (goal/chapter/
+    campaign; `chapterFlawless` tracked in damagePlayer). Lifetime banking:
+    `bankProgress` with a `bankedTime` watermark (death-then-victory can't
+    double-count playtime); banked on saveBest / SP death / quit. HUD: LV
+    badge + gold XP bar under the stat column (feed stacks below); menu:
+    `#progress-line`. Sounds: `playLevelUp` arpeggio + `playAch` chime.
+    23 unit checks cover curve, gates, unlock idempotence, sanitizing.
 52. **Model quality + first-person arms** — critters/marine got layered faces
     (sclera+pupil+catchlight eyes, cheeks, muzzle, brow), feet with toes,
     stubby arms, species markings (whiskers, stripes, pouches, mask) and
