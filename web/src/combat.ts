@@ -57,6 +57,7 @@ export function shoot(g: Game) {
   g.soundManager.playShoot(wp);
   g.player.weaponFrame = 1;
   g.player.weaponTimer = 0.15;
+  if (wp !== 0) g.spawnMuzzleSmoke(g.player.x, g.player.y, g.player.angle); // no smoke for the fist
 }
 
 // Tell the host about a shot (MP client). Hitscan weapons send origin+angle,

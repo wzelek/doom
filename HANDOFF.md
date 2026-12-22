@@ -738,6 +738,21 @@ Prioritized; P0 = user-facing bugs/asks likely to come next, P3 = nice-to-have.
     badge + gold XP bar under the stat column (feed stacks below); menu:
     `#progress-line`. Sounds: `playLevelUp` arpeggio + `playAch` chime.
     23 unit checks cover curve, gates, unlock idempotence, sanitizing.
+58. **Combat feel + atmosphere pass** — scene3d gained two recycled additive
+    pools: 16 bullet tracers (thin streak muzzle→stop point, 0.08 s fade,
+    `spawnTracer`) and 8 ground shockwave rings (`spawnRing`, fast-out ease);
+    `updateFxPools` ticks them in render. Wiring: hitscanFrom computes the
+    stop point once (critter / rayHit / open air) and fires a
+    `TRACER_COLORS`-tinted streak (fist gated by range); MP replays remote
+    tracers from relayed `shotfx`; shotgun/chaingun eject brass casings from
+    the shooter's view; rocket blasts drop an orange ring, nova a double
+    ring. Enemy poses: windup coils the body forward, frogs hop on
+    double-time. Atmosphere: footfall dust, muzzle smoke (spawned beyond
+    the viewmodel so billboards never balloon over the camera), sunlit
+    pollen motes on clear days. The particle point cloud now uses the soft
+    round dot sprite (like rain/stars/fireflies) — squares read as blocks,
+    motes read as light. Gotcha: unit-test fake games lack the new FX
+    delegates, so combat.ts calls them optional-chained (`g.tracerFx?.`…).
 52. **Model quality + first-person arms** — critters/marine got layered faces
     (sclera+pupil+catchlight eyes, cheeks, muzzle, brow), feet with toes,
     stubby arms, species markings (whiskers, stripes, pouches, mask) and

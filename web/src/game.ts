@@ -102,6 +102,7 @@ export class Game {
   hitMarker = 0;     // crosshair flashes when an enemy is hit
   shakeTimer = 0;    // screen shake
   ambientTimer = 0;  // ambient audio mix tick (2 Hz)
+  private moteTimer = 0; // sunlit dust-mote spawner
   weatherWanted = -1; // last weather target pushed to the 3D world (-1 = none yet)
   weatherForced = -1; // test/screenshot override (-1 = follow the cycle)
   shakeMag = 0;
@@ -992,6 +993,47 @@ export class Game {
     }
   }
 
+  // Two dust specks kicked up at the heels on each grounded footfall.
+  private spawnStepDust() {
+    for (let i = 0; i < 2; i++) {
+      const p = new Particle();
+      const a = Math.random() * 2 * PI;
+      p.x = this.player.x + Math.cos(a) * 0.12;
+      p.y = this.player.y + Math.sin(a) * 0.12;
+      p.z = 0.06;
+      p.dx = Math.cos(a) * 0.35;
+      p.dy = Math.sin(a) * 0.35;
+      p.dz = 0.35 + Math.random() * 0.3;
+      p.life = p.maxLife = 0.3 + Math.random() * 0.2;
+      p.size = 0.035;
+      const g = 120 + Math.floor(Math.random() * 40);
+      p.r = g; p.g = g - 15; p.b = g - 35;
+      this.particles.push(p);
+    }
+  }
+
+  // Muzzle smoke: two soft puffs drifting up-forward from the barrel after a
+  // shot (the flash already sells the light; smoke sells the gas). Spawned
+  // beyond the viewmodel so the billboards never balloon over the camera.
+  spawnMuzzleSmoke(x: number, y: number, angleDeg: number) {
+    const rad = angleDeg * PI / 180;
+    for (let i = 0; i < 2; i++) {
+      const p = new Particle();
+      const off = 0.75 + Math.random() * 0.25;
+      p.x = x + Math.cos(rad) * off + (Math.random() - 0.5) * 0.1;
+      p.y = y + Math.sin(rad) * off + (Math.random() - 0.5) * 0.1;
+      p.z = 0.45 + Math.random() * 0.1;
+      p.dx = Math.cos(rad) * (0.3 + Math.random() * 0.3);
+      p.dy = Math.sin(rad) * (0.3 + Math.random() * 0.3);
+      p.dz = 0.3 + Math.random() * 0.25;
+      p.life = p.maxLife = 0.35 + Math.random() * 0.25;
+      p.size = 0.028 + Math.random() * 0.028;
+      const g = 95 + Math.floor(Math.random() * 35);
+      p.r = g; p.g = g; p.b = g + 5;
+      this.particles.push(p);
+    }
+  }
+
   // Blast shove: push the local player away from an explosion (physics only,
   // rockets stay friendly-fire-free). Shared by local blasts and MP 'boom'.
 
@@ -1338,6 +1380,30 @@ export class Game {
       this.soundManager.setMusicIntensity(Math.min(1, near / 8 + hpLow));
     }
 
+    // ambient motes: sunlit dust drifting around the player on clear days —
+    // a slow particle rain of pollen that makes open ground feel inhabited
+    this.moteTimer -= dt;
+    if (this.moteTimer <= 0) {
+      this.moteTimer = 0.5;
+      const phase = (this.gameTime / DAY_LENGTH) % 1;
+      const day = 0.5 + 0.5 * Math.cos(phase * PI * 2);
+      if (day > 0.35 && this.weatherWanted === 0 && !this.deathScreen) {
+        const p = new Particle();
+        const a = Math.random() * 2 * PI;
+        const r = 2 + Math.random() * 5;
+        p.x = this.player.x + Math.cos(a) * r;
+        p.y = this.player.y + Math.sin(a) * r;
+        p.z = 0.4 + Math.random() * 0.9;
+        p.dx = (Math.random() - 0.5) * 0.15;
+        p.dy = (Math.random() - 0.5) * 0.15;
+        p.dz = -0.05;
+        p.life = p.maxLife = 2.2;
+        p.size = 0.02;
+        p.r = 255; p.g = 244; p.b = 200;
+        this.particles.push(p);
+      }
+    }
+
     // Weather cycle (P2 #12): a 5-minute day with a rain window at 70-95%.
     // Cosmetic only — every peer runs its own schedule, no sync needed.
     const wTarget = this.weatherForced >= 0 ? this.weatherForced
@@ -1353,6 +1419,7 @@ export class Game {
       if (bucket !== this.lastStepBucket) {
         this.lastStepBucket = bucket;
         this.soundManager.playStep();
+        if (this.player.grounded) this.spawnStepDust();
       }
     }
 

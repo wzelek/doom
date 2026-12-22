@@ -1197,7 +1197,9 @@ export class World3D {
     geo.setAttribute('position', new THREE.BufferAttribute(this.pointPos, 3));
     geo.setAttribute('color', new THREE.BufferAttribute(this.pointCol, 3));
     this.points = new THREE.Points(geo, new THREE.PointsMaterial({
-      size: 0.09, vertexColors: true, sizeAttenuation: true,
+      // soft round sprite (same dot as rain/stars/fireflies): blood, sparks
+      // and smoke read as glowing motes instead of opaque squares
+      map: dotTexture(), size: 0.09, vertexColors: true, sizeAttenuation: true,
       transparent: true, opacity: 0.95, depthWrite: false,
     }));
     this.points.frustumCulled = false;
