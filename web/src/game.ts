@@ -955,7 +955,41 @@ export class Game {
   // Visual + audio burst, seen by everyone who witnesses a nova.
   novaFx(x: number, y: number) {
     this.spawnExplosion(x, y);
+    // double shockwave: a tight white core ring + the wide nova front
+    this.ringFx(x, y, 0xffffff, 0.4, NOVA_RADIUS * 0.5, 0.35);
+    this.ringFx(x, y, 0x9fe8ff, 0.6, NOVA_RADIUS * 1.05, 0.55);
     this.soundManager.playNova();
+  }
+
+  // Cosmetic 3D-world FX delegates (tracers / shockwave rings). The world is
+  // private; combat.ts and the MP handlers talk to it through these.
+  tracerFx(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number,
+           color: number) {
+    this.world?.spawnTracer(x0, y0, z0, x1, y1, z1, color);
+  }
+  ringFx(x: number, y: number, color: number, r0: number, r1: number, life: number) {
+    this.world?.spawnRing(x, y, color, r0, r1, life);
+  }
+
+  // Brass casings ejecting sideways from shotgun / chaingun fire (pure local
+  // FX: gravity arcs them onto the ground where they settle and fade).
+  spawnCasings(x: number, y: number, angleDeg: number) {
+    const rad = angleDeg * PI / 180;
+    const rx = -Math.sin(rad), ry = Math.cos(rad); // right of facing
+    for (let i = 0; i < 3; i++) {
+      const p = new Particle();
+      const sp = 1.2 + Math.random() * 1.2;
+      p.x = x + Math.cos(rad) * 0.25;
+      p.y = y + Math.sin(rad) * 0.25;
+      p.z = 0.55;
+      p.dx = rx * sp + (Math.random() - 0.5) * 0.5;
+      p.dy = ry * sp + (Math.random() - 0.5) * 0.5;
+      p.dz = 1.4 + Math.random() * 1.0;
+      p.life = p.maxLife = 0.55 + Math.random() * 0.3;
+      p.size = 0.028;
+      p.r = 214; p.g = 168; p.b = 62;
+      this.particles.push(p);
+    }
   }
 
   // Blast shove: push the local player away from an explosion (physics only,

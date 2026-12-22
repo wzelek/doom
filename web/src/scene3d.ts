@@ -21,7 +21,7 @@ import {
   WALL_LAVA, WALL_METAL, WALL_GRATE, WALL_CRATE,
   TEX_WALL_BASE, TEX_FLOOR_BASE,
   ENEMY_SCALE, ENTITY_DYING, ENTITY_DEAD, ENTITY_WALKING, MAP_W, MAP_H,
-  DAY_LENGTH,
+  DAY_LENGTH, ENEMY_FROG,
 } from './types.js';
 import type { Player } from './player.js';
 import { Enemy, Projectile, Pickup, Particle } from './entities.js';
@@ -247,6 +247,9 @@ export class World3D {
   private readonly RAIN_BOX = 36;   // horizontal wrap box around the camera
   private readonly RAIN_H = 18;     // vertical wrap height
   private flashT = 0;
+  // ---- bullet-tracer + shockwave-ring pools (cosmetic combat FX) ----------
+  private tracers: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; t: number; life: number }[] = [];
+  private rings: { mesh: THREE.Mesh; mat: THREE.MeshBasicMaterial; t: number; life: number; r0: number; r1: number }[] = [];
   private nextFlashT = 10;
   private lastRenderT = -1;
   // Wind sway: one shared time uniform drives the instanced vegetation shader
@@ -395,6 +398,7 @@ export class World3D {
 
     this.buildWorld();
     this.buildVegetation();
+    this.buildFxPools();
     this.buildWeather();
     this.buildStars();
     this.buildFireflies();
@@ -1306,6 +1310,83 @@ export class World3D {
     if (firing) wm.flash.scale.setScalar(1.05 + 0.4 * Math.sin(time * 70));
   }
 
+  // ---- combat FX pools: bullet tracers + ground shockwave rings ----------
+  // Both are additive, depth-write-off meshes recycled from a fixed pool so
+  // the hottest fight never allocates: 16 tracers, 8 rings.
+  private buildFxPools() {
+    for (let i = 0; i < 16; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xffffff, transparent: true, opacity: 0, depthWrite: false,
+        blending: THREE.AdditiveBlending, fog: false,
+      });
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.025, 1), mat);
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      this.tracers.push({ mesh, mat, t: 0, life: 1 });
+    }
+    const ringGeo = new THREE.RingGeometry(0.82, 1, 28);
+    ringGeo.rotateX(-Math.PI / 2); // lie flat on the ground plane
+    for (let i = 0; i < 8; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xffffff, transparent: true, opacity: 0, depthWrite: false,
+        side: THREE.DoubleSide, blending: THREE.AdditiveBlending, fog: false,
+      });
+      const mesh = new THREE.Mesh(ringGeo, mat);
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      this.rings.push({ mesh, mat, t: 0, life: 1, r0: 0, r1: 1 });
+    }
+  }
+
+  // Bullet tracer: a thin additive streak from (x0,y0,z0) to (x1,y1,z1) that
+  // fades over ~0.08 s — sells hitscan speed and aim direction. Inputs are
+  // map-space (x, y) + height z, converted to the scene's (x, height, y).
+  spawnTracer(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number,
+              color: number) {
+    const tr = this.tracers.find(t => t.t <= 0) ?? this.tracers[0];
+    const ax = x0, ay = z0, az = y0;
+    const bx = x1, by = z1, bz = y1;
+    const len = Math.hypot(bx - ax, by - ay, bz - az) || 0.001;
+    tr.mesh.position.set((ax + bx) / 2, (ay + by) / 2, (az + bz) / 2);
+    tr.mesh.lookAt(bx, by, bz);
+    tr.mesh.scale.set(1, 1, len);
+    tr.mat.color.setHex(color);
+    tr.mat.opacity = 0.9;
+    tr.life = tr.t = 0.08;
+    tr.mesh.visible = true;
+  }
+
+  // Expanding shockwave ring on the ground (explosions, nova blasts).
+  spawnRing(x: number, y: number, color: number, r0: number, r1: number, life: number) {
+    const rg = this.rings.find(r => r.t <= 0) ?? this.rings[0];
+    rg.mesh.position.set(x, terrainH(x, y) + 0.06, y);
+    rg.mat.color.setHex(color);
+    rg.r0 = r0; rg.r1 = r1;
+    rg.life = rg.t = life;
+    rg.mesh.visible = true;
+  }
+
+  private updateFxPools(rdt: number) {
+    for (const tr of this.tracers) {
+      if (tr.t <= 0) continue;
+      tr.t -= rdt;
+      if (tr.t <= 0) { tr.mesh.visible = false; tr.mat.opacity = 0; continue; }
+      tr.mat.opacity = 0.9 * (tr.t / tr.life);
+    }
+    for (const rg of this.rings) {
+      if (rg.t <= 0) continue;
+      rg.t -= rdt;
+      if (rg.t <= 0) { rg.mesh.visible = false; rg.mat.opacity = 0; continue; }
+      const prog = 1 - rg.t / rg.life;
+      const ease = 1 - (1 - prog) * (1 - prog); // fast out, soft settle
+      const r = rg.r0 + (rg.r1 - rg.r0) * ease;
+      rg.mesh.scale.set(r, 1, r);
+      rg.mat.opacity = 0.75 * (1 - prog);
+    }
+  }
+
   // Campaign reach-goal beacon: a tall translucent light column, a ground
   // ring scaled to the goal radius and a floating gem. Additive blending
   // lets the bloom pass pick it up from across the map.
@@ -1443,6 +1524,18 @@ export class World3D {
       } else {
         this.enemyDieT[i] = -1;
       }
+      if (!dying && e.windupTimer > 0) {
+        // attack telegraph: coil forward and tuck in (the orange tint below
+        // sells the same moment from further away)
+        pitch += 0.16;
+        breathe *= 0.96;
+      }
+      if (!dying && e.type === ENEMY_FROG && walking) {
+        // springy double-time hop instead of the generic waddle
+        bob = Math.abs(Math.sin(e.animPhase * 2)) * 0.10;
+        rig.legL.rotation.x = -0.25 + swing * 0.45;
+        rig.legR.rotation.x = -0.25 - swing * 0.45;
+      }
       rig.group.position.y = g0 + bob;
       rig.group.rotation.z = roll;
       rig.group.rotation.x = pitch;
@@ -1576,6 +1669,7 @@ export class World3D {
     geo.setDrawRange(0, n);
     (geo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
     (geo.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
+    this.updateFxPools(rdt);
 
     // animated atmosphere: scrolling lava + pulsing glow + flickering lava
     // lights, drifting clouds

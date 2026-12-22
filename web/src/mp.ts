@@ -14,7 +14,7 @@ import {
   MODE_DM, MODE_SURVIVAL, MODE_COOP, MODE_NAMES, MAX_ENEMIES, FRAG_LIMIT,
   MAX_PLAYERS, MAP_W, MAP_H,
   DM_RESPAWN_DELAY, COOP_RESPAWN_DELAY, WEAPON_FIRE_RATE,
-  WEAPON_ROCKET_LAUNCHER, WEAPON_PLASMA, HITSCAN_PARAMS, PI,
+  WEAPON_ROCKET_LAUNCHER, WEAPON_PLASMA, HITSCAN_PARAMS, PI, TRACER_COLORS,
 } from './types.js';
 import { PLAYER_START, rayHit } from './map.js';
 import { Projectile } from './entities.js';
@@ -365,8 +365,14 @@ export function mpClientHandle(g: Game, msg: any) {
               Number.isFinite(msg.y) && Number.isFinite(msg.a)) {
             const rad = (msg.a as number) * PI / 180;
             const dx = Math.cos(rad), dy = Math.sin(rad);
-            const hit = rayHit(msg.x, msg.y, dx, dy, HITSCAN_PARAMS[msg.w][1]);
+            const hp = HITSCAN_PARAMS[msg.w];
+            const hit = rayHit(msg.x, msg.y, dx, dy, hp[1]);
+            const ex = hit ? hit.x : msg.x + dx * hp[1] * 0.85;
+            const ey = hit ? hit.y : msg.y + dy * hp[1] * 0.85;
             if (hit) g.spawnImpactFx(hit.x, hit.y, 0.5, hit.mat, dx, dy);
+            if (hp[1] >= 5)
+              g.tracerFx(msg.x + dx * 0.4, msg.y + dy * 0.4, 0.5, ex, ey, 0.45,
+                TRACER_COLORS[msg.w] ?? 0xffe9a8);
           }
         }
         break;

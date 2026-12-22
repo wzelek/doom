@@ -267,6 +267,12 @@ export const ENEMY_STATS: Record<number, number[]> = {
 
 export const WEAPON_NAMES = ['FIST', 'PISTOL', 'SHOTGUN', 'CHAINGUN', 'ROCKET', 'PLASMA', 'BFG'];
 
+// Bullet-tracer tint per weapon (additive streaks; index = weapon type).
+// Fist has no tracer (melee); the rest read as hot metal / energy.
+export const TRACER_COLORS = [
+  0xffffff, 0xffe9a8, 0xffc070, 0xffd060, 0xff9050, 0x70c8ff, 0x80ff90,
+];
+
 // Hitscan tuning per weapon: [half-angle deg, range, damage]. Combat module.
 export const HITSCAN_PARAMS: Record<number, [number, number, number]> = {
   [WEAPON_FIST]: [6, 2.6, WEAPON_DAMAGE[WEAPON_FIST]],

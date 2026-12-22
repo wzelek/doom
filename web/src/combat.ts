@@ -12,6 +12,7 @@ import { rayHit } from './map.js';
 import {
   PI, MODE_DM, ENTITY_DEAD, ENTITY_DYING,
   WEAPON_FIRE_RATE, WEAPON_BFG, WEAPON_ROCKET_LAUNCHER, HITSCAN_PARAMS,
+  WEAPON_SHOTGUN, WEAPON_CHAINGUN, TRACER_COLORS,
 } from './types.js';
 
 export function shoot(g: Game) {
@@ -35,11 +36,19 @@ export function shoot(g: Game) {
       const dx = Math.cos(rad), dy = Math.sin(rad);
       const hit = rayHit(g.player.x, g.player.y, dx, dy, hp[1]);
       if (hit) g.spawnImpactFx(hit.x, hit.y, 0.5, hit.mat, dx, dy);
+      const ex = hit ? hit.x : g.player.x + dx * hp[1] * 0.85;
+      const ey = hit ? hit.y : g.player.y + dy * hp[1] * 0.85;
+      g.tracerFx?.(g.player.x + dx * 0.4, g.player.y + dy * 0.4, 0.5, ex, ey, 0.45,
+        TRACER_COLORS[wp] ?? 0xffe9a8);
     }
+    if (wp === WEAPON_SHOTGUN || wp === WEAPON_CHAINGUN)
+      g.spawnCasings?.(g.player.x, g.player.y, g.player.angle);
   } else {
     const p = g.player;
     fireWeapon(g, wp, g.myId, p.x, p.y, p.angle);
     if (wp === WEAPON_BFG) { g.shakeTimer = 0.25; g.shakeMag = 2.0; }
+    if (wp === WEAPON_SHOTGUN || wp === WEAPON_CHAINGUN)
+      g.spawnCasings?.(p.x, p.y, p.angle);
     // x/y/a ride along so receiving peers can draw the same impact FX
     if (g.mpActive)
       g.net!.send({ t: 'shotfx', by: g.myId, w: wp,
@@ -71,7 +80,8 @@ export function fireWeapon(g: Game, wp: number, shooterId: number,
                            ox: number, oy: number, angleDeg: number) {
   const hp = HITSCAN_PARAMS[wp];
   if (hp) {
-    hitscanFrom(g, ox, oy, angleDeg, hp[0], hp[1], hp[2], shooterId);
+    hitscanFrom(g, ox, oy, angleDeg, hp[0], hp[1], hp[2], shooterId,
+      TRACER_COLORS[wp] ?? 0xffe9a8);
     return;
   }
   const rad = angleDeg * PI / 180;
@@ -89,7 +99,7 @@ export function fireWeapon(g: Game, wp: number, shooterId: number,
 // players. Broadcasts damage events in multiplayer.
 export function hitscanFrom(g: Game, ox: number, oy: number, angleDeg: number,
                             halfAngleDeg: number, range: number, damage: number,
-                            shooterId: number) {
+                            shooterId: number, tracerColor = 0xffe9a8) {
   const rad = angleDeg * PI / 180;
   const cosA = Math.cos(rad), sinA = Math.sin(rad);
   const local = shooterId === g.myId;
@@ -110,6 +120,10 @@ export function hitscanFrom(g: Game, ox: number, oy: number, angleDeg: number,
       bestD = edist; bestI = i;
     }
   }
+  const dx = Math.cos(rad), dy = Math.sin(rad);
+  // stop point for the tracer: nearest critter, else the geometry the ray
+  // touches, else a point short of max range (shot into open sky)
+  let endX = ox + dx * range * 0.85, endY = oy + dy * range * 0.85;
   if (bestI >= 0) {
     const e = g.enemies[bestI];
     applyEnemyDamage(g, bestI, damage, shooterId, ox, oy);
@@ -119,16 +133,21 @@ export function hitscanFrom(g: Game, ox: number, oy: number, angleDeg: number,
       g.soundManager.playHit();
     }
     g.spawnBlood(e.x, e.y, 6);
-  }
-  if (bestI < 0) {
+    endX = e.x; endY = e.y;
+  } else {
     // Missed everything: the shot dies on whatever geometry it touched —
     // material-flavoured impact FX at the exact stop point. Runs on the
     // simulating side (SP / host) and the shooter's own client prediction.
-    const rad = angleDeg * PI / 180;
-    const dx = Math.cos(rad), dy = Math.sin(rad);
     const hit = rayHit(ox, oy, dx, dy, range);
-    if (hit) g.spawnImpactFx(hit.x, hit.y, 0.5, hit.mat, dx, dy);
+    if (hit) {
+      endX = hit.x; endY = hit.y;
+      g.spawnImpactFx(hit.x, hit.y, 0.5, hit.mat, dx, dy);
+    }
   }
+  // bullet tracer from the muzzle to the stop point (the fist's jab is too
+  // short to read as a streak — range gates it, not the cone angle)
+  if (range >= 5)
+    g.tracerFx?.(ox + dx * 0.4, oy + dy * 0.4, 0.5, endX, endY, 0.45, tracerColor);
   // deathmatch: players in the cone take the hit too (host-authoritative;
   // victims learn about it through phit / dmkill events)
   if (g.mpActive && g.mpMode === MODE_DM) {
@@ -170,6 +189,7 @@ export function sendEnemyDmg(g: Game, idx: number, byId: number) {
 export function explodeRocket(g: Game, x: number, y: number, byId: number) {
   g.soundManager.playExplosionAt(x, y);
   g.spawnExplosion(x, y);
+  g.ringFx?.(x, y, 0xffa050, 0.4, 2.4, 0.35); // ground shockwave
   g.shakeTimer = 0.3; g.shakeMag = 3.0;
   if (g.mpActive) g.net!.send({ t: 'boom', x, y });
   for (let i = 0; i < g.enemies.length; i++) {
