@@ -578,6 +578,15 @@ function placeProps(g: Grid) {
     for (let dy = -spacing; dy <= spacing; dy++)
       for (let dx = -spacing; dx <= spacing; dx++)
         if (occupied[(y + dy) * MAP_W + (x + dx)]) return false;
+    // Solid trunks keep a wall-free Chebyshev-1 ring: a trunk touching a wall
+    // cell (even diagonally) pinches the corridor to ~0.3 — the eye sees
+    // through the gap (sightFree grazes the bark circle) but the 0.3-radius
+    // body needs 0.5 from the trunk centre AND 0.3 from the wall face, which
+    // cannot both hold. Two cells of clearance keep every visible gap walkable.
+    if (solid)
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++)
+          if (g[y + dy][x + dx] !== 0) return false;
     return true;
   };
 
@@ -912,6 +921,19 @@ export function validateWorld(): string[] {
   check('enemy spawn', ENEMY_SPAWNS);
   check('pickup spawn', PICKUP_SPAWNS);
   check('respawn point', RESPAWN_POINTS);
+  // Trunk-ring invariant (the "tree vs fence" pinch): a solid trunk touching
+  // a wall cell — even diagonally — leaves a ~0.3 corridor that the eye sees
+  // through but the 0.3-radius body cannot fit. Placement keeps a wall-free
+  // Chebyshev-1 ring; this assert guards the guarantee.
+  for (let y = 0; y < MAP_H; y++) for (let x = 0; x < MAP_W; x++) {
+    if (PROP_SOLID[y * MAP_W + x] !== 1) continue;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= MAP_W || ny >= MAP_H) continue;
+      if (WALL_MAP[ny][nx] > 0)
+        issues.push(`trunk (${x},${y}) touches wall (${nx},${ny}) — body pinch`);
+    }
+  }
   return issues;
 }
 

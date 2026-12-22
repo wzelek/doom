@@ -168,7 +168,10 @@ mode), `vote`, `nova`/`novafx`, `dmkill`, `dmwin`, `gameover`, `full`,
   auto-enter on game start); `fullscreenchange` re-runs `applyAspect`.
 - Tree-trunk collision hugs the visible bark (`map.bodyFree`: walls by cell,
   trunks by a `TRUNK_R=0.2` circle around the cell centre) — no more getting
-  stuck on invisible air around thin trunks.
+  stuck on invisible air around thin trunks. Solid trunks also keep a
+  wall-free Chebyshev-1 ring at placement: a trunk touching a hedge/crate
+  (even diagonally) used to pinch the corridor to ~0.3 — visible to the eye
+  but too narrow for the body; `validateWorld` now asserts the invariant.
 - MP robustness: per-peer message rate limit (45/s), position plausibility
   (sprint + latency window, stamp advances only on accept — no lockout),
   wall-clip rejection on claimed positions (token-radius `bodyFree` at the
