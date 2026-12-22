@@ -335,6 +335,38 @@ export class SoundManager {
     this.playTone(400, 0.08, 15, 'square');
   }
 
+  // Bullet impact on an obstacle, flavoured by the material code shared with
+  // map.rayHit / Game.spawnImpactFx: metal pings, stone/brick thuds, wood
+  // cracks, foliage rustles, lava sizzles, plasma whines. Positional + quiet:
+  // it sits under the gunshot, never over it.
+  playImpact(mat: number, x: number, y: number) {
+    const sp = this.spatial(x, y, 22);
+    switch (mat) {
+      case 2: // metal
+        this.playNoise(0.05, 45, sp, 0.5);
+        this.playTone(2100, 0.05, 20, 'square', sp);
+        break;
+      case 7: // plasma energy (caller-side code; not produced by rayHit)
+        this.playTone(880, 0.09, 14, 'sine', sp);
+        this.playNoise(0.05, 30, sp, 0.3);
+        break;
+      case 4: // lava
+        this.playNoise(0.12, 14, sp, 0.45);
+        break;
+      case 1: case 3: case 6: // brick / wood / dirt
+        this.playNoise(0.07, 30, sp, 0.45);
+        this.playTone(140, 0.06, 18, 'sine', sp);
+        break;
+      case 5: // foliage
+        this.playNoise(0.08, 24, sp, 0.3);
+        break;
+      default: // stone
+        this.playNoise(0.06, 32, sp, 0.4);
+        this.playTone(110, 0.05, 20, 'sine', sp);
+        break;
+    }
+  }
+
   playEnemyDeath() {
     this.playTone(150, 0.3, 5, 'sawtooth');
     this.playNoise(0.2, 6);

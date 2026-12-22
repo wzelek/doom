@@ -238,6 +238,11 @@ export class Projectile {
   speed = 8; damage = 10;
   lifetime = 3; active = false;
   owner = 0; type = 0;
+  // wall-impact bookkeeping (drives the impact-FX burst): impHit marks "died
+  // on geometry this tick" (vs. lifetime expiry) and impX/impY hold the
+  // blocked sample point, i.e. where the shot visually stopped.
+  impHit = false;
+  impX = 0; impY = 0;
 
   update(dt: number) {
     if (!this.active) return;
@@ -250,7 +255,10 @@ export class Projectile {
     // z = 0.4 = flight height: shots pass over mounds / brambles / logs and
     // die on boulders and walls, matching what the eye sees.
     if (!bodyFreeAt(nx, ny, 0.08, 0.4)) {
-      this.active = false; return;
+      this.active = false;
+      this.impHit = true;
+      this.impX = nx; this.impY = ny;
+      return;
     }
     this.x = nx; this.y = ny;
   }

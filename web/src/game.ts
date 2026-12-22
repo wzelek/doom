@@ -15,7 +15,7 @@ import { RENDER_W, RENDER_H, PI, MAP_W, MAP_H, MAX_ENEMIES, MAX_PLAYERS, MOUSE_S
 import { Player } from './player.js';
 import { Enemy, Projectile, Pickup, Particle, separateEnemies } from './entities.js';
 import { Map, WALL_MAP, PLAYER_START, ENEMY_SPAWNS,
-  PICKUP_SPAWNS, RESPAWN_POINTS, solidAt, zoneAt, lavaAt } from './map.js';
+  PICKUP_SPAWNS, RESPAWN_POINTS, solidAt, zoneAt, lavaAt, PROPS } from './map.js';
 import { World3D, RemoteSprite } from './scene3d.js';
 import { Renderer } from './renderer.js';
 import { SoundManager } from './sound.js';
@@ -641,6 +641,110 @@ export class Game {
       p.r = r; p.g = g; p.b = b;
       this.particles.push(p);
     }
+  }
+
+  // Bullet impact on an obstacle (walls / trunks / boulders / logs / mounds /
+  // brambles): a material-flavoured burst — sparks for metal, chips for stone
+  // and wood, embers for lava, leaves for hedges — plus a bright flash and a
+  // positional tick. (dirX, dirY) is the incoming ray direction; debris flies
+  // back along it. Nearby flowers scatter petals and trees shed leaves. Pure
+  // local FX (no sim state), so every peer runs its own copy.
+  spawnImpactFx(x: number, y: number, z: number, mat: number,
+                dirX: number, dirY: number) {
+    const cl = (v: number) => Math.min(255, v);
+    const burst = (n: number, col: () => [number, number, number],
+                   spd: number, life: number, size: number) => {
+      for (let i = 0; i < n; i++) {
+        const p = new Particle();
+        const a = Math.random() * 2 * PI;
+        const sp = spd * (0.5 + Math.random());
+        p.x = x; p.y = y; p.z = z;
+        p.dx = -dirX * sp * 0.7 + Math.cos(a) * sp * 0.55;
+        p.dy = -dirY * sp * 0.7 + Math.sin(a) * sp * 0.55;
+        p.dz = 0.5 + Math.random() * 1.3;
+        p.life = p.maxLife = life * (0.7 + Math.random() * 0.6);
+        p.size = size * (0.7 + Math.random() * 0.6);
+        const c = col();
+        p.r = cl(c[0]); p.g = cl(c[1]); p.b = cl(c[2]);
+        this.particles.push(p);
+      }
+    };
+    switch (mat) {
+      case 2: // metal: bright fast sparks (bloom picks them up) + chips
+        burst(8, () => [255, 170 + Math.random() * 70, 60 + Math.random() * 80], 2.6, 0.28, 0.03);
+        burst(3, () => [150, 155, 165], 1.4, 0.4, 0.04);
+        break;
+      case 7: // plasma energy: blue-white sparks
+        burst(8, () => [120 + Math.random() * 90, 200 + Math.random() * 55, 255], 2.4, 0.3, 0.032);
+        break;
+      case 4: // lava: sizzling embers
+        burst(8, () => [255, 110 + Math.random() * 100, 30 + Math.random() * 50], 1.8, 0.45, 0.035);
+        break;
+      case 1: // brick: red-brown chips + dust
+        burst(6, () => [150 + Math.random() * 45, 80 + Math.random() * 30, 55 + Math.random() * 20], 1.7, 0.45, 0.04);
+        burst(4, () => [145, 122, 100], 0.9, 0.5, 0.05);
+        break;
+      case 3: // wood: splinters
+        burst(6, () => [130 + Math.random() * 55, 90 + Math.random() * 30, 45 + Math.random() * 20], 1.8, 0.45, 0.04);
+        burst(3, () => [110, 85, 55], 0.9, 0.5, 0.05);
+        break;
+      case 5: // foliage: leaf bits
+        burst(7, () => [80 + Math.random() * 60, 150 + Math.random() * 60, 50 + Math.random() * 30], 1.3, 0.55, 0.04);
+        break;
+      case 6: // dirt: soil + grass bits
+        burst(5, () => [110 + Math.random() * 30, 85 + Math.random() * 25, 55 + Math.random() * 20], 1.4, 0.45, 0.04);
+        burst(3, () => [90, 130, 60], 1.1, 0.5, 0.035);
+        break;
+      default: // stone: grey chips + dust
+        burst(6, () => [140 + Math.random() * 50, 140 + Math.random() * 50, 145 + Math.random() * 50], 1.7, 0.45, 0.04);
+        burst(4, () => [120, 120, 125], 0.9, 0.5, 0.05);
+        break;
+    }
+    // impact flash: one bright, very short-lived particle at the hit point
+    const f = new Particle();
+    f.x = x; f.y = y; f.z = z;
+    f.dx = f.dy = f.dz = 0;
+    f.life = f.maxLife = 0.07;
+    f.size = 0.14;
+    if (mat === 2 || mat === 7) { f.r = 255; f.g = 240; f.b = 170; }
+    else if (mat === 4) { f.r = 255; f.g = 170; f.b = 60; }
+    else { f.r = 255; f.g = 225; f.b = 180; }
+    this.particles.push(f);
+    // nearby flowers scatter petals; nearby trees shed a few leaves
+    const PETALS: [number, number, number][] = [
+      [235, 90, 77], [242, 209, 77], [235, 235, 242], [179, 115, 230],
+    ];
+    let petals = 0, leaves = 0;
+    for (const pr of PROPS) {
+      const dd = (pr.x - x) * (pr.x - x) + (pr.y - y) * (pr.y - y);
+      if (pr.type === 4 && dd < 1.4 && petals < 5) {
+        petals++;
+        const p = new Particle();
+        const c = PETALS[(Math.random() * PETALS.length) | 0];
+        const a = Math.random() * 2 * PI;
+        p.x = pr.x; p.y = pr.y; p.z = 0.22;
+        p.dx = Math.cos(a) * 0.7; p.dy = Math.sin(a) * 0.7;
+        p.dz = 0.7 + Math.random() * 0.5;
+        p.life = p.maxLife = 0.5 + Math.random() * 0.3;
+        p.size = 0.03;
+        p.r = c[0]; p.g = c[1]; p.b = c[2];
+        this.particles.push(p);
+      } else if ((pr.type === 0 || pr.type === 1) && dd < 1.6 && leaves < 4) {
+        leaves++;
+        const p = new Particle();
+        const a = Math.random() * 2 * PI;
+        p.x = pr.x + Math.cos(a) * 0.2; p.y = pr.y + Math.sin(a) * 0.2;
+        p.z = 0.9 + Math.random() * 0.4;
+        p.dx = Math.cos(a) * 0.25; p.dy = Math.sin(a) * 0.25;
+        p.dz = 0.1;
+        p.life = p.maxLife = 0.7 + Math.random() * 0.4;
+        p.size = 0.035;
+        p.r = 90 + Math.random() * 50; p.g = 150 + Math.random() * 50; p.b = 55;
+        this.particles.push(p);
+      }
+      if (petals >= 5 && leaves >= 4) break;
+    }
+    this.soundManager.playImpact(mat, x, y);
   }
 
   // Cute critters do not just fall over: they POP — a fountain of blood plus
@@ -1275,6 +1379,15 @@ export class Game {
       // Rocket that vanished (wall/lifetime) explodes with splash
       if (wasActive && !p.active && p.type === 0 && p.owner > 0)
         explodeRocket(this, p.x, p.y, p.owner);
+      else if (wasActive && !p.active && p.impHit) {
+        // Plasma bolt / enemy fireball died on geometry: impact sparks at the
+        // blocked point. Only the simulating side (SP / host) spawns; the host
+        // relays 'impfx' so every peer sees the shot stick to the wall.
+        const m = p.type === 1 ? 7 : 4;
+        this.spawnImpactFx(p.impX, p.impY, 0.4, m, p.dx, p.dy);
+        if (this.mpActive && this.mpHost)
+          this.net!.send({ t: 'impfx', x: +p.impX.toFixed(2), y: +p.impY.toFixed(2), m }, -1);
+      }
       // Enemy fireballs hit any living player (host: local + remote)
       if (p.active && p.owner === 0) {
         for (const tgt of this.aliveTargets()) {

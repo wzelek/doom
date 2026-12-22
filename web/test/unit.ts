@@ -10,7 +10,7 @@ import {
 } from '../src/types.js';
 import {
   PROPS, PROP_SOLID, PICKUP_SPAWNS, ENEMY_SPAWNS, RESPAWN_POINTS,
-  PLAYER_START, solidAt, bodyFree, zoneAt, WALL_MAP,
+  PLAYER_START, solidAt, bodyFree, zoneAt, WALL_MAP, rayHit,
   ZONE_FORTRESS, ZONE_LAVA, ZONE_FOREST, ZONE_INDUSTRIAL, ZONE_PLAZA,
   BLOBS, distToBlob, terrainH, H_AMP, LAVA_POOLS, lavaAt,
 } from '../src/map.js';
@@ -775,6 +775,41 @@ ok('RES_STEPS descend within (0,1]',
   hitscanFrom(g, 0, 0, 0, 10, 20, 20, 1);
   ok('hitscan stops at the nearest enemy',
     e1.health === 10 && e2.health === 30);
+}
+
+// ---- bullet-ray impact queries (map.rayHit) ----------------------------------
+{
+  // the world is enclosed by walls: every ray from a validated walkable
+  // anchor must land on something well inside the 120-unit search radius
+  let allHit = true, matsOk = true;
+  for (const [gx, gy] of RESPAWN_POINTS) {
+    for (let k = 0; k < 8 && allHit; k++) {
+      const a = k * Math.PI / 4;
+      const h = rayHit(gx + 0.5, gy + 0.5, Math.cos(a), Math.sin(a), 120);
+      if (!h) { allHit = false; break; }
+      if (!(h.mat >= 0 && h.mat <= 7) || !Number.isFinite(h.x) || !Number.isFinite(h.y))
+        matsOk = false;
+    }
+  }
+  ok('map: every ray from a respawn anchor lands inside the world', allHit);
+  ok('map: rayHit material codes and points stay sane', matsOk);
+  // anchors are walkable with a 0.3 body radius, so a short ray cannot hit
+  // anything: null = the shot would fly on (no impact FX)
+  ok('map: rayHit returns null in clear space',
+    rayHit(PLAYER_START.x, PLAYER_START.y, 1, 0, 0.2) === null);
+  // aim at a known solid neighbour cell: the hit must land right at the
+  // boundary (~0.5-0.8 out), proving the ray reads real geometry
+  let aimOk = false;
+  for (let gy = 1; gy < MAP_H - 1 && !aimOk; gy++) {
+    for (let gx = 1; gx < MAP_W - 1 && !aimOk; gx++) {
+      if (solidAt(gx + 1, gy) && !solidAt(gx, gy) && !solidAt(gx - 1, gy)) {
+        const h = rayHit(gx + 0.5, gy + 0.5, 1, 0, 4);
+        const d = h ? h.x - (gx + 0.5) : -1;
+        aimOk = d >= 0.2 && d <= 1.6;
+      }
+    }
+  }
+  ok('map: rayHit lands on the adjacent solid cell', aimOk);
 }
 
 if (failures > 0) {

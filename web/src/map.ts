@@ -422,6 +422,7 @@ export interface Blob {
   x2: number; y2: number; // capsule end (circles repeat the centre)
   r: number;
   h: number;              // top height: bodies jumping above it hop over
+  mat?: number;           // source prop type (5 boulder / 6 mound / 7 log / 8 bramble)
 }
 export const BLOBS: Blob[] = [];
 
@@ -465,6 +466,52 @@ function buildBlobIndex() {
     // so indexing cells within b.r + 1.2 of the shape covers every query.
     for (const c of blobFootprint(b, 1.2)) blobCells[c].push(i);
   });
+}
+
+// ---- bullet-ray queries (impact FX) -----------------------------------------
+// Material codes shared with Game.spawnImpactFx:
+// 0 stone, 1 brick, 2 metal, 3 wood, 4 lava, 5 foliage, 6 dirt.
+const WALL_MAT: Record<number, number> = {
+  1: 0, 5: 0, 8: 0, 9: 0, 10: 0, 13: 0,  // stone / concrete / corners / tall / block
+  2: 1,                                    // brick
+  3: 2, 6: 2,                              // metal / grate
+  4: 3, 7: 3, 12: 3, 14: 3,                // wood / door / crate / barricade
+  11: 4,                                   // lava
+  15: 5,                                   // hedge
+};
+const BLOB_MAT: Record<number, number> = { 5: 0, 6: 6, 7: 3, 8: 5 };
+
+// First solid thing along a 2D ray: walls by cell, trunks by their bark
+// circle, organic blobs by shape — the same geometry the bullets die on, so
+// impact sparks always land exactly where the shot stops. Steps are 0.12
+// world units (a fast plasma bolt cannot skip a thin trunk between samples).
+// Out of bounds = the ray flew over the map edge: no impact. dirX/dirY must
+// be normalized.
+export function rayHit(ox: number, oy: number, dirX: number, dirY: number,
+                       maxDist: number): { x: number; y: number; mat: number } | null {
+  const step = 0.12;
+  const n = Math.min(500, Math.ceil(maxDist / step));
+  for (let i = 1; i <= n; i++) {
+    const d = i * step;
+    const x = ox + dirX * d, y = oy + dirY * d;
+    const gx = Math.floor(x), gy = Math.floor(y);
+    if (gx < 0 || gy < 0 || gx >= MAP_W || gy >= MAP_H) return null;
+    const w = WALL_MAP[gy][gx];
+    if (w > 0) return { x, y, mat: WALL_MAT[w] ?? 0 };
+    if (PROP_SOLID[gy * MAP_W + gx] === 1) {
+      const tx = x - (gx + 0.5), ty = y - (gy + 0.5);
+      if (tx * tx + ty * ty < TRUNK_R * TRUNK_R) return { x, y, mat: 3 };
+    }
+    const list = blobCells[gy * MAP_W + gx];
+    blobStampTick++;
+    for (const bi of list) {
+      if (blobStamp[bi] === blobStampTick) continue;
+      blobStamp[bi] = blobStampTick;
+      const b = BLOBS[bi];
+      if (distToBlob(x, y, b) <= b.r) return { x, y, mat: BLOB_MAT[b.mat ?? 5] ?? 0 };
+    }
+  }
+  return null;
 }
 
 // ---- districts (ambient audio + minimap hints) --------------------------------
@@ -643,7 +690,7 @@ function placeOrganicSolids(g: Grid) {
       for (const b of blobs) cells.push(...blobFootprint(b));
       if (!keepsConnected(cells)) continue;
       PROPS.push({ x, y, type, v, s, r: rot });
-      for (const b of blobs) BLOBS.push(b);
+      for (const b of blobs) { b.mat = type; BLOBS.push(b); }
       for (const c of cells) occupied[c] = 1;
       placed++;
     }

@@ -957,8 +957,8 @@ export class World3D {
     }
 
     // rocks: dodecahedron slabs, grey variation, random yaw
-    const rockMat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0.02, flatShading: true });
-    const rockMesh = instanced(new THREE.DodecahedronGeometry(0.3, 0), rockMat, rocks.length);
+    const rockMat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness:0.02, flatShading: true });
+    const rockMesh = instanced(new THREE.DodecahedronGeometry(0.32, 1), rockMat, rocks.length);
     if (rockMesh) {
       rocks.forEach((p, i) => {
         dummy.position.set(p.x, 0.14 * p.s + terrainH(p.x, p.y), p.y);
@@ -1012,7 +1012,7 @@ export class World3D {
     const brambles = PROPS.filter(p => p.type === 8);
 
     const boulderMat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0.02, flatShading: true });
-    const boulderMesh = instanced(new THREE.IcosahedronGeometry(0.34, 0), boulderMat, boulders.length);
+    const boulderMesh = instanced(new THREE.IcosahedronGeometry(0.34, 1), boulderMat, boulders.length);
     if (boulderMesh) {
       boulders.forEach((p, i) => {
         dummy.position.set(p.x, 0.2 * p.s + terrainH(p.x, p.y), p.y);

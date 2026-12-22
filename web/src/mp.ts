@@ -14,9 +14,9 @@ import {
   MODE_DM, MODE_SURVIVAL, MODE_COOP, MODE_NAMES, MAX_ENEMIES, FRAG_LIMIT,
   MAX_PLAYERS, MAP_W, MAP_H,
   DM_RESPAWN_DELAY, COOP_RESPAWN_DELAY, WEAPON_FIRE_RATE,
-  WEAPON_ROCKET_LAUNCHER, WEAPON_PLASMA,
+  WEAPON_ROCKET_LAUNCHER, WEAPON_PLASMA, HITSCAN_PARAMS, PI,
 } from './types.js';
-import { PLAYER_START } from './map.js';
+import { PLAYER_START, rayHit } from './map.js';
 import { Projectile } from './entities.js';
 import { blastShove } from './combat.js';
 const MODE_KEY = ['mode.coop', 'mode.survival', 'mode.dm'];
@@ -232,7 +232,8 @@ export function mpHostHandle(g: Game, id: number, msg: any) {
         if (now - (g.mpLastShot[id] ?? 0) < minMs) break;
         g.mpLastShot[id] = now;
         fireWeapon(g, w, id, msg.x, msg.y, msg.a);
-        g.net!.send({ t: 'shotfx', by: id, w }, -1);
+        // relay with the origin so peers can draw the same wall impact
+        g.net!.send({ t: 'shotfx', by: id, w, x: msg.x, y: msg.y, a: msg.a }, -1);
         break;
       }
       case 'proj': {
@@ -358,7 +359,26 @@ export function mpClientHandle(g: Game, msg: any) {
           const sh = g.remotes.find(r => r.id === msg.by);
           if (sh) g.soundManager.playShootAt(msg.w, sh.x, sh.y);
           else g.soundManager.playShoot(msg.w);
+          // hitscan weapon with a known origin/angle: reproduce the shooter's
+          // wall impact locally (cosmetic only — damage rides dmg/dmkill)
+          if (HITSCAN_PARAMS[msg.w] && Number.isFinite(msg.x) &&
+              Number.isFinite(msg.y) && Number.isFinite(msg.a)) {
+            const rad = (msg.a as number) * PI / 180;
+            const dx = Math.cos(rad), dy = Math.sin(rad);
+            const hit = rayHit(msg.x, msg.y, dx, dy, HITSCAN_PARAMS[msg.w][1]);
+            if (hit) g.spawnImpactFx(hit.x, hit.y, 0.5, hit.mat, dx, dy);
+          }
         }
+        break;
+      }
+      case 'impfx': {
+        // projectile impact relayed by the host (plasma / fireball sparks):
+        // validate the point, then burst it with the host's material code
+        if (!Number.isFinite(msg.x) || !Number.isFinite(msg.y)) break;
+        if (msg.x < 0 || msg.x >= MAP_W || msg.y < 0 || msg.y >= MAP_H) break;
+        const m = typeof msg.m === 'number' && Number.isFinite(msg.m)
+          ? Math.max(0, Math.min(7, msg.m | 0)) : 4;
+        g.spawnImpactFx(msg.x, msg.y, 0.4, m, 0, 0);
         break;
       }
       case 'pkup': {

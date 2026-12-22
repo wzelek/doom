@@ -8,6 +8,7 @@ import { Player } from './player.js';
 import { Projectile, type Enemy } from './entities.js';
 import { dropLoot } from './directors.js';
 import { storyOnEnemyKilled } from './story.js';
+import { rayHit } from './map.js';
 import {
   PI, MODE_DM, ENTITY_DEAD, ENTITY_DYING,
   WEAPON_FIRE_RATE, WEAPON_BFG, WEAPON_ROCKET_LAUNCHER, HITSCAN_PARAMS,
@@ -25,11 +26,24 @@ export function shoot(g: Game) {
   if (g.mpActive && !g.mpHost) {
     // MP client: the host is authoritative — send the shot, run FX locally
     mpSendShot(g, wp);
+    // Hitscan-miss prediction: the host decides damage, but the shooter still
+    // sees their own shot die on the wall in front of them (impact FX are
+    // local cosmetics; the relayed shotfx covers everyone else).
+    const hp = HITSCAN_PARAMS[wp];
+    if (hp) {
+      const rad = g.player.angle * PI / 180;
+      const dx = Math.cos(rad), dy = Math.sin(rad);
+      const hit = rayHit(g.player.x, g.player.y, dx, dy, hp[1]);
+      if (hit) g.spawnImpactFx(hit.x, hit.y, 0.5, hit.mat, dx, dy);
+    }
   } else {
     const p = g.player;
     fireWeapon(g, wp, g.myId, p.x, p.y, p.angle);
     if (wp === WEAPON_BFG) { g.shakeTimer = 0.25; g.shakeMag = 2.0; }
-    if (g.mpActive) g.net!.send({ t: 'shotfx', by: g.myId, w: wp });
+    // x/y/a ride along so receiving peers can draw the same impact FX
+    if (g.mpActive)
+      g.net!.send({ t: 'shotfx', by: g.myId, w: wp,
+        x: +p.x.toFixed(2), y: +p.y.toFixed(2), a: +p.angle.toFixed(1) });
   }
   g.soundManager.playShoot(wp);
   g.player.weaponFrame = 1;
@@ -105,6 +119,15 @@ export function hitscanFrom(g: Game, ox: number, oy: number, angleDeg: number,
       g.soundManager.playHit();
     }
     g.spawnBlood(e.x, e.y, 6);
+  }
+  if (bestI < 0) {
+    // Missed everything: the shot dies on whatever geometry it touched —
+    // material-flavoured impact FX at the exact stop point. Runs on the
+    // simulating side (SP / host) and the shooter's own client prediction.
+    const rad = angleDeg * PI / 180;
+    const dx = Math.cos(rad), dy = Math.sin(rad);
+    const hit = rayHit(ox, oy, dx, dy, range);
+    if (hit) g.spawnImpactFx(hit.x, hit.y, 0.5, hit.mat, dx, dy);
   }
   // deathmatch: players in the cone take the hit too (host-authoritative;
   // victims learn about it through phit / dmkill events)
