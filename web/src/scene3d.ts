@@ -32,6 +32,10 @@ import {
   CharRig, buildCritter, buildMarine, getCritterGeo,
   makePickup, makeProjectile, buildWeapon, WeaponModel, pulsePickupGlow,
 } from './models3d.js';
+// Pixel-font painter shared with the HUD canvas — nametags bake the same
+// glyphs into 3D sprite textures (renderer.ts has no scene3d dependency,
+// so this import direction is cycle-free).
+import { drawGlyphText } from './renderer.js';
 
 // Sky / fog palette
 const SKY_TOP = [64, 122, 224], SKY_MID = [126, 178, 240];
@@ -49,6 +53,30 @@ export interface RemoteSprite {
   frame: number;      // walk frame 0..1
   jz?: number;        // hop height above the local ground
   angle: number;      // facing in game degrees (drives the 3D rig yaw)
+  name?: string;      // nickname floating above the head (small pixel font)
+  nc?: number;        // nametag colour (0x??BBGGRR like the HUD palette)
+}
+
+// Nametag texture cache: "NAME|colour" -> texture. Names are short and
+// stable per session, so the cache stays tiny (a handful of entries max).
+const tagTexCache = new Map<string, THREE.CanvasTexture>();
+function nameTagTex(name: string, color: number): THREE.CanvasTexture {
+  const key = name + '|' + color;
+  const hit = tagTexCache.get(key);
+  if (hit) return hit;
+  // Pixel-font text with a 1px dark shadow underneath: readable against any
+  // sky, wall or lava without dimming the scene like a plate would.
+  const cv = document.createElement('canvas');
+  cv.width = name.length * 6 + 2; cv.height = 9;
+  const ctx = cv.getContext('2d')!;
+  drawGlyphText(ctx, 1, 1, name, 0xff202020, 1);
+  drawGlyphText(ctx, 0, 0, name, color, 1);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.magFilter = THREE.NearestFilter;   // keep the pixel font crisp
+  tex.minFilter = THREE.NearestFilter;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tagTexCache.set(key, tex);
+  return tex;
 }
 
 function hash(x: number, y: number, seed = 0): number {
@@ -291,6 +319,7 @@ export class World3D {
   private projModels: THREE.Mesh[] = [];
   private projType: Int16Array = new Int16Array(0);
   private hpBars: HpBar[] = [];
+  private nameTags: { sprite: THREE.Sprite; key: string }[] = [];
   // first-person weapon overlay: own scene + camera rendered after the world
   private wpnScene!: THREE.Scene;
   private wpnCam!: THREE.PerspectiveCamera;
@@ -1165,6 +1194,17 @@ export class World3D {
     };
     for (let i = 0; i < enemyCount + remoteCount; i++) this.hpBars.push(mkBar());
 
+    // nametags: small pixel-font sprites floating above remote players'
+    // heads. One sprite per remote slot; textures are cached per name+colour
+    // (see nameTagTex), so the per-frame cost is just position/scale writes.
+    for (let i = 0; i < remoteCount; i++) {
+      const sprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({ transparent: true }));
+      sprite.visible = false;
+      this.scene.add(sprite);
+      this.nameTags.push({ sprite, key: '' });
+    }
+
     // ground shadows: soft dark discs under everything standing on the floor
     const shCv = document.createElement('canvas');
     shCv.width = shCv.height = 64;
@@ -1636,7 +1676,8 @@ export class World3D {
       sh.scale.set(0.24, 0.24, 1);
     }
 
-    // remote players: marine rigs + health bars + shadows
+    // remote players: marine rigs + health bars + nametags + shadows
+    let tagUsed = 0;
     for (let i = 0; i < remotes.length && i < this.remoteRigs.length; i++) {
       const r = remotes[i];
       const rig = this.remoteRigs[i];
@@ -1660,13 +1701,31 @@ export class World3D {
         bar.sprite.position.set(r.x, 0.88 + rg, r.y);
         bar.sprite.scale.set(0.55, 0.075, 1);
       } else bar.sprite.visible = false;
+      // nickname above the head: sits over the health bar, ~1 font-pixel
+      // tall per 0.01 world units keeps it small next to the ~1-unit marine
+      const tag = this.nameTags[i];
+      if (r.name) {
+        const col = r.nc ?? 0xff90f090;
+        const key = r.name + '|' + col;
+        if (tag.key !== key) {
+          (tag.sprite.material as THREE.SpriteMaterial).map = nameTagTex(r.name, col);
+          tag.key = key;
+        }
+        tag.sprite.visible = true;
+        tag.sprite.position.set(r.x, rg + 1.02, r.y);
+        const tw = (tag.sprite.material as THREE.SpriteMaterial).map!.image as HTMLCanvasElement;
+        tag.sprite.scale.set(tw.width * 0.01, tw.height * 0.01, 1);
+        tagUsed++;
+      } else tag.sprite.visible = false;
       const sh = this.shadows[shI++];
       sh.visible = true;
       sh.position.set(r.x, 0.02 + terrainH(r.x, r.y), r.y);
       sh.scale.set(0.48, 0.48, 1);
     }
-    // hide whatever shadow pool slots this frame did not use
+    // hide whatever pool slots this frame did not use (shadows + nametags)
     for (; shI < this.shadows.length; shI++) this.shadows[shI].visible = false;
+    for (; tagUsed < this.nameTags.length; tagUsed++)
+      this.nameTags[tagUsed].sprite.visible = false;
 
     // particles: one Points cloud, colours fade with lifetime
     const n = Math.min(particles.length, this.MAX_PARTICLES);

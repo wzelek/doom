@@ -2055,7 +2055,12 @@ export class Game {
       for (const rm of this.remotes) {
         if (!rm.alive) continue;
         remoteSprites.push({ x: rm.rx, y: rm.ry, hp: rm.hp, frame: rm.frame,
-          jz: rm.jz, angle: rm.angle });
+          jz: rm.jz, angle: rm.angle,
+          // Nickname above the head: green for allies (co-op/survival),
+          // orange for rivals in DM. The DM spectate target gets no tag —
+          // it sits at the camera and would fill the screen.
+          name: (spec && rm === spec) ? undefined : rm.name,
+          nc: this.mpMode === MODE_DM ? 0xff40b0ff : 0xff90f090 });
       }
     }
 

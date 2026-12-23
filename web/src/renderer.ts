@@ -151,6 +151,24 @@ function css(color: number): string {
   return 'rgb(' + (color & 255) + ',' + ((color >> 8) & 255) + ',' + ((color >> 16) & 255) + ')';
 }
 
+// Standalone pixel-font painting on any 2D context. The HUD's drawText is a
+// thin wrapper over this; scene3d.ts reuses it to bake player nametags into
+// sprite textures, so the font lives in exactly one place.
+export function drawGlyphText(ctx: CanvasRenderingContext2D, x: number, y: number,
+                              text: string, color: number, scale = 1) {
+  ctx.fillStyle = css(color);
+  let cx = x | 0;
+  for (const ch of text) {
+    if (ch === ' ') { cx += 6 * scale; continue; }
+    const g = glyph(ch);
+    for (let gy = 0; gy < 7; gy++)
+      for (let gx = 0; gx < 5; gx++)
+        if (g[gy * 5 + gx])
+          ctx.fillRect(cx + gx * scale, (y | 0) + gy * scale, scale, scale);
+    cx += 6 * scale;
+  }
+}
+
 // ---- renderer -----------------------------------------------------------------
 
 export class Renderer {
@@ -211,18 +229,7 @@ export class Renderer {
 
   // Draw a text string in the pixel font at (x, y)
   drawText(x: number, y: number, text: string, color: number, scale = 1) {
-    const ctx = this.ctx;
-    ctx.fillStyle = css(color);
-    let cx = x | 0;
-    for (const ch of text) {
-      if (ch === ' ') { cx += 6 * scale; continue; }
-      const g = glyph(ch);
-      for (let gy = 0; gy < 7; gy++)
-        for (let gx = 0; gx < 5; gx++)
-          if (g[gy * 5 + gx])
-            ctx.fillRect(cx + gx * scale, (y | 0) + gy * scale, scale, scale);
-      cx += 6 * scale;
-    }
+    drawGlyphText(this.ctx, x, y, text, color, scale);
   }
 
   drawTextShadow(x: number, y: number, text: string, color: number, scale = 1) {
