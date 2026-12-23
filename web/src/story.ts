@@ -35,9 +35,13 @@ export interface StoryGoal {
   bossEnrageAt?: number; // HP fraction that triggers the enrage phase (default 0.35)
 }
 
+import type { ThemeId } from './themes.js';
+
 export interface StoryChapter {
   id: number;
   title: string;
+  // per-chapter map identity: every campaign level gets its own world skin
+  theme: ThemeId;
   zone: number;
   intro: string[];
   goals: StoryGoal[];
@@ -48,6 +52,7 @@ export const CHAPTERS: StoryChapter[] = [
   {
     id: 0,
     title: 'THE LAST WARDEN',
+    theme: 'winter',
     zone: ZONE_FORTRESS,
     intro: [
       'WARDEN ONLINE.',
@@ -65,6 +70,7 @@ export const CHAPTERS: StoryChapter[] = [
   {
     id: 1,
     title: 'ROOT ACCESS',
+    theme: 'ice',
     zone: ZONE_FOREST,
     intro: [
       'MATKA REWROTE THE FOREST RELAYS.',
@@ -83,6 +89,7 @@ export const CHAPTERS: StoryChapter[] = [
   {
     id: 2,
     title: 'THE FOUNDRY',
+    theme: 'volcanic',
     zone: ZONE_INDUSTRIAL,
     intro: [
       'SOMETHING BIG IS PRINTING IN THE FOUNDRY.',
@@ -104,6 +111,7 @@ export const CHAPTERS: StoryChapter[] = [
   {
     id: 3,
     title: 'THE BRIAR COURT',
+    theme: 'briar',
     zone: ZONE_FOREST,
     intro: [
       'THE BROOD FLEES THROUGH THE OVERGROWN RELAY FOREST.',
@@ -127,6 +135,7 @@ export const CHAPTERS: StoryChapter[] = [
   {
     id: 4,
     title: 'CALDERA RUN',
+    theme: 'desert',
     zone: ZONE_LAVA,
     intro: [
       'THE CALDERA IS VENTING.',
@@ -152,6 +161,7 @@ export const CHAPTERS: StoryChapter[] = [
   {
     id: 5,
     title: 'SLAG HEART',
+    theme: 'industrial',
     zone: ZONE_INDUSTRIAL,
     intro: [
       'THE FOUNDRY\'S DEEP FORGE NEVER COOLED.',
@@ -174,6 +184,7 @@ export const CHAPTERS: StoryChapter[] = [
   {
     id: 6,
     title: 'MATKA',
+    theme: 'tropical',
     zone: ZONE_PLAZA,
     intro: [
       'MATKA: YOU ARE A GUEST IN MY GARDEN.',
@@ -358,6 +369,9 @@ export function startChapter(g: Game, idx: number, resumeGoal = -1, totalKills =
   g.resetGame(); // fresh world, player, pickups (also clears story.active)
   const s = g.story;
   const ch = CHAPTERS[chapter];
+  // every chapter is its own map identity (pure recolour pass, world regen
+  // never runs — topology stays the validated skeleton)
+  g.setTheme(ch.theme);
   s.active = true;
   s.chapter = chapter;
   s.goal = 0;

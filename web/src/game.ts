@@ -38,6 +38,7 @@ import {
   newStoryState, startCampaign, updateStory, retryChapter, goalTarget,
 } from './story.js';
 import type { StoryState } from './story.js';
+import { setThemeId, activeTheme, type ThemeId } from './themes.js';
 import {
   loadProgress, saveProgress, newRunContext, addXp, levelFromXp, rankKey,
   pendingAchievements, unlockAchievements,
@@ -663,6 +664,13 @@ export class Game {
       this.weatherWanted = w;
       this.world?.setWeather(w > 0.5 ? 1 : 0, instant);
     }
+  }
+
+  // Live map-identity switch (screenshot harness, MP picker later on). Pure
+  // recolour pass: sky/env/fog/lights/materials; topology never regenerates.
+  setTheme(id: ThemeId) {
+    setThemeId(id);
+    this.world?.applyTheme(activeTheme());
   }
 
   // Internal resolution changed (phone rotation / window resize): rebuild the

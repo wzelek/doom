@@ -1,0 +1,185 @@
+// ---- world themes: eight unique map identities -----------------------------
+//
+// The 64×64 topology (zones, connectivity, spawn safety) is theme-agnostic —
+// it stays the validated skeleton every suite checks. A theme re-skins the
+// world on top of it: sky/fog/light palette, ground + wall tints, vegetation
+// colours, hazard-pool palette and the precipitation mode. Switching themes
+// is a recolour pass (materials + sky repaint), never a world regeneration,
+// so a chapter change can swap identities mid-session without invalidating
+// validateWorld invariants.
+//
+// Palette convention: RGB triplets 0..255; sky entries are [top, mid,
+// horizon, haze, cloud]; veg tints MULTIPLY the per-species instance colours
+// (material.color), so values near white keep the shipped look (the 'briar'
+// theme is exactly the original palette).
+
+export type RGB = [number, number, number];
+
+export interface WorldTheme {
+  id: string;
+  sky: [RGB, RGB, RGB, RGB, RGB];   // top / mid / horizon / haze / cloud
+  sun: RGB;                          // directional light colour
+  sunIntensity: number;
+  hemi: { sky: RGB; ground: RGB };   // hemisphere fill
+  fog: RGB;                          // distance fog colour
+  ground: RGB;                       // floor material tint (multiplier)
+  wall: RGB;                         // wall material tint (multiplier)
+  veg: {
+    trunk: RGB; canopy: RGB; pine: RGB; bush: RGB;
+    rock: RGB; flower: RGB; stem: RGB;
+  };
+  hazard: { base: RGB; glow: RGB };  // pool texture tint + emissive pulse
+  precip: 'rain' | 'snow' | 'embers' | 'none';
+  starSky: boolean;                  // stars visible regardless of time of day
+  // full-frame colour grade (post pass): desaturate toward luma, multiply,
+  // additive lift — linear values, NOT 0..255. This is what makes a theme
+  // read instantly (green grass turns snowy/ash/sand), because plain
+  // material tints can only darken hues, never desaturate them.
+  grade: { desat: number; mul: [number, number, number]; lift: [number, number, number] };
+}
+
+// Original shipped palette — the default and the suite's reference look.
+const BRIAR: WorldTheme = {
+  id: 'briar',
+  sky: [[64, 122, 224], [126, 178, 240], [186, 218, 248], [216, 232, 250], [248, 250, 254]],
+  sun: [255, 241, 205], sunIntensity: 1.7,
+  hemi: { sky: [216, 236, 255], ground: [64, 80, 44] },
+  fog: [216, 232, 250],
+  ground: [255, 255, 255], wall: [255, 255, 255],
+  veg: {
+    trunk: [109, 76, 51], canopy: [255, 255, 255], pine: [255, 255, 255],
+    bush: [255, 255, 255], rock: [255, 255, 255], flower: [255, 255, 255],
+    stem: [74, 122, 52],
+  },
+  hazard: { base: [255, 255, 255], glow: [255, 255, 255] },
+  precip: 'rain', starSky: false,
+    grade: { desat: 0, mul: [1, 1, 1], lift: [0, 0, 0] },
+};
+
+export const THEME_IDS = [
+  'briar', 'winter', 'ice', 'volcanic', 'desert', 'tropical', 'cosmic',
+  'industrial',
+] as const;
+export type ThemeId = typeof THEME_IDS[number];
+
+export const THEMES: Record<ThemeId, WorldTheme> = {
+  briar: BRIAR,
+  winter: {
+    id: 'winter',
+    sky: [[96, 128, 196], [140, 170, 216], [196, 214, 236], [222, 232, 244], [250, 252, 255]],
+    sun: [224, 232, 255], sunIntensity: 1.35,
+    hemi: { sky: [214, 228, 248], ground: [150, 160, 176] },
+    fog: [222, 232, 244],
+    ground: [232, 238, 248], wall: [226, 232, 242],
+    veg: {
+      trunk: [92, 74, 60], canopy: [196, 214, 208], pine: [172, 198, 190],
+      bush: [206, 220, 226], rock: [214, 220, 230], flower: [236, 240, 250],
+      stem: [150, 170, 150],
+    },
+    hazard: { base: [120, 190, 220], glow: [160, 230, 255] },  // frozen brine
+    precip: 'snow', starSky: false,
+    grade: { desat: 0.55, mul: [1, 1.02, 1.06], lift: [0.02, 0.03, 0.05] },
+  },
+  ice: {
+    id: 'ice',
+    sky: [[48, 84, 168], [86, 138, 208], [150, 196, 236], [200, 226, 246], [240, 248, 255]],
+    sun: [208, 228, 255], sunIntensity: 1.25,
+    hemi: { sky: [196, 224, 252], ground: [120, 150, 180] },
+    fog: [200, 226, 246],
+    ground: [206, 228, 246], wall: [196, 220, 240],
+    veg: {
+      trunk: [86, 82, 88], canopy: [168, 214, 236], pine: [140, 196, 226],
+      bush: [186, 224, 242], rock: [196, 216, 236], flower: [214, 240, 252],
+      stem: [130, 180, 200],
+    },
+    hazard: { base: [90, 200, 240], glow: [150, 240, 255] },   // cryo rifts
+    precip: 'snow', starSky: false,
+    grade: { desat: 0.45, mul: [0.85, 0.95, 1.15], lift: [0, 0.02, 0.05] },
+  },
+  volcanic: {
+    id: 'volcanic',
+    sky: [[56, 32, 40], [110, 52, 44], [188, 92, 52], [214, 140, 90], [250, 200, 150]],
+    sun: [255, 176, 120], sunIntensity: 1.5,
+    hemi: { sky: [214, 130, 90], ground: [70, 40, 34] },
+    fog: [150, 84, 60],
+    ground: [120, 96, 92], wall: [128, 100, 96],
+    veg: {
+      trunk: [58, 44, 40], canopy: [96, 84, 66], pine: [84, 76, 62],
+      bush: [110, 92, 70], rock: [96, 84, 82], flower: [255, 150, 60],
+      stem: [120, 90, 60],
+    },
+    hazard: { base: [255, 120, 40], glow: [255, 190, 90] },    // open lava
+    precip: 'embers', starSky: false,
+    grade: { desat: 0.25, mul: [1.15, 0.75, 0.6], lift: [0.03, 0, 0] },
+  },
+  desert: {
+    id: 'desert',
+    sky: [[92, 148, 216], [150, 190, 232], [232, 220, 180], [244, 234, 200], [255, 250, 235]],
+    sun: [255, 244, 214], sunIntensity: 1.9,
+    hemi: { sky: [244, 234, 200], ground: [168, 138, 92] },
+    fog: [238, 226, 190],
+    ground: [238, 214, 160], wall: [228, 202, 152],
+    veg: {
+      trunk: [120, 96, 62], canopy: [168, 176, 96], pine: [140, 156, 92],
+      bush: [176, 178, 104], rock: [196, 172, 132], flower: [250, 190, 90],
+      stem: [150, 150, 80],
+    },
+    hazard: { base: [96, 66, 40], glow: [150, 100, 50] },     // tar pits
+    precip: 'none', starSky: false,
+    grade: { desat: 0.15, mul: [1.12, 1.02, 0.72], lift: [0.02, 0.01, 0] },
+  },
+  tropical: {
+    id: 'tropical',
+    sky: [[38, 132, 196], [86, 178, 224], [150, 214, 236], [200, 236, 244], [250, 255, 255]],
+    sun: [255, 246, 214], sunIntensity: 1.8,
+    hemi: { sky: [200, 236, 244], ground: [56, 96, 48] },
+    fog: [200, 236, 244],
+    ground: [148, 190, 110], wall: [168, 176, 140],
+    veg: {
+      trunk: [124, 92, 58], canopy: [72, 176, 84], pine: [56, 156, 96],
+      bush: [96, 190, 96], rock: [148, 148, 128], flower: [255, 110, 160],
+      stem: [60, 150, 60],
+    },
+    hazard: { base: [90, 170, 60], glow: [150, 240, 110] },   // acid springs
+    precip: 'rain', starSky: false,
+    grade: { desat: 0, mul: [0.95, 1.05, 0.9], lift: [0, 0.02, 0] },
+  },
+  cosmic: {
+    id: 'cosmic',
+    sky: [[10, 8, 26], [24, 16, 52], [52, 28, 92], [84, 52, 128], [160, 120, 220]],
+    sun: [196, 160, 255], sunIntensity: 1.1,
+    hemi: { sky: [120, 90, 200], ground: [40, 28, 66] },
+    fog: [40, 24, 72],
+    ground: [104, 84, 148], wall: [116, 96, 160],
+    veg: {
+      trunk: [72, 56, 104], canopy: [80, 200, 220], pine: [120, 90, 220],
+      bush: [160, 90, 220], rock: [120, 104, 160], flower: [255, 90, 190],
+      stem: [120, 80, 200],
+    },
+    hazard: { base: [140, 60, 220], glow: [220, 140, 255] },  // void rifts
+    precip: 'none', starSky: true,
+    grade: { desat: 0.35, mul: [0.75, 0.6, 1.2], lift: [0.02, 0, 0.04] },
+  },
+  industrial: {
+    id: 'industrial',
+    sky: [[84, 92, 104], [116, 124, 136], [156, 160, 168], [180, 184, 190], [210, 214, 218]],
+    sun: [224, 220, 210], sunIntensity: 1.3,
+    hemi: { sky: [180, 184, 190], ground: [70, 66, 60] },
+    fog: [156, 160, 168],
+    ground: [128, 124, 118], wall: [140, 136, 130],
+    veg: {
+      trunk: [86, 70, 54], canopy: [120, 132, 96], pine: [104, 120, 92],
+      bush: [128, 138, 104], rock: [132, 128, 124], flower: [190, 170, 90],
+      stem: [110, 110, 80],
+    },
+    hazard: { base: [230, 120, 50], glow: [255, 170, 80] },   // slag runs
+    precip: 'none', starSky: false,
+    grade: { desat: 0.3, mul: [1, 0.98, 0.94], lift: [0, 0, 0] },
+  },
+};
+
+// Mutable current identity: modules read activeTheme() at build/recolor time.
+let activeId: ThemeId = 'briar';
+export function activeTheme(): WorldTheme { return THEMES[activeId]; }
+export function activeThemeId(): ThemeId { return activeId; }
+export function setThemeId(id: ThemeId) { activeId = id; }

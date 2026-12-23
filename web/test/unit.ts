@@ -33,6 +33,8 @@ import {
   decode, parseListing, filterFresh, ROOMS_TOPIC, FRESH_MS,
 } from '../src/rooms.js';
 import { avatarHue, avatarNum } from '../src/models3d.js';
+import { THEMES, THEME_IDS, setThemeId, activeTheme } from '../src/themes.js';
+import { CHAPTERS } from '../src/story.js';
 import { rollPickupType } from '../src/game.js';
 import { mpApplySnap } from '../src/mp.js';
 import {
@@ -407,6 +409,8 @@ ok('RES_STEPS descend within (0,1]',
       nudgeSpawn(_e: any, sx: number, sy: number) { return [sx, sy]; },
       soundManager: { playPickup() { }, playVictory() { } },
       saveBest() { },
+      // theme recolour is a no-op on the stub (no 3D world in node tests)
+      setTheme(_id: string) { },
     };
     return g;
   };
@@ -956,6 +960,40 @@ ok('RES_STEPS descend within (0,1]',
   ok('avatar: roster tint packs rgb channels',
     rgb.r >= 0 && rgb.r <= 255 && rgb.g >= 0 && rgb.g <= 255 && rgb.b >= 0 && rgb.b <= 255 &&
     (rgb.r + rgb.g + rgb.b) > 0);
+}
+
+// ---- world themes: eight unique map identities -------------------------------
+{
+  ok('themes: eight unique ids',
+    THEME_IDS.length === 8 && new Set(THEME_IDS).size === 8);
+  let bad = '';
+  for (const id of THEME_IDS) {
+    const th = THEMES[id];
+    if (th.id !== id) bad += id + ':id ';
+    if (th.sky.length !== 5) bad += id + ':sky ';
+    for (const rgb of [...th.sky, th.sun, th.fog, th.ground, th.wall,
+      ...Object.values(th.veg), th.hazard.base, th.hazard.glow,
+      th.hemi.sky, th.hemi.ground]) {
+      if (rgb.length !== 3 || rgb.some(v => v < 0 || v > 255 || !Number.isFinite(v)))
+        bad += id + ':rgb ';
+    }
+    if (!['rain', 'snow', 'embers', 'none'].includes(th.precip)) bad += id + ':precip ';
+  }
+  ok('themes: palettes are finite 0..255 RGB triples', bad === '');
+  // campaign: every chapter carries its own identity, no two chapters share
+  ok('themes: chapters map to distinct themes',
+    CHAPTERS.length === 7 &&
+    new Set(CHAPTERS.map(c => c.theme)).size === 7 &&
+    CHAPTERS.every(c => THEME_IDS.includes(c.theme)));
+  // briar is the shipped reference palette (suites/screenshots depend on it)
+  ok('themes: briar keeps the original white-multiplier look',
+    THEMES.briar.ground.every(v => v === 255) &&
+    THEMES.briar.wall.every(v => v === 255) &&
+    THEMES.briar.veg.canopy.every(v => v === 255) &&
+    THEMES.briar.precip === 'rain');
+  setThemeId('cosmic');
+  ok('themes: setThemeId roundtrips', activeTheme().id === 'cosmic');
+  setThemeId('briar');
 }
 
 // ---- pickup roll table (exported weights) ------------------------------------

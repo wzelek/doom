@@ -16,6 +16,7 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import {
   RENDER_W, RENDER_H, TEX_SIZE, PI,
   WALL_LAVA, WALL_METAL, WALL_GRATE, WALL_CRATE,
@@ -36,10 +37,12 @@ import {
 // glyphs into 3D sprite textures (renderer.ts has no scene3d dependency,
 // so this import direction is cycle-free).
 import { drawGlyphText } from './renderer.js';
+import { activeTheme, type WorldTheme } from './themes.js';
 
-// Sky / fog palette
-const SKY_TOP = [64, 122, 224], SKY_MID = [126, 178, 240];
-const SKY_HORIZON = [186, 218, 248], HAZE = [216, 232, 250], CLOUD = [248, 250, 254];
+// Sky / fog palette — mutable: applyTheme() re-points these at the active
+// theme so the sky painter, fog and env rebake all follow one switch.
+let SKY_TOP = [64, 122, 224], SKY_MID = [126, 178, 240];
+let SKY_HORIZON = [186, 218, 248], HAZE = [216, 232, 250], CLOUD = [248, 250, 254];
 // storm fog tint (0-1 space, lerped in by the weather block)
 const STORM_GRAY = new THREE.Color(0.36, 0.40, 0.46);
 const SUN_AZ = 42;    // sun azimuth, degrees (world-anchored)
@@ -120,9 +123,12 @@ function texCanvas(t: Uint32Array): HTMLCanvasElement {
 }
 
 // ---- sky dome texture (equirect on a sphere: row 0 = zenith, middle = horizon)
-function genSkyCanvas(): HTMLCanvasElement {
+// Paints into `cv` when given one (theme switches repaint in place) or
+// allocates a fresh canvas. Reads the module-level sky palette, which
+// applyTheme() re-points at the active theme.
+function genSkyCanvas(cv?: HTMLCanvasElement): HTMLCanvasElement {
   const W = 2048, H = 1024;
-  const cv = document.createElement('canvas');
+  cv = cv ?? document.createElement('canvas');
   cv.width = W; cv.height = H;
   const ctx = cv.getContext('2d')!;
   const img = ctx.createImageData(W, H);
@@ -253,6 +259,7 @@ export class World3D {
   private cloudMats: THREE.MeshBasicMaterial[] = [];
   private composer!: EffectComposer;
   private bloom!: UnrealBloomPass;
+  private gradePass!: ShaderPass;
   private quality = 2;
   private sun: THREE.DirectionalLight;
   private hemi: THREE.HemisphereLight;
@@ -322,6 +329,10 @@ export class World3D {
   private projType: Int16Array = new Int16Array(0);
   private hpBars: HpBar[] = [];
   private nameTags: { sprite: THREE.Sprite; key: string }[] = [];
+  // theme recolour pass: sky canvas kept for in-place repaint + env rebake;
+  // tintReg maps every biome-carrying material to its theme palette slot
+  private skyCv!: HTMLCanvasElement;
+  private tintReg: { m: THREE.MeshStandardMaterial; slot: string }[] = [];
   // first-person weapon overlay: own scene + camera rendered after the world
   private wpnScene!: THREE.Scene;
   private wpnCam!: THREE.PerspectiveCamera;
@@ -363,6 +374,7 @@ export class World3D {
 
     // sky dome (equirect canvas on a back-side sphere)
     const skyCv = genSkyCanvas();
+    this.skyCv = skyCv;
     const skyTex = new THREE.CanvasTexture(skyCv);
     skyTex.colorSpace = THREE.SRGBColorSpace;
     const sky = new THREE.Mesh(
@@ -450,6 +462,30 @@ export class World3D {
     this.bloom = new UnrealBloomPass(
       new THREE.Vector2(RENDER_W, RENDER_H), 0.35, 0.5, 0.95);
     this.composer.addPass(this.bloom);
+    // theme colour grade: desaturate / multiply / lift the whole frame —
+    // the one place a theme can turn green grass snowy or ash without
+    // regenerating a single texture. Runs pre-tonemap so lifts stay gentle.
+    this.gradePass = new ShaderPass(new THREE.ShaderMaterial({
+      uniforms: {
+        tDiffuse: { value: null },
+        desat: { value: 0 },
+        mul: { value: new THREE.Vector3(1, 1, 1) },
+        lift: { value: new THREE.Vector3(0, 0, 0) },
+      },
+      vertexShader: 'varying vec2 vUv; void main() {' +
+        ' vUv = uv; gl_Position = projectionMatrix * modelViewMatrix *' +
+        ' vec4(position, 1.0); }',
+      fragmentShader: 'uniform sampler2D tDiffuse; uniform float desat;' +
+        ' uniform vec3 mul; uniform vec3 lift; varying vec2 vUv;' +
+        ' void main() {' +
+        '   vec3 c = texture2D(tDiffuse, vUv).rgb;' +
+        '   float l = dot(c, vec3(0.299, 0.587, 0.114));' +
+        '   c = mix(c, vec3(l), desat);' +
+        '   c = c * mul + lift;' +
+        '   gl_FragColor = vec4(c, 1.0);' +
+        '   }',
+    }));
+    this.composer.addPass(this.gradePass);
     this.composer.addPass(new OutputPass());
 
     this.applyQuality(settings.quality);
@@ -533,6 +569,7 @@ export class World3D {
             map: tex, roughness: pbr[0], metalness: pbr[1], vertexColors: true,
           });
       if (isLava) { this.lavaTex = tex; this.lavaMat = mat as THREE.MeshBasicMaterial; }
+      else this.tintReg.push({ m: mat as THREE.MeshStandardMaterial, slot: 'wall' });
       const pos: number[] = [], nor: number[] = [], uvs: number[] = [], cols: number[] = [];
       // Emit a planar face (3 or 4 points). Winding is auto-oriented against a
       // hint normal so hand-derived vertex orders can never face backwards.
@@ -836,9 +873,9 @@ export class World3D {
       fp.setY(i, terrainH(fp.getX(i), fp.getZ(i)));
     fp.needsUpdate = true;
     fgeo.computeVertexNormals();
-    const floor = new THREE.Mesh(
-      fgeo,
-      new THREE.MeshStandardMaterial({ map: ftex, roughness: 0.96, metalness: 0 }));
+    const floorMat = new THREE.MeshStandardMaterial({ map: ftex, roughness: 0.96, metalness: 0 });
+    this.tintReg.push({ m: floorMat, slot: 'ground' });
+    const floor = new THREE.Mesh(fgeo, floorMat);
     floor.receiveShadow = true;
     this.scene.add(floor);
   }
@@ -895,6 +932,7 @@ export class World3D {
 
     // trunks (shared by broadleaf + pine)
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x6d4c33, roughness: 0.95, metalness: 0, flatShading: true });
+    this.tintReg.push({ m: trunkMat, slot: 'trunk' });
     const trunks = instanced(new THREE.CylinderGeometry(0.09, 0.15, 1.15, 6), trunkMat, trees.length);
     if (trunks) {
       trees.forEach((p, i) => {
@@ -913,6 +951,7 @@ export class World3D {
 
     // broadleaf canopies: two flat-shaded icosahedron blobs per tree
     const leafMat = new THREE.MeshStandardMaterial({ roughness: 0.82, metalness: 0, flatShading: true });
+    this.tintReg.push({ m: leafMat, slot: 'canopy' });
     this.windify(leafMat, 0.022);
     const canopies = instanced(new THREE.IcosahedronGeometry(0.52, 1), leafMat, broad.length * 2);
     if (canopies) {
@@ -944,6 +983,7 @@ export class World3D {
 
     // pines: two stacked cones
     const pineMat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, flatShading: true });
+    this.tintReg.push({ m: pineMat, slot: 'pine' });
     this.windify(pineMat, 0.016);
     const cones = instanced(new THREE.ConeGeometry(0.5, 1.25, 7), pineMat, pines.length * 2);
     if (cones) {
@@ -975,6 +1015,7 @@ export class World3D {
 
     // bushes: squashed icosahedron, varied greens
     const bushMat = new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0, flatShading: true });
+    this.tintReg.push({ m: bushMat, slot: 'bush' });
     this.windify(bushMat, 0.02);
     const bushMesh = instanced(new THREE.IcosahedronGeometry(0.34, 1), bushMat, bushes.length);
     if (bushMesh) {
@@ -993,6 +1034,7 @@ export class World3D {
 
     // rocks: dodecahedron slabs, grey variation, random yaw
     const rockMat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness:0.02, flatShading: true });
+    this.tintReg.push({ m: rockMat, slot: 'rock' });
     const rockMesh = instanced(new THREE.DodecahedronGeometry(0.32, 1), rockMat, rocks.length);
     if (rockMesh) {
       rocks.forEach((p, i) => {
@@ -1011,8 +1053,10 @@ export class World3D {
 
     // flowers: tiny stem cone + colored bloom icosahedron
     const stemMat = new THREE.MeshStandardMaterial({ color: 0x4a7a34, roughness: 0.9, flatShading: true });
+    this.tintReg.push({ m: stemMat, slot: 'stem' });
     const stems = instanced(new THREE.ConeGeometry(0.055, 0.16, 5), stemMat, flowers.length, false);
     const bloomMat = new THREE.MeshStandardMaterial({ roughness: 0.7, flatShading: true });
+    this.tintReg.push({ m: bloomMat, slot: 'flower' });
     this.windify(bloomMat, 0.03);
     const blooms = instanced(new THREE.IcosahedronGeometry(0.05, 0), bloomMat, flowers.length, false);
     if (stems && blooms) {
@@ -1047,6 +1091,7 @@ export class World3D {
     const brambles = PROPS.filter(p => p.type === 8);
 
     const boulderMat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0.02, flatShading: true });
+    this.tintReg.push({ m: boulderMat, slot: 'rock' });
     const boulderMesh = instanced(new THREE.IcosahedronGeometry(0.34, 1), boulderMat, boulders.length);
     if (boulderMesh) {
       boulders.forEach((p, i) => {
@@ -1064,6 +1109,7 @@ export class World3D {
     }
 
     const moundMat = new THREE.MeshStandardMaterial({ roughness: 0.9, flatShading: true });
+    this.tintReg.push({ m: moundMat, slot: 'ground' });
     const moundMesh = instanced(
       new THREE.SphereGeometry(0.5, 7, 4, 0, Math.PI * 2, 0, Math.PI / 2), moundMat, mounds.length);
     if (moundMesh) {
@@ -1084,6 +1130,7 @@ export class World3D {
     // Logs lie along their yaw: RZ(90°) lays the cylinder horizontal, then the
     // yaw is PI - r so the long axis lands on the capsule direction (cos r, sin r).
     const logMat = new THREE.MeshStandardMaterial({ roughness: 0.92, flatShading: true });
+    this.tintReg.push({ m: logMat, slot: 'trunk' });
     const logMesh = instanced(new THREE.CylinderGeometry(0.2, 0.22, 1.5, 6), logMat, logs.length);
     if (logMesh) {
       logs.forEach((p, i) => {
@@ -1101,6 +1148,7 @@ export class World3D {
     }
 
     const brambleMat = new THREE.MeshStandardMaterial({ roughness: 0.85, flatShading: true });
+    this.tintReg.push({ m: brambleMat, slot: 'bush' });
     const brambleMesh = instanced(new THREE.IcosahedronGeometry(0.26, 1), brambleMat, brambles.length * 3);
     if (brambleMesh) {
       let bi = 0;
@@ -1249,6 +1297,46 @@ export class World3D {
   }
 
   // Health bar canvas redraw (only when the fill width actually changes)
+  // Theme switch: repaint the sky canvas in place, rebake the IBL env from
+  // it, re-point fog/hemi and every tinted material. Topology never changes,
+  // so a chapter change is pure recolour — no world regeneration, and
+  // validateWorld invariants stay untouched.
+  applyTheme(theme: WorldTheme) {
+    SKY_TOP = theme.sky[0]; SKY_MID = theme.sky[1]; SKY_HORIZON = theme.sky[2];
+    HAZE = theme.sky[3]; CLOUD = theme.sky[4];
+    genSkyCanvas(this.skyCv);
+    if (this.skyMat.map) this.skyMat.map.needsUpdate = true;
+    // image-based ambient follows the sky: rebake the PMREM from the repaint
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    pmrem.compileEquirectangularShader();
+    const envSrc = new THREE.CanvasTexture(this.skyCv);
+    envSrc.mapping = THREE.EquirectangularReflectionMapping;
+    envSrc.colorSpace = THREE.SRGBColorSpace;
+    const oldEnv = this.scene.environment;
+    this.scene.environment = pmrem.fromEquirectangular(envSrc).texture;
+    envSrc.dispose();
+    pmrem.dispose();
+    if (oldEnv) oldEnv.dispose();
+    const f = this.scene.fog as THREE.Fog;
+    f.color.setRGB(theme.fog[0] / 255, theme.fog[1] / 255, theme.fog[2] / 255);
+    this.hemi.color.setRGB(theme.hemi.sky[0] / 255, theme.hemi.sky[1] / 255,
+      theme.hemi.sky[2] / 255);
+    this.hemi.groundColor.setRGB(theme.hemi.ground[0] / 255,
+      theme.hemi.ground[1] / 255, theme.hemi.ground[2] / 255);
+    for (const { m, slot } of this.tintReg) {
+      const t = slot === 'ground' ? theme.ground
+        : slot === 'wall' ? theme.wall : theme.veg[slot as 'trunk'];
+      m.color.setRGB(t[0] / 255, t[1] / 255, t[2] / 255);
+    }
+    const g = theme.grade;
+    const u = this.gradePass.uniforms;
+    u.desat.value = g.desat;
+    (u.mul.value as THREE.Vector3).set(g.mul[0], g.mul[1], g.mul[2]);
+    (u.lift.value as THREE.Vector3).set(g.lift[0], g.lift[1], g.lift[2]);
+    // shadows are baked once; a new palette deserves a fresh bake
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
   // Swap a remote slot's rig for one in this player's avatar hue. Geometry
   // carries the palette as vertex colours (the material stays free for the
   // hit-flash tint), so uniqueness means rebuilding — done only when a slot
@@ -1312,9 +1400,12 @@ export class World3D {
       (SKY_HORIZON[0] / 255) * day + 0.01 * (1 - day),
       (SKY_HORIZON[1] / 255) * day + 0.02 * (1 - day),
       (SKY_HORIZON[2] / 255) * day + 0.06 * (1 - day));
-    // sun: warm daylight -> dim cool moonlight (direction fixed: baked shadows)
+    // sun: warm daylight -> dim cool moonlight (direction fixed: baked
+    // shadows), tinted by the active theme's sun colour
+    const tsun = activeTheme().sun;
     this.sun.intensity = 0.04 + 2.86 * day;
-    this.sun.color.setRGB(0.55 + 0.45 * day, 0.65 + 0.27 * day, 1.0 - 0.21 * day);
+    this.sun.color.setRGB((0.55 + 0.45 * day) * tsun[0] / 255,
+      (0.65 + 0.27 * day) * tsun[1] / 255, (1.0 - 0.21 * day) * tsun[2] / 255);
     this.hemi.intensity = 0.05 + 0.27 * day;
     this.scene.environmentIntensity = 0.08 + 0.42 * day;
   }
@@ -1777,7 +1868,9 @@ export class World3D {
       this.lavaTex.offset.y = (time * 0.0625) % 1;   // 8 px/s over a 128 px tile
       if (this.lavaMat) {
         const glow = 1 + 0.10 * Math.sin(time * 3);
-        this.lavaMat.color.setRGB(glow, glow * 0.98, glow * 0.95);
+        const hb = activeTheme().hazard.base;
+        this.lavaMat.color.setRGB(glow * hb[0] / 255, glow * hb[1] / 255,
+          glow * hb[2] / 255);
       }
     }
     this.lavaLights.forEach((l, i) => {
@@ -1794,6 +1887,8 @@ export class World3D {
     if (this.starPts) {
       const sm = this.starPts.material as THREE.PointsMaterial;
       sm.opacity = Math.pow(night, 1.4) * (1 - 0.85 * this.wet) * 0.9;
+      // cosmic themes keep their star field at any hour
+      if (activeTheme().starSky) sm.opacity = Math.max(sm.opacity, 0.9);
       this.starPts.visible = sm.opacity > 0.02;
       this.starPts.position.copy(this.camera.position);
     }
@@ -1823,7 +1918,9 @@ export class World3D {
     if (this.lavaTex && this.lavaMat) {
       this.lavaTex.offset.x = (time * 0.02) % 1;
       const pulse = 0.92 + 0.08 * Math.sin(time * 1.7);
-      this.lavaMat.color.setRGB(pulse, pulse * 0.96, pulse * 0.92);
+      const hb2 = activeTheme().hazard.base;
+      this.lavaMat.color.setRGB(pulse * hb2[0] / 255, pulse * hb2[1] / 255,
+        pulse * hb2[2] / 255);
     }
 
     // Weather (P2 #12): rain streaks wrapping around the camera, storm
