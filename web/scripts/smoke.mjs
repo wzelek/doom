@@ -216,9 +216,11 @@ const hudCheck = await page.evaluate(() => {
     hpScale: scales[texts.indexOf('HP 80')] ?? 0,
   };
 });
+// HP used to render one step larger than the stat rows; the user asked for
+// smaller text, so the whole column (HP included) now shares the base scale.
 const hudOk = !hudCheck.hasFps && !hudCheck.hasCoinsWord && !hudCheck.hasGemsWord &&
   hudCheck.hasCoinCount && hudCheck.hasGemCount && hudCheck.icons >= 3 &&
-  hudCheck.colTop >= 18 && hudCheck.maxScale <= 2 && hudCheck.hpScale === 2;
+  hudCheck.colTop >= 18 && hudCheck.maxScale <= 2 && hudCheck.hpScale === 1;
 if (!hudOk) { console.log('FAIL HUD layout/icons', JSON.stringify(hudCheck)); process.exit(1); }
 console.log('PASS HUD compact + lower + no FPS + icon counters', JSON.stringify(hudCheck));
 

@@ -50,6 +50,18 @@ const GLYPHS: Record<string, string> = {
   'X': '10001/10001/01010/00100/01010/10001/10001',
   'Y': '10001/10001/01010/00100/00100/00100/00100',
   'Z': '11111/00001/00010/00100/01000/10000/11111',
+  // Polish diacritics (uppercase; glyph() uppercases lowercase input, so one
+  // entry per letter covers both). Marks that need headroom sit on row 0 with
+  // the base letter compressed to six rows — ogonki (Ą Ę) hang on row 6.
+  'Ą': '01110/10001/10001/11111/10001/10001/00110',
+  'Ć': '00010/01110/10001/10000/10000/10001/01110',
+  'Ę': '11111/10000/11110/10000/10000/11111/00110',
+  'Ł': '10000/10010/10100/11000/10000/10000/11111',
+  'Ń': '00010/10001/11001/10101/10011/10001/10001',
+  'Ó': '00010/01110/10001/10001/10001/10001/01110',
+  'Ś': '00010/01111/10000/01110/00001/00001/11110',
+  'Ź': '00010/11111/00010/00100/01000/10000/11111',
+  'Ż': '00100/11111/00010/00100/01000/10000/11111',
   '0': '01110/10001/10011/10101/11001/10001/01110',
   '1': '00100/01100/00100/00100/00100/00100/01110',
   '2': '01110/10001/00001/00010/00100/01000/11111',
@@ -72,14 +84,20 @@ const GLYPHS: Record<string, string> = {
 };
 
 const glyphCache: Record<string, Uint8Array> = {};
+// Test hook: which GLYPHS key a character resolves to (lowercase folds to
+// uppercase; unknown chars fall back to '?'). Unit tests pin the Polish
+// diacritic coverage with this.
+export function glyphKey(ch: string): string {
+  return GLYPHS[ch] ? ch
+    : GLYPHS[ch.toUpperCase()] ? ch.toUpperCase()
+      : foldChar(ch);
+}
 function glyph(ch: string): Uint8Array {
   let g = glyphCache[ch];
   if (g) return g;
-  // Polish strings carry ogonki; the font is ASCII-only: uppercase first,
-  // then fold diacritics (i18n.foldChar), '?' as last resort.
-  const up = GLYPHS[ch] ? ch
-    : GLYPHS[ch.toUpperCase()] ? ch.toUpperCase()
-    : foldChar(ch);
+  // Uppercase first, then the i18n folder for anything the font lacks; the
+  // Polish diacritics have real glyphs now (Ą…Ż), the folder is the safety net.
+  const up = glyphKey(ch);
   const def = GLYPHS[up] ?? GLYPHS['?'];
   g = new Uint8Array(5 * 7);
   const rows = def.split('/');
@@ -304,11 +322,13 @@ export class Renderer {
     const hp = Math.max(0, Math.ceil(player.health));
     const hpCol = hp > 60 ? 0xff50e050 : hp > 25 ? 0xff50d0e0 : 0xff4040f0;
     const hpText = 'HP ' + hp;
-    // Compact responsive type: one shared small scale (u) for stat rows and
-    // ammo, HP one step larger. The column sits a bit lower than the old
-    // top-edge layout so it clears the minimap/top corner cleanly.
+    // Compact responsive type: one shared small scale (u) for everything —
+    // HP used to sit one step larger, but the user asked for smaller text, so
+    // the whole column reads at u now (colour + plate still carry the HP
+    // emphasis). The column sits a bit lower than the old top-edge layout so
+    // it clears the minimap/top corner cleanly.
     const u = this.hudScale();
-    const hpS = u + 1;
+    const hpS = u;
     const colX = 10;
     const colY = layout?.colY ?? 18;
     this.hudColTop = colY;

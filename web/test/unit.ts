@@ -27,6 +27,7 @@ import {
 } from '../src/settings.js';
 import { mapGamepad, deadzone } from '../src/gamepad.js';
 import { hitscanFrom } from '../src/combat.js';
+import { glyphKey } from '../src/renderer.js';
 import { rollPickupType } from '../src/game.js';
 import { mpApplySnap } from '../src/mp.js';
 import {
@@ -860,6 +861,25 @@ ok('RES_STEPS descend within (0,1]',
   hitscanFrom(g2, 0, 0, 0, 20, 20, 20, 1);
   ok('hitscan corpse gate: dying enemies take no damage',
     corpse.health === 30 && g2.player.shotsHit === 1);
+}
+
+// ---- pixel font: Polish diacritics have real glyphs --------------------------
+{
+  // Every Polish letter (both cases) must resolve to its uppercase glyph key —
+  // i.e. a real diacritic glyph, never the ASCII fold fallback.
+  const pl = 'ĄĆĘŁŃÓŚŹŻąćęłńóśźż';
+  let folded = '';
+  for (const ch of pl) {
+    const key = glyphKey(ch);
+    if (key !== ch.toUpperCase()) folded += ch + '->' + key + ' ';
+  }
+  ok('font: Polish diacritics resolve to real glyphs (no ASCII fold)',
+    folded === '');
+  // characters outside the font's coverage pass through untouched (the draw
+  // path falls back to '?'), and Ć — which the old fold map missed entirely —
+  // now resolves like the rest
+  ok('font: unknown chars pass through; Ć covered',
+    glyphKey('☃') === '☃' && glyphKey('ć') === 'Ć' && glyphKey('Ć') === 'Ć');
 }
 
 // ---- pickup roll table (exported weights) ------------------------------------
