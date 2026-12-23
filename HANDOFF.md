@@ -154,7 +154,9 @@ landmark count, terrain amplitude) make every identity a genuinely different
 map; briar keeps the shipped seeds so its world stays byte-identical and the
 suites keep their reference look. Beyond layout each identity carries a
 `tex` weathering block (snowCap/cracks/strata/moss/wet/grain painted over
-the generated wall+floor canvases by textures.ts), a hazard `kind` that
+the generated wall+floor canvases by textures.ts, plus `floor`: a hue push
+of the grass canvas toward theme.ground — material tints can only darken a
+hue, so desert sand over a green canvas needs the remap), a hazard `kind` that
 picks the pool surface canvas (lava/ice/tar/acid/rift/water) and a precip
 mode (rain/snow/embers/none) — the pool decals and the particle cloud are
 rebuilt per theme in scene3d.

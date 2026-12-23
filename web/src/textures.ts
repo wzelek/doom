@@ -237,6 +237,33 @@ function surfaceWeather(t: Uint32Array, p: WorldTheme['tex']): void {
   }
 }
 
+// Floor hue remap: material tints can only darken a hue, never move it, so a
+// green grass canvas tinted sand still reads green. This pass pushes each
+// pixel's hue toward the theme ground colour while keeping the luminance
+// mottle (contrast stays, identity changes). tex.floor scales the push;
+// briar keeps 0 so the shipped look is untouched.
+function tintFloor(t: Uint32Array, th: WorldTheme): void {
+  const k = th.tex.floor;
+  if (k <= 0) return;
+  const S = TEX_SIZE;
+  const cl = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : v) | 0;
+  const [gr, gg, gb] = th.ground;
+  // unit-luminance target: tinting must not brighten or dim the canvas
+  const tl = (gr * 0.3 + gg * 0.5 + gb * 0.2) / 255 || 1;
+  const tr = gr / 255 / tl, tg = gg / 255 / tl, tb = gb / 255 / tl;
+  for (let i = 0; i < S * S; i++) {
+    const c = t[i];
+    const r = c & 255, g = (c >> 8) & 255, b = (c >> 16) & 255;
+    const a = (c >>> 24) & 255;
+    const lum = (r * 0.3 + g * 0.5 + b * 0.2) / 255;
+    const nr = (r / 255) + (lum * tr - r / 255) * k;
+    const ng = (g / 255) + (lum * tg - g / 255) * k;
+    const nb = (b / 255) + (lum * tb - b / 255) * k;
+    t[i] = ((a << 24) | (cl(nb * 255) << 16) | (cl(ng * 255) << 8) |
+      cl(nr * 255)) >>> 0;
+  }
+}
+
 function genStone(): Texture {
   const t = newTex();
   for (let ly = 0; ly < TEX_LOGICAL; ly++)
@@ -1116,6 +1143,7 @@ export function generateAllTextures() {
   const grass = genGrass();
   emboss(grass, 0.15); // lighter touch: survives the floor bake's 2x downscale
   surfaceWeather(grass, weather);
+  tintFloor(grass, activeTheme());
   gTextures[TEX_FLOOR_BASE] = grass;
   // Distance-filtered mips: box-averaged grass so far rows stop shimmering
   gTextures[TEX_FLOOR_MIP1] = makeGrassMip(grass, 8);
