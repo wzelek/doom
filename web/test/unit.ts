@@ -12,6 +12,7 @@ import {
   PROPS, PROP_SOLID, PICKUP_SPAWNS, ENEMY_SPAWNS, RESPAWN_POINTS,
   PLAYER_START, solidAt, bodyFree, zoneAt, WALL_MAP, rayHit, sightFree, TRUNK_R,
   ZONE_FORTRESS, ZONE_LAVA, ZONE_FOREST, ZONE_INDUSTRIAL, ZONE_PLAZA,
+  regenerateWorld,
   BLOBS, distToBlob, terrainH, H_AMP, LAVA_POOLS, lavaAt, validateWorld,
 } from '../src/map.js';
 import { Player } from '../src/player.js';
@@ -960,6 +961,21 @@ ok('RES_STEPS descend within (0,1]',
   ok('avatar: roster tint packs rgb channels',
     rgb.r >= 0 && rgb.r <= 255 && rgb.g >= 0 && rgb.g <= 255 && rgb.b >= 0 && rgb.b <= 255 &&
     (rgb.r + rgb.g + rgb.b) > 0);
+}
+
+// ---- world themes: every identity regenerates a validated world -------------
+{
+  // regenerateWorld mutates the module world in place; run every identity
+  // through the full invariant set (connectivity, walkable spawns, trunk
+  // rings) and restore the shipped briar world afterwards.
+  let bad = '';
+  for (const id of THEME_IDS) {
+    regenerateWorld(id);
+    const issues = validateWorld();
+    if (issues.length) bad += id + ':' + issues[0] + ' ';
+  }
+  regenerateWorld('briar');
+  ok('themes: every identity regenerates a validated world', bad === '');
 }
 
 // ---- world themes: eight unique map identities -------------------------------

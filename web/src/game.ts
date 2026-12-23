@@ -15,7 +15,8 @@ import { RENDER_W, RENDER_H, PI, MAP_W, MAP_H, MAX_ENEMIES, MAX_PLAYERS, MOUSE_S
 import { Player } from './player.js';
 import { Enemy, Projectile, Pickup, Particle, separateEnemies } from './entities.js';
 import { Map, WALL_MAP, PLAYER_START, ENEMY_SPAWNS,
-  PICKUP_SPAWNS, RESPAWN_POINTS, solidAt, zoneAt, lavaAt, PROPS, sightFree } from './map.js';
+  PICKUP_SPAWNS, RESPAWN_POINTS, solidAt, zoneAt, lavaAt, PROPS, sightFree,
+  regenerateWorld } from './map.js';
 import { World3D, RemoteSprite } from './scene3d.js';
 import { Renderer, WPN_KEY } from './renderer.js';
 import { SoundManager } from './sound.js';
@@ -38,7 +39,8 @@ import {
   newStoryState, startCampaign, updateStory, retryChapter, goalTarget,
 } from './story.js';
 import type { StoryState } from './story.js';
-import { setThemeId, activeTheme, type ThemeId } from './themes.js';
+import { THEME_IDS, setThemeId, activeTheme, activeThemeId,
+  type ThemeId } from './themes.js';
 import {
   loadProgress, saveProgress, newRunContext, addXp, levelFromXp, rankKey,
   pendingAchievements, unlockAchievements,
@@ -195,6 +197,7 @@ export class Game {
   // hit-tested by screenTap / mouse click).
   menuRect: { x: number; y: number; w: number; h: number } | null = null;
   private canvasEl: HTMLCanvasElement | null = null; // HUD canvas (tap mapping)
+  private glCanvasEl: HTMLCanvasElement | null = null; // 3D canvas (world rebuild)
 
   togglePause() {
     // Escape / P / menu button on the main menu must never open the in-game
@@ -321,6 +324,7 @@ export class Game {
     this.map.load(WALL_MAP);
     this.resetGame(); // fills enemies/pickups -> sprite pool sizes for the 3D world
     this.canvasEl = hudCanvas;
+    this.glCanvasEl = glCanvas;
     this.renderer = new Renderer(hudCanvas);
     this.soundManager.init();
     this.soundManager.startAmbient(); // buses built now; audible after first gesture
@@ -666,11 +670,30 @@ export class Game {
     }
   }
 
-  // Live map-identity switch (screenshot harness, MP picker later on). Pure
-  // recolour pass: sky/env/fog/lights/materials; topology never regenerates.
+  // Live map-identity switch (MP picker, chapter flow, screenshot harness):
+  // regenerate the topology in place, reload the grid facade, then rebuild
+  // the 3D world on the same canvas (the old context is force-lost first).
+  // Unknown ids are ignored so a garbage welcome packet can't crash the run.
   setTheme(id: ThemeId) {
-    setThemeId(id);
-    this.world?.applyTheme(activeTheme());
+    if (!THEME_IDS.includes(id) || id === activeThemeId()) return;
+    regenerateWorld(id);
+    this.map.load(WALL_MAP);
+    this.world?.dispose();
+    if (this.glCanvasEl && this.glCanvasEl.parentElement) {
+      // fresh canvas takes over: a force-lost context can't be re-acquired
+      // reliably, so the old element leaves the DOM and the new one claims
+      // the stage (same id, CSS keeps stacking/order intact)
+      const fresh = document.createElement('canvas');
+      fresh.id = this.glCanvasEl.id;
+      this.glCanvasEl.replaceWith(fresh);
+      this.glCanvasEl = fresh;
+      this.world = new World3D(fresh, this.enemies.length,
+        this.pickups.length, MAX_PLAYERS);
+      this.world.onThunder = () => {
+        setTimeout(() => this.soundManager.playThunder(),
+          400 + Math.random() * 1200);
+      };
+    }
   }
 
   // Internal resolution changed (phone rotation / window resize): rebuild the

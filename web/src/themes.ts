@@ -36,6 +36,20 @@ export interface WorldTheme {
   // read instantly (green grass turns snowy/ash/sand), because plain
   // material tints can only darken hues, never desaturate them.
   grade: { desat: number; mul: [number, number, number]; lift: [number, number, number] };
+  // layout knobs for the world generator: per-theme rng seeds and densities
+  // make every identity a genuinely different map, not just a recolour.
+  // briar keeps the shipped seeds/counts so its world stays byte-identical.
+  layout: {
+    seed: number;          // obstacle scatter
+    propSeed: number;      // vegetation/props
+    organicSeed: number;   // organic solids (bushes/rocks clusters)
+    pillarSeed: number;    // fortress log pillars
+    scatterTarget: number; // how many obstacles the scatter places
+    poolSeed: number;      // 0 = shipped hand-placed hazard pools
+    pools: number;         // hazard pool count when poolSeed != 0
+    heightAmp: number;     // terrain amplitude multiplier
+    landmarks: number;     // themed structure clusters stamped on top
+  };
 }
 
 // Original shipped palette — the default and the suite's reference look.
@@ -54,6 +68,9 @@ const BRIAR: WorldTheme = {
   hazard: { base: [255, 255, 255], glow: [255, 255, 255] },
   precip: 'rain', starSky: false,
     grade: { desat: 0, mul: [1, 1, 1], lift: [0, 0, 0] },
+    layout: { seed: 0x5eedc0de, propSeed: 0xB5070DE, organicSeed: 0x5EEDB10B,
+      pillarSeed: 0x10975, scatterTarget: 120, poolSeed: 0,
+      pools: 0, heightAmp: 1, landmarks: 0 },
 };
 
 export const THEME_IDS = [
@@ -79,6 +96,9 @@ export const THEMES: Record<ThemeId, WorldTheme> = {
     hazard: { base: [120, 190, 220], glow: [160, 230, 255] },  // frozen brine
     precip: 'snow', starSky: false,
     grade: { desat: 0.55, mul: [1, 1.02, 1.06], lift: [0.02, 0.03, 0.05] },
+    layout: { seed: 0x1a2b3c4d, propSeed: 0x2b3c4d5e, organicSeed: 0x3c4d5e6f,
+      pillarSeed: 0x4d5e6f70, scatterTarget: 90, poolSeed: 0x515051,
+      pools: 4, heightAmp: 0.8, landmarks: 4 },
   },
   ice: {
     id: 'ice',
@@ -95,6 +115,9 @@ export const THEMES: Record<ThemeId, WorldTheme> = {
     hazard: { base: [90, 200, 240], glow: [150, 240, 255] },   // cryo rifts
     precip: 'snow', starSky: false,
     grade: { desat: 0.45, mul: [0.85, 0.95, 1.15], lift: [0, 0.02, 0.05] },
+    layout: { seed: 0x60708090, propSeed: 0x708090a0, organicSeed: 0x8090a0b0,
+      pillarSeed: 0x90a0b0c0, scatterTarget: 110, poolSeed: 0x616061,
+      pools: 5, heightAmp: 0.7, landmarks: 5 },
   },
   volcanic: {
     id: 'volcanic',
@@ -111,6 +134,9 @@ export const THEMES: Record<ThemeId, WorldTheme> = {
     hazard: { base: [255, 120, 40], glow: [255, 190, 90] },    // open lava
     precip: 'embers', starSky: false,
     grade: { desat: 0.25, mul: [1.15, 0.75, 0.6], lift: [0.03, 0, 0] },
+    layout: { seed: 0x71829304, propSeed: 0x82930415, organicSeed: 0x93041526,
+      pillarSeed: 0xa4152637, scatterTarget: 130, poolSeed: 0x717071,
+      pools: 7, heightAmp: 1.1, landmarks: 5 },
   },
   desert: {
     id: 'desert',
@@ -127,6 +153,9 @@ export const THEMES: Record<ThemeId, WorldTheme> = {
     hazard: { base: [96, 66, 40], glow: [150, 100, 50] },     // tar pits
     precip: 'none', starSky: false,
     grade: { desat: 0.15, mul: [1.12, 1.02, 0.72], lift: [0.02, 0.01, 0] },
+    layout: { seed: 0x85a6b7c8, propSeed: 0x96b7c8d9, organicSeed: 0xa7c8d9ea,
+      pillarSeed: 0xb8d9eaeb, scatterTarget: 140, poolSeed: 0x818081,
+      pools: 3, heightAmp: 1.4, landmarks: 6 },
   },
   tropical: {
     id: 'tropical',
@@ -143,6 +172,9 @@ export const THEMES: Record<ThemeId, WorldTheme> = {
     hazard: { base: [90, 170, 60], glow: [150, 240, 110] },   // acid springs
     precip: 'rain', starSky: false,
     grade: { desat: 0, mul: [0.95, 1.05, 0.9], lift: [0, 0.02, 0] },
+    layout: { seed: 0xc9dae8fb, propSeed: 0xdaebfc0c, organicSeed: 0xebfc0d1e,
+      pillarSeed: 0xfc0d1e2f, scatterTarget: 95, poolSeed: 0x919091,
+      pools: 4, heightAmp: 0.9, landmarks: 4 },
   },
   cosmic: {
     id: 'cosmic',
@@ -159,6 +191,9 @@ export const THEMES: Record<ThemeId, WorldTheme> = {
     hazard: { base: [140, 60, 220], glow: [220, 140, 255] },  // void rifts
     precip: 'none', starSky: true,
     grade: { desat: 0.35, mul: [0.75, 0.6, 1.2], lift: [0.02, 0, 0.04] },
+    layout: { seed: 0x3d4e5f60, propSeed: 0x4e5f6071, organicSeed: 0x5f607182,
+      pillarSeed: 0x60718293, scatterTarget: 100, poolSeed: 0xa1a0a1,
+      pools: 6, heightAmp: 0.6, landmarks: 6 },
   },
   industrial: {
     id: 'industrial',
@@ -175,11 +210,20 @@ export const THEMES: Record<ThemeId, WorldTheme> = {
     hazard: { base: [230, 120, 50], glow: [255, 170, 80] },   // slag runs
     precip: 'none', starSky: false,
     grade: { desat: 0.3, mul: [1, 0.98, 0.94], lift: [0, 0, 0] },
+    layout: { seed: 0xb2c3d4e5, propSeed: 0xc3d4e5f6, organicSeed: 0xd4e5f607,
+      pillarSeed: 0xe5f60718, scatterTarget: 125, poolSeed: 0xb1b0b1,
+      pools: 5, heightAmp: 1.0, landmarks: 5 },
   },
 };
 
 // Mutable current identity: modules read activeTheme() at build/recolor time.
+// ?theme=<id> boots straight into an identity (dev screenshots, MP client
+// landing); the world generator reads it at module scope, so it must run here.
 let activeId: ThemeId = 'briar';
+if (typeof location !== 'undefined') {
+  const q = new URLSearchParams(location.search).get('theme');
+  if (q && (THEME_IDS as readonly string[]).includes(q)) activeId = q as ThemeId;
+}
 export function activeTheme(): WorldTheme { return THEMES[activeId]; }
 export function activeThemeId(): ThemeId { return activeId; }
 export function setThemeId(id: ThemeId) { activeId = id; }

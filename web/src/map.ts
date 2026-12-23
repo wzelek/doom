@@ -16,6 +16,9 @@ import {
   WALL_DOOR, WALL_CORNER_OUT, WALL_TALL, WALL_LAVA,
   WALL_CRATE, WALL_BLOCK, WALL_BARRICADE, WALL_HEDGE,
 } from './types.js';
+import { activeTheme, setThemeId, type ThemeId, type WorldTheme } from './themes.js';
+
+type Layout = WorldTheme['layout'];
 
 export const PLAYER_START = { x: 31.5, y: 58.5, angle: 270 };
 
@@ -83,7 +86,7 @@ const PROTECTED: [number, number][] = [
 
 // ---- base layout --------------------------------------------------------------
 
-function buildBase(): Grid {
+function buildBase(L: Layout): Grid {
   const g = blank();
 
   // border wall
@@ -124,15 +127,6 @@ function buildBase(): Grid {
   // Melt lives on the ground now: pools are walkable hazard decals, not wall
   // cubes (stacked lava cubes read as weird orange blocks). Occasional
   // puddles dot the open country too.
-  const blob = (cx: number, cy: number, rx: number, ry: number) => {
-    LAVA_POOLS.push({ x: cx, y: cy, rx, ry });
-  };
-  blob(43, 8, 3.4, 2.6);
-  blob(54, 10, 2.6, 3.2);
-  blob(46, 19, 3.6, 2.2);
-  blob(57, 20, 2.2, 2.8);
-  blob(30, 21, 1.2, 0.9);
-  blob(50, 30, 1.1, 0.8);
   // stone ruins
   fill(g, 39, 13, 43, 13, WALL_STONE); carve(g, 41, 13);
   fill(g, 50, 15, 50, 19, WALL_STONE); carve(g, 50, 17);
@@ -141,7 +135,7 @@ function buildBase(): Grid {
   hollowRect(g, 55, 4, 59, 8, WALL_METAL);
   carve(g, 55, 6); g[5][55] = WALL_DOOR; g[7][55] = WALL_DOOR;
   // scattered log pillars (deterministic, never on lava)
-  const rngP = makeRng(0x10975);
+  const rngP = makeRng(L.pillarSeed);
   let pillars = 0;
   for (let attempt = 0; attempt < 400 && pillars < 9; attempt++) {
     const x = 37 + rngP.i(24), y = 3 + rngP.i(22);
@@ -200,8 +194,8 @@ function buildBase(): Grid {
 // Deterministic sprinkle over open cells with a flood-fill connectivity guard,
 // so no placement can ever wall off a region of the level.
 
-function scatterObstacles(g: Grid) {
-  const rng = makeRng(0x5eedc0de);
+function scatterObstacles(g: Grid, L: Layout) {
+  const rng = makeRng(L.seed);
   const sx = PLAYER_START.x | 0, sy = PLAYER_START.y | 0;
 
   const countReachable = (): number => {
@@ -224,7 +218,7 @@ function scatterObstacles(g: Grid) {
     return count;
   };
 
-  const TARGET = 120;
+  const TARGET = L.scatterTarget;
   let placed = 0;
   for (let attempt = 0; attempt < 3000 && placed < TARGET; attempt++) {
     const cx = rng.i(MAP_W), cy = rng.i(MAP_H);
@@ -404,7 +398,7 @@ export function terrainH(x: number, y: number): number {
   return n * H_AMP * m;
 }
 
-function buildHeightMask(g: Grid) {
+function buildHeightMask(g: Grid, L: Layout) {
   // Multi-source BFS over solid cells: mask ramps 0 -> 1 over 4 cells. Takes
   // the grid directly — WALL_MAP is only assigned once buildWorld() returns.
   const dist = new Int32Array(MAP_W * MAP_H).fill(-1);
@@ -431,6 +425,7 @@ function buildHeightMask(g: Grid) {
       let m = Math.max(0, Math.min(1, (dist[y * MAP_W + x] - 1) / 3));
       const ds = Math.hypot(x - sx, y - sy);
       m = Math.min(m, Math.max(0, Math.min(1, (ds - 2.5) / 2.5)));
+      m = Math.min(1, m * L.heightAmp);   // dunes roll, ice shelves sit flat
       H_MASK[y * MAP_W + x] = m;
     }
 }
@@ -555,8 +550,8 @@ export function zoneAt(x: number, y: number): number {
   return x < MAP_W / 2 ? ZONE_FOREST : ZONE_INDUSTRIAL;
 }
 
-function placeProps(g: Grid) {
-  const rng = makeRng(0xB5070DE);
+function placeProps(g: Grid, L: Layout) {
+  const rng = makeRng(L.propSeed);
   const occupied = new Uint8Array(MAP_W * MAP_H);   // any prop on this cell
   const taken = new Uint8Array(MAP_W * MAP_H);      // spawn / protected cell
 
@@ -650,8 +645,8 @@ function placeProps(g: Grid) {
 // Organic solid scatter: boulders / mounds / logs / brambles as shape blobs.
 // Same protection recipe as the trunk scatter — no overlap with walls, other
 // props, spawns or the start area, and never a cut vertex for the walkable map.
-function placeOrganicSolids(g: Grid) {
-  const rng = makeRng(0x5EEDB10B);
+function placeOrganicSolids(g: Grid, L: Layout) {
+  const rng = makeRng(L.organicSeed);
   const occupied = new Uint8Array(MAP_W * MAP_H);
   for (const p of PROPS) occupied[(p.y | 0) * MAP_W + (p.x | 0)] = 1;
   const taken = new Uint8Array(MAP_W * MAP_H);
@@ -850,9 +845,10 @@ export const RESPAWN_POINTS: [number, number][] = [
 
 // ---- world assembly -------------------------------------------------------------
 
-function buildWorld(): Grid {
-  const g = buildBase();
-  scatterObstacles(g);
+function buildWorld(th: WorldTheme): Grid {
+  const L = th.layout;
+  const g = buildBase(L);
+  scatterObstacles(g, L);
   // never bury a spawn inside fresh cover
   for (const list of [ENEMY_SPAWNS, PICKUP_SPAWNS, RESPAWN_POINTS]) {
     for (const [sx, sy] of list) {
@@ -862,12 +858,147 @@ function buildWorld(): Grid {
   }
   // baseline reachability from the start (with trunks = none placed yet)
   REACH_BASELINE = countReachableFromStart(g);
-  placeProps(g);
-  placeOrganicSolids(g);
+  placeProps(g, L);
+  placeOrganicSolids(g, L);
+  placeLandmarks(g, th);
+  placeHazards(L);
   buildBlobIndex();
-  buildHeightMask(g);
+  buildHeightMask(g, L);
   repairWorld(g);
+  repairReachability(g);
   return g;
+}
+
+// Final safety net #2: the per-writer connectivity guards all count solid
+// cells slightly differently (g walls vs PROP_SOLID vs blob footprints), so
+// a seal can still slip through between them. Whatever the cause, walk a
+// straight line from each unreachable spawn/respawn toward the player start
+// and clear what blocks it (trunks first, then scatter-grade walls — doors
+// and compound grammar stay). Rare by construction; when it fires, the map
+// loses one boulder or crate instead of trapping a mob spawn.
+function repairReachability(g: Grid) {
+  const sx = PLAYER_START.x | 0, sy = PLAYER_START.y | 0;
+  const solidV = (x: number, y: number): boolean =>
+    (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) ? true
+      : (g[y][x] > 0 || PROP_SOLID[y * MAP_W + x] === 1);
+  const bfs = (fromX: number, fromY: number): Uint8Array => {
+    const seen = new Uint8Array(MAP_W * MAP_H);
+    if (solidV(fromX, fromY)) return seen;
+    const stack: number[] = [fromY * MAP_W + fromX];
+    seen[fromY * MAP_W + fromX] = 1;
+    while (stack.length > 0) {
+      const idx = stack.pop() as number;
+      const cx = idx % MAP_W, cy = (idx / MAP_W) | 0;
+      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const nx = cx + dx, ny = cy + dy;
+        const ni = ny * MAP_W + nx;
+        if (nx < 0 || ny < 0 || nx >= MAP_W || ny >= MAP_H) continue;
+        if (seen[ni] || solidV(nx, ny)) continue;
+        seen[ni] = 1;
+        stack.push(ni);
+      }
+    }
+    return seen;
+  };
+  let seen = bfs(sx, sy);
+  const lists: readonly (readonly number[])[][] =
+    [ENEMY_SPAWNS, PICKUP_SPAWNS, RESPAWN_POINTS];
+  for (const list of lists) {
+    for (const [x, y] of list) {
+      if (x < 0 || y < 0 || x >= MAP_W || y >= MAP_H) continue;
+      if (seen[y * MAP_W + x]) continue;
+      let cx = x, cy = y;
+      for (let step = 0; step < MAP_W + MAP_H; step++) {
+        if (cx === sx && cy === sy) break;
+        if (cx !== sx && Math.abs(cx - sx) >= Math.abs(cy - sy))
+          cx += Math.sign(sx - cx);
+        else cy += Math.sign(sy - cy);
+        const i = cy * MAP_W + cx;
+        if (PROP_SOLID[i] === 1) {
+          PROP_SOLID[i] = 0;
+          const pi = PROPS.findIndex(p => (p.x | 0) === cx && (p.y | 0) === cy);
+          if (pi >= 0) PROPS.splice(pi, 1);
+        } else if (g[cy][cx] > 0 && g[cy][cx] !== WALL_DOOR) {
+          g[cy][cx] = 0;
+        }
+      }
+      seen = bfs(sx, sy); // the carve may have connected other spawns too
+    }
+  }
+}
+
+// Hazard pools: briar ships the hand-placed melt set; every other identity
+// gets its own seeded pool geography (same walkable-decal mechanic).
+function placeHazards(L: Layout) {
+  if (L.poolSeed === 0) {
+    LAVA_POOLS.push({ x: 43, y: 8, rx: 3.4, ry: 2.6 });
+    LAVA_POOLS.push({ x: 54, y: 10, rx: 2.6, ry: 3.2 });
+    LAVA_POOLS.push({ x: 46, y: 19, rx: 3.6, ry: 2.2 });
+    LAVA_POOLS.push({ x: 57, y: 20, rx: 2.2, ry: 2.8 });
+    LAVA_POOLS.push({ x: 30, y: 21, rx: 1.2, ry: 0.9 });
+    LAVA_POOLS.push({ x: 50, y: 30, rx: 1.1, ry: 0.8 });
+    return;
+  }
+  const rng = makeRng(L.poolSeed);
+  for (let i = 0; i < L.pools; i++) {
+    const cx = 38 + rng.i(22) + rng.f();
+    const cy = 4 + rng.i(20) + rng.f();
+    LAVA_POOLS.push({ x: cx, y: cy, rx: 1 + rng.f() * 2.6, ry: 1 + rng.f() * 2.4 });
+  }
+}
+
+// Themed landmark clusters: small seeded structures (block / line / ring)
+// stamped on empty ground away from spawns, protected cells and the start,
+// so identities read differently even on the shared district grammar.
+const LANDMARK_WALL: Record<string, number> = {
+  winter: WALL_BLOCK, ice: WALL_STONE, volcanic: WALL_TALL, desert: WALL_BLOCK,
+  cosmic: WALL_TALL, tropical: WALL_BRICK, industrial: WALL_METAL,
+};
+function placeLandmarks(g: Grid, th: WorldTheme) {
+  const L = th.layout;
+  if (!L.landmarks) return;
+  const wt = LANDMARK_WALL[th.id] ?? WALL_STONE;
+  const rng = makeRng((L.seed ^ 0x1234abcd) >>> 0);
+  const taken = new Uint8Array(MAP_W * MAP_H);
+  const mark = (x: number, y: number) => {
+    if (x >= 0 && x < MAP_W && y >= 0 && y < MAP_H) taken[y * MAP_W + x] = 1;
+  };
+  for (const list of [ENEMY_SPAWNS, PICKUP_SPAWNS, RESPAWN_POINTS, PROTECTED])
+    for (const [x, y] of list) mark(x, y);
+  const sx = PLAYER_START.x | 0, sy = PLAYER_START.y | 0;
+  for (let dy = -4; dy <= 4; dy++)
+    for (let dx = -4; dx <= 4; dx++) mark(sx + dx, sy + dy);
+  for (let i = 0; i < L.landmarks; i++) {
+    for (let attempt = 0; attempt < 300; attempt++) {
+      const cx = 4 + rng.i(MAP_W - 9), cy = 4 + rng.i(MAP_H - 9);
+      let clear = true;
+      // window covers the widest stamp (line reaches cx+3), not just 5x5
+      for (let dy = -2; dy <= 2 && clear; dy++)
+        for (let dx = -2; dx <= 3; dx++) {
+          const x = cx + dx, y = cy + dy;
+          if (taken[y * MAP_W + x] || g[y][x] !== 0) { clear = false; break; }
+        }
+      if (!clear) continue;
+      // snapshot the neighbourhood so a stamp that would seal a room or a
+      // spawn corridor (tropical's bunker gate got ringed once) is undone
+      const snap: number[] = [];
+      for (let dy = -2; dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++) snap.push(g[cy + dy][cx + dx]);
+      const kind = i % 3;
+      if (kind === 0) fill(g, cx - 1, cy - 1, cx + 1, cy + 1, wt);        // block
+      else if (kind === 1) fill(g, cx, cy, cx + 3, cy, wt);               // line
+      else hollowRect(g, cx - 1, cy - 1, cx + 1, cy + 1, wt);             // ring
+      if (countReachableFromStart(g) < REACH_BASELINE) {
+        let k = 0;
+        for (let dy = -2; dy <= 2; dy++)
+          for (let dx = -2; dx <= 2; dx++) g[cy + dy][cx + dx] = snap[k++];
+        continue;
+      }
+      for (let dy = -2; dy <= 2; dy++)
+        for (let dx = -2; dx <= 2; dx++) mark(cx + dx, cy + dy);
+      break;
+    }
+  }
 }
 
 // Final safety net: any spawn / respawn / start cell that ended up solid is
@@ -888,7 +1019,22 @@ function repairWorld(g: Grid) {
   }
 }
 
-export const WALL_MAP: Grid = buildWorld();
+export const WALL_MAP: Grid = buildWorld(activeTheme());
+
+// In-place world swap for a theme change: every importer holds the same
+// WALL_MAP / PROPS / LAVA_POOLS / BLOBS references, so mutating them in
+// place re-skins the topology without rebinding a single import. Callers
+// (game.setTheme) then reload their map facade and rebuild the 3D world.
+export function regenerateWorld(id: ThemeId) {
+  setThemeId(id);
+  const g = buildWorld(activeTheme());
+  PROPS.length = 0;
+  PROP_SOLID.fill(0);
+  LAVA_POOLS.length = 0;
+  BLOBS.length = 0;
+  WALL_MAP.length = 0;
+  for (const row of g) WALL_MAP.push(row);
+}
 
 // BFS reachability check used by scripts/map-check.mjs and the dev console.
 export function validateWorld(): string[] {

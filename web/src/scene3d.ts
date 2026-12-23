@@ -41,8 +41,10 @@ import { activeTheme, type WorldTheme } from './themes.js';
 
 // Sky / fog palette — mutable: applyTheme() re-points these at the active
 // theme so the sky painter, fog and env rebake all follow one switch.
-let SKY_TOP = [64, 122, 224], SKY_MID = [126, 178, 240];
-let SKY_HORIZON = [186, 218, 248], HAZE = [216, 232, 250], CLOUD = [248, 250, 254];
+// Initialised from the theme the page booted with (?theme= / default briar).
+const T0 = activeTheme();
+let SKY_TOP = T0.sky[0], SKY_MID = T0.sky[1];
+let SKY_HORIZON = T0.sky[2], HAZE = T0.sky[3], CLOUD = T0.sky[4];
 // storm fog tint (0-1 space, lerped in by the weather block)
 const STORM_GRAY = new THREE.Color(0.36, 0.40, 0.46);
 const SUN_AZ = 42;    // sun azimuth, degrees (world-anchored)
@@ -490,6 +492,25 @@ export class World3D {
 
     this.applyQuality(settings.quality);
     this.buildPools(enemyCount, pickupCount, remoteCount);
+    // lights/fog/materials/grade start life briar-tinted; sync them to the
+    // theme the world was generated with (also the one pass that rebakes env)
+    this.applyTheme(activeTheme());
+  }
+
+  // Tear the world down so a theme switch can rebuild it: dispose every GPU
+  // resource and the renderer. The canvas itself is replaced by the caller
+  // (game.setTheme) — re-acquiring a context on a force-lost canvas proved
+  // unreliable (headless swiftshader refuses it outright), so a fresh canvas
+  // element takes over and the old one is dropped from the DOM.
+  dispose() {
+    this.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.geometry) mesh.geometry.dispose();
+      const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+      if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
+      else if (mat) mat.dispose();
+    });
+    this.renderer.dispose();
   }
 
   // Horizontal FOV (degrees) -> vertical camera FOV for the current aspect.

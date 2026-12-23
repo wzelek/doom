@@ -95,6 +95,7 @@ runner. Workflows: `build.yml` (typecheck, web zip, debug APK, release),
 | `src/screens.ts` | 330 | Death/victory/game-over screen drawing. |
 | `src/net.ts` | 330 | WebRTC wrapper (PeerJS broker for room codes, manual copy-paste fallback). |
 | `src/rooms.ts` | 300 | Public room directory: hand-rolled minimal MQTT 3.1.1 client over WebSocket (QoS 0 + retained), heartbeat/stale-filter, broker override. Codec is pure + unit-tested. |
+| `src/themes.ts` | 260 | Eight map identities: palette/sky/veg/hazard/grade + layout seeds (scatter, props, organic, pillars, pools, landmarks, terrain amp). Pure data + `?theme=` boot; map.ts reads it at generation time. |
 | `src/entities.ts` | 320 | `Enemy` (critter AI: sight/alarm, drift-toward-player idle, unstick fan), `RemotePlayer` glue, `Projectile`, `Pickup`, `Particle`. |
 | `src/types.ts` | 280 | Constants: `MAP_W/H=64`, `MAX_ENEMIES=60`, weapons/damage, critter stats, `TRACER_COLORS`, `RENDER_W/H` + `setRenderAspect()`. |
 | `src/combat.ts` | 260 | Hitscan/projectile combat: `hitscanFrom`, `fireWeapon`, `explodeRocket`, `applyEnemyDamage`, blast shove. |
@@ -139,6 +140,26 @@ relay with x/y/a for tracers/impacts), `proj`, `boom`, `dmg`, `phit`,
 mode), `vote`, `nova`/`novafx`, `dmkill`, `dmwin`, `gameover`, `full`,
 `victory`, `left` — see `mpClientHandle`.
 
+### Map identities and world regeneration
+
+`regenerateWorld(id)` rebuilds the topology in place (WALL_MAP / PROPS /
+PROP_SOLID / LAVA_POOLS / BLOBS keep their references; rows are pushed into
+the same array), then `game.setTheme` reloads the grid facade and rebuilds
+World3D on a *fresh canvas element* — a force-lost context can't be
+re-acquired reliably (headless swiftshader refuses it), so the old canvas
+leaves the DOM. Per-theme layout knobs (seeds, scatter target, pool set,
+landmark count, terrain amplitude) make every identity a genuinely different
+map; briar keeps the shipped seeds so its world stays byte-identical and the
+suites keep their reference look.
+
+Connectivity is defended in layers: per-writer guards (scatter cut-vertex
+check, trunk ring rule, organic footprint tolerance, landmark snapshot +
+reach compare), then `repairReachability` as a final net — BFS with
+validateWorld's own solid test (g + PROP_SOLID); any spawn left unreachable
+gets a straight carve toward the start (trunks first, then non-door walls).
+Without the net, tropical's seeded organic scatter once sealed the bunker
+gate pocket and unit tests caught it; keep both layers.
+
 ### Public room directory (MQTT, `src/rooms.ts`)
 
 Discovery for the PUBLIC ROOMS list: the PeerJS cloud broker only pairs two
@@ -161,6 +182,8 @@ depend on it.
 - 3 MP modes, up to 8 players, quick-match room codes (PeerJS broker),
   public room list (MQTT directory), per-player avatar hues + nametags
   above remote players, hold-to-fire on mouse (touch/gamepad had it).
+- 8 map identities (layout + palette + grade per theme), per-chapter world
+  themes, MP map picker propagated via `welcome`.
 - 13 cute critter species (incl. owl/frog/red panda) that pop into blood +
   species-colored fluff on death; time-gated **elite** variant (4x HP, 1.7x
   size, drops loot) — type + elite flag ride in snapshot `es` rows.

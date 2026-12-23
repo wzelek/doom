@@ -17,6 +17,7 @@ import {
   WEAPON_ROCKET_LAUNCHER, WEAPON_PLASMA, HITSCAN_PARAMS, PI, TRACER_COLORS,
 } from './types.js';
 import { PLAYER_START, rayHit, bodyFree } from './map.js';
+import { activeThemeId, type ThemeId } from './themes.js';
 import { Projectile } from './entities.js';
 import { blastShove } from './combat.js';
 const MODE_KEY = ['mode.coop', 'mode.survival', 'mode.dm'];
@@ -65,6 +66,9 @@ export function mpHandleWelcome(g: Game, msg: any) {
     // host difficulty propagates (backlog P0 #2): validated to the three
     // known bands so a garbage/old-host packet can't corrupt the local pick
     if (msg.diff === 0 || msg.diff === 1 || msg.diff === 2) g.difficulty = msg.diff;
+    // map identity rides along too: the joiner boots into the host's world
+    // (setTheme validates the id and regenerates before the game starts)
+    if (typeof msg.theme === 'string') g.setTheme(msg.theme as ThemeId);
     // seat ourselves where the host put us (host-authoritative spawn)
     if (typeof msg.x === 'number' && typeof msg.y === 'number' &&
         Number.isFinite(msg.x) && Number.isFinite(msg.y)) {
@@ -205,7 +209,8 @@ export function mpHostHandle(g: Game, id: number, msg: any) {
         // point disagreed with the host's placement. The host's difficulty
         // rides along too: joiners fight the same horde scaling the host ran.
         g.net!.send({ t: 'welcome', id, mode: g.mpMode, fragLimit: FRAG_LIMIT,
-          diff: g.difficulty, x: +rp.x.toFixed(2), y: +rp.y.toFixed(2) }, id);
+          diff: g.difficulty, theme: activeThemeId(),
+          x: +rp.x.toFixed(2), y: +rp.y.toFixed(2) }, id);
         break;
       }
       case 'pos': {

@@ -19,6 +19,7 @@ import type { KeybindAction } from './settings.js';
 import { campaignSummary } from './story.js';
 import { loadProgress, progressSummary } from './progress.js';
 import { t, getLang, setLang } from './i18n.js';
+import { THEME_IDS, activeThemeId, type ThemeId } from './themes.js';
 import { RoomDirectory, type RoomListing } from './rooms.js';
 
 // Two layered canvases in #stage: the 3D world (WebGL/three.js) below and the
@@ -186,6 +187,24 @@ const urlMode = new URLSearchParams(window.location.search).get('mode');
 if (urlMode === 'dm') setMode(MODE_DM);
 else if (urlMode === 'survival') setMode(MODE_SURVIVAL);
 setMode(mpModeSel);
+
+// ---- map identity picker (host side) ---------------------------------------
+// Each button rebuilds the world live (setTheme regenerates topology + 3D
+// scene); the pick rides the welcome message, so joiners boot into the same
+// map instead of the joiner's own default.
+const themePick = $('theme-pick');
+for (const id of THEME_IDS) {
+  const b = document.createElement('button');
+  b.className = 'mpbtn mode' + (id === activeThemeId() ? ' sel' : '');
+  b.setAttribute('data-i18n', 'theme.' + id);
+  b.textContent = t('theme.' + id);
+  b.addEventListener('click', () => {
+    themePick.querySelectorAll('.sel').forEach((el) => el.classList.remove('sel'));
+    b.classList.add('sel');
+    game.setTheme(id as ThemeId);
+  });
+  themePick.appendChild(b);
+}
 
 // ---- difficulty picker (persisted; scales horde cap, spawn pace, enemy
 // speed and enemy damage — NORMAL keeps the classic tuning, mul = 1) ----
