@@ -940,10 +940,25 @@ function placeHazards(L: Layout) {
     return;
   }
   const rng = makeRng(L.poolSeed);
+  const keepOut: [number, number][] = [];
+  for (const list of [ENEMY_SPAWNS, PICKUP_SPAWNS, RESPAWN_POINTS])
+    for (const [x, y] of list) keepOut.push([x + 0.5, y + 0.5]);
   for (let i = 0; i < L.pools; i++) {
-    const cx = 38 + rng.i(22) + rng.f();
-    const cy = 4 + rng.i(20) + rng.f();
-    LAVA_POOLS.push({ x: cx, y: cy, rx: 1 + rng.f() * 2.6, ry: 1 + rng.f() * 2.4 });
+    // pools may never sit on a spawn/respawn cell: retry a few positions,
+    // then skip the pool rather than trap a mob (validateWorld pins this)
+    for (let attempt = 0; attempt < 24; attempt++) {
+      const cx = 38 + rng.i(22) + rng.f();
+      const cy = 4 + rng.i(20) + rng.f();
+      const rx = 1 + rng.f() * 2.6, ry = 1 + rng.f() * 2.4;
+      let clean = true;
+      for (const [sx, sy] of keepOut) {
+        const dx = (sx - cx) / (rx + 1), dy = (sy - cy) / (ry + 1);
+        if (dx * dx + dy * dy <= 1) { clean = false; break; }
+      }
+      if (!clean) continue;
+      LAVA_POOLS.push({ x: cx, y: cy, rx, ry });
+      break;
+    }
   }
 }
 
@@ -972,11 +987,14 @@ function placeLandmarks(g: Grid, th: WorldTheme) {
     for (let attempt = 0; attempt < 300; attempt++) {
       const cx = 4 + rng.i(MAP_W - 9), cy = 4 + rng.i(MAP_H - 9);
       let clear = true;
-      // window covers the widest stamp (line reaches cx+3), not just 5x5
+      // window covers the widest stamp (line reaches cx+3), not just 5x5.
+      // PROP_SOLID (trunks) is in the rejection set too: a landmark wall
+      // diagonally beside a trunk is the exact pinch validateWorld rejects.
       for (let dy = -2; dy <= 2 && clear; dy++)
         for (let dx = -2; dx <= 3; dx++) {
           const x = cx + dx, y = cy + dy;
-          if (taken[y * MAP_W + x] || g[y][x] !== 0) { clear = false; break; }
+          if (taken[y * MAP_W + x] || g[y][x] !== 0 ||
+              PROP_SOLID[y * MAP_W + x] === 1) { clear = false; break; }
         }
       if (!clear) continue;
       // snapshot the neighbourhood so a stamp that would seal a room or a
@@ -1027,11 +1045,14 @@ export const WALL_MAP: Grid = buildWorld(activeTheme());
 // (game.setTheme) then reload their map facade and rebuild the 3D world.
 export function regenerateWorld(id: ThemeId) {
   setThemeId(id);
-  const g = buildWorld(activeTheme());
+  // Clear BEFORE building: buildBlobIndex indexes into BLOBS while it runs,
+  // so emptying it after buildWorld would leave blobCells pointing at an
+  // emptied array and every per-frame blob query would throw.
   PROPS.length = 0;
   PROP_SOLID.fill(0);
   LAVA_POOLS.length = 0;
   BLOBS.length = 0;
+  const g = buildWorld(activeTheme());
   WALL_MAP.length = 0;
   for (const row of g) WALL_MAP.push(row);
 }

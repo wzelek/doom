@@ -679,15 +679,13 @@ export class Game {
     regenerateWorld(id);
     this.map.load(WALL_MAP);
     this.world?.dispose();
-    if (this.glCanvasEl && this.glCanvasEl.parentElement) {
-      // fresh canvas takes over: a force-lost context can't be re-acquired
-      // reliably, so the old element leaves the DOM and the new one claims
-      // the stage (same id, CSS keeps stacking/order intact)
-      const fresh = document.createElement('canvas');
-      fresh.id = this.glCanvasEl.id;
-      this.glCanvasEl.replaceWith(fresh);
-      this.glCanvasEl = fresh;
-      this.world = new World3D(fresh, this.enemies.length,
+    // Rebuild on the SAME canvas element: dispose() frees GPU resources but
+    // does not lose the context, so the new renderer re-initialises on it.
+    // Swapping the element instead orphaned every captured canvas reference
+    // (mouse look, mousedown, pointer lock in main.ts/touch.ts) and dropped
+    // the lock mid-run — the run felt frozen after a chapter change.
+    if (this.glCanvasEl) {
+      this.world = new World3D(this.glCanvasEl, this.enemies.length,
         this.pickups.length, MAX_PLAYERS);
       this.world.onThunder = () => {
         setTimeout(() => this.soundManager.playThunder(),

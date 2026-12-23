@@ -433,6 +433,14 @@ ok('RES_STEPS descend within (0,1]',
   ok('story: survive goal waits for the full timer',
     g.story.phase === 'goal' && g.story.goal === 0);
   updateStory(g, 2);
+  // ch0 grew its own boss (winter identity): survive hands over to it
+  ok('story: survive goal hands over to the chapter boss',
+    g.story.phase === 'goal' && g.story.goal === 1);
+  const b0 = g.story.bossSlot >= 0 ? g.enemies[g.story.bossSlot] : null;
+  ok('story: ch0 boss carries its name and hp',
+    !!b0 && !!b0.boss && b0.bossName === CHAPTERS[0].goals[1].bossName &&
+    b0.maxHealth === CHAPTERS[0].goals[1].bossHp);
+  storyOnEnemyKilled(g, b0);
   ok('story: survive goal completes into the outro',
     g.story.phase === 'outro');
   updateStory(g, 5);
@@ -453,6 +461,11 @@ ok('RES_STEPS descend within (0,1]',
   const pt2 = zonePoint(CHAPTERS[1].zone, CHAPTERS[1].goals[2].point ?? 1);
   g.player.x = pt2.x; g.player.y = pt2.y;
   updateStory(g, 0.016);
+  // ch1 grew its own boss (ice identity): beacons hand over to it
+  ok('story: all reach beacons hand over to the chapter boss',
+    g.story.phase === 'goal' && g.story.goal === 3);
+  const b1 = g.story.bossSlot >= 0 ? g.enemies[g.story.bossSlot] : null;
+  storyOnEnemyKilled(g, b1);
   ok('story: all reach beacons move the chapter to outro',
     g.story.phase === 'outro');
 
@@ -534,17 +547,19 @@ ok('RES_STEPS descend within (0,1]',
   storyOnEnemyKilled(gk, { boss: false });
   updateStory(gk, 2);   // intro -> goal
   updateStory(gk, 44);
-  updateStory(gk, 2);   // survive completes -> outro
+  updateStory(gk, 2);   // survive completes -> ch0 boss goal
+  const bk = gk.story.bossSlot >= 0 ? gk.enemies[gk.story.bossSlot] : null;
+  storyOnEnemyKilled(gk, bk);   // boss down -> outro
   updateStory(gk, 5);   // next chapter starts
   ok('story: campaign totalKills carries across chapters',
-    gk.story.chapter === 1 && gk.story.totalKills === 2);
+    gk.story.chapter === 1 && gk.story.totalKills === 3);
   ok('story: chapter start grants its loadout to the player',
     !!(gk.player as any).ownsRocket && ((gk.player as any).rocketAmmo || 0) > 0);
   updateStory(gk, 2);   // intro -> reach goal 0
   gk.deathScreen = true;
   retryChapter(gk);
   ok('story: death retry keeps campaign totalKills',
-    gk.story.chapter === 1 && gk.story.totalKills === 2 &&
+    gk.story.chapter === 1 && gk.story.totalKills === 3 &&
     gk.story.phase === 'goal' && gk.story.goal === 0);
 
   // goalTarget: reach objective exposes its world target for beacon/HUD
@@ -811,10 +826,10 @@ ok('RES_STEPS descend within (0,1]',
   // every campaign boss carries a variant gimmick; MATKA enrages early
   const bossGoals = CHAPTERS.flatMap(ch => ch.goals.filter(gl => gl.kind === 'boss'));
   ok('story: every boss has a trait and MATKA enrages at half HP',
-    bossGoals.length === 5 &&
+    bossGoals.length === 7 &&
     bossGoals.every(gl => gl.bossTrait === 1 || gl.bossTrait === 2 ||
       gl.bossTrait === 3) &&
-    bossGoals[4].bossEnrageAt === 0.5);
+    bossGoals[6].bossEnrageAt === 0.5);
 }
 
 // ---- ground lava + single-target hitscan -------------------------------------
