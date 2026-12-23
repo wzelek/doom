@@ -339,6 +339,19 @@
       text-align: center;
       text-transform: uppercase;
     }
+    /* public room list rows: code / mode / players / join */
+    .rl-row {
+      display: flex; gap: 10px; align-items: center; justify-content: center;
+      margin: 7px 0;
+    }
+    .rl-code {
+      font-family: "Courier New", monospace;
+      font-size: 17px; letter-spacing: 4px; color: #ffe080;
+      text-shadow: 2px 2px 0 #1b120a;
+      min-width: 92px; text-align: left;
+    }
+    .rl-mode { font-size: 12px; letter-spacing: 1px; color: #9fb3c8; min-width: 92px; text-align: left; }
+    .rl-players { font-size: 12px; color: #cfe3d0; min-width: 40px; text-align: left; }
     #mp-name {
       background: #152414;
       color: #f2e6c4;
@@ -544,6 +557,7 @@
         <div class="mp-buttons">
           <button id="btn-create-room" class="mpbtn primary" data-i18n="mp.create">CREATE ROOM</button>
           <button id="btn-join-code" class="mpbtn" data-i18n="mp.joincode">JOIN BY CODE</button>
+          <button id="btn-public" class="mpbtn" data-i18n="mp.public">PUBLIC ROOMS</button>
           <button id="btn-mp-back" class="mpbtn" data-i18n="back">◀ BACK</button>
         </div>
         <div class="mp-buttons">
@@ -571,6 +585,13 @@
         <p><input id="room-code-in" class="roominput" maxlength="8" spellcheck="false" placeholder="ABC123"></p>
         <button id="btn-room-join-go" class="mpbtn primary" data-i18n="mp.joinbtn">JOIN</button>
         <p id="room-join-status" class="mpstatus"></p>
+      </div>
+      <div id="view-room-list" style="display:none">
+        <button id="btn-room-list-back" class="mpbtn small" data-i18n="back">◀ BACK</button>
+        <p class="mplabel" data-i18n="rl.title">PUBLIC ROOMS:</p>
+        <div id="room-list"></div>
+        <p id="room-list-status" class="mpstatus"></p>
+        <p class="foot" data-i18n="rl.note">Rooms stay listed while their host keeps the room open — joining works exactly like JOIN BY CODE.</p>
       </div>
       <div id="view-host" style="display:none">
         <button id="btn-host-back" class="mpbtn small" data-i18n="back">◀ BACK</button>

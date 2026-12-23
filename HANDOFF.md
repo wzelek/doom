@@ -94,6 +94,7 @@ runner. Workflows: `build.yml` (typecheck, web zip, debug APK, release),
 | `src/i18n.ts` | 350 | PL/EN dictionary + `t(key)`; canvas strings fold diacritics via the pixel font. |
 | `src/screens.ts` | 330 | Death/victory/game-over screen drawing. |
 | `src/net.ts` | 330 | WebRTC wrapper (PeerJS broker for room codes, manual copy-paste fallback). |
+| `src/rooms.ts` | 300 | Public room directory: hand-rolled minimal MQTT 3.1.1 client over WebSocket (QoS 0 + retained), heartbeat/stale-filter, broker override. Codec is pure + unit-tested. |
 | `src/entities.ts` | 320 | `Enemy` (critter AI: sight/alarm, drift-toward-player idle, unstick fan), `RemotePlayer` glue, `Projectile`, `Pickup`, `Particle`. |
 | `src/types.ts` | 280 | Constants: `MAP_W/H=64`, `MAX_ENEMIES=60`, weapons/damage, critter stats, `TRACER_COLORS`, `RENDER_W/H` + `setRenderAspect()`. |
 | `src/combat.ts` | 260 | Hitscan/projectile combat: `hitscanFrom`, `fireWeapon`, `explodeRocket`, `applyEnemyDamage`, blast shove. |
@@ -138,10 +139,28 @@ relay with x/y/a for tracers/impacts), `proj`, `boom`, `dmg`, `phit`,
 mode), `vote`, `nova`/`novafx`, `dmkill`, `dmwin`, `gameover`, `full`,
 `victory`, `left` — see `mpClientHandle`.
 
+### Public room directory (MQTT, `src/rooms.ts`)
+
+Discovery for the PUBLIC ROOMS list: the PeerJS cloud broker only pairs two
+peers by id and has no listing API, and the game has no backend, so hosts
+publish a retained heartbeat `{m,p,t}` to `doomcraft/v1/rooms/<CODE>` every
+3 s while a room is open; list clients subscribe to `doomcraft/v1/rooms/+`
+and receive all retained rooms on subscribe. Clean leave publishes an empty
+retained payload (delete); a crashed host vanishes via the stale filter
+(>12 s old heartbeats dropped). Brokers: EMQX → HiveMQ → Mosquitto public
+WS endpoints, two attempts per broker and two passes before giving up —
+public brokers flap (the same CONNECT packet can be accepted or refused a
+second apart, observed live), hence the retry policy. Override with
+`?rooms=<url>` / `localStorage['doomcraft:rooms']` (same pattern as the ICE
+override). The directory is best effort: join-by-code / invite links never
+depend on it.
+
 ## 4. Current feature state (all implemented, tested, deployed)
 
 - 64×64 multi-biome map with solid props, connectivity validation.
-- 3 MP modes, up to 8 players, quick-match room codes (PeerJS broker).
+- 3 MP modes, up to 8 players, quick-match room codes (PeerJS broker),
+  public room list (MQTT directory), per-player avatar hues + nametags
+  above remote players, hold-to-fire on mouse (touch/gamepad had it).
 - 13 cute critter species (incl. owl/frog/red panda) that pop into blood +
   species-colored fluff on death; time-gated **elite** variant (4x HP, 1.7x
   size, drops loot) — type + elite flag ride in snapshot `es` rows.

@@ -19,6 +19,7 @@ import type { KeybindAction } from './settings.js';
 import { campaignSummary } from './story.js';
 import { loadProgress, progressSummary } from './progress.js';
 import { t, getLang, setLang } from './i18n.js';
+import { RoomDirectory, type RoomListing } from './rooms.js';
 
 // Two layered canvases in #stage: the 3D world (WebGL/three.js) below and the
 // transparent 2D HUD canvas on top. Both are 512x384 internally and upscaled
@@ -134,7 +135,7 @@ const startGame = (campaign = false) => {
 // the multiplayer UI has its own handlers and must not be swallowed here.
 const inMpUi = (t: EventTarget | null) =>
   !!(t as HTMLElement | null)?.closest(
-    '.mpbtn, textarea, input, .roomcode, #view-mp, #view-host, #view-join, #view-room-host, #view-room-join, #view-settings');
+    '.mpbtn, textarea, input, .roomcode, #view-mp, #view-host, #view-join, #view-room-host, #view-room-join, #view-room-list, #view-settings');
 overlay.addEventListener('click', (e) => {
   if (inMpUi(e.target)) return;
   startGame();
@@ -151,6 +152,7 @@ const $ = (id: string) => document.getElementById(id) as HTMLElement;
 const views: Record<string, HTMLElement> = {
   main: $('view-main'), mp: $('view-mp'), host: $('view-host'), join: $('view-join'),
   'room-host': $('view-room-host'), 'room-join': $('view-room-join'),
+  'room-list': $('view-room-list'),
 };
 const showView = (name: string) => {
   for (const k of Object.keys(views)) views[k].style.display = k === name ? 'block' : 'none';
@@ -507,6 +509,8 @@ const genRoomCode = () => {
 
 $('btn-create-room').addEventListener('click', async () => {
   showView('room-host');
+  // A re-host must not leave the previous code listed in the public directory.
+  roomsDir?.unhost();
   setStatus('room-host-status', 'CONNECTING TO BROKER…');
   ($('room-code') as HTMLElement).textContent = '······';
   ($('room-mode') as HTMLElement).textContent =
@@ -525,6 +529,13 @@ $('btn-create-room').addEventListener('click', async () => {
       await n.hostRoom(code);
       ($('room-code') as HTMLElement).textContent = code;
       setStatus('room-host-status', 'ROOM OPEN — SHARE THE CODE');
+      // List the room in the public directory (best effort: join-by-code and
+      // invite links keep working when the directory broker is unreachable).
+      const d = ensureDir();
+      d.connect().then(() => d.host(code, () => ({
+        mode: mpModeSel,
+        players: Math.min(8, (net?.peers.length ?? 0) + 1),
+      }))).catch(() => { /* directory is optional */ });
       return;
     } catch (e) {
       if (!String((e as Error)?.message ?? e).includes('ROOM-TAKEN')) {
@@ -536,8 +547,16 @@ $('btn-create-room').addEventListener('click', async () => {
   setStatus('room-host-status', 'COULD NOT RENT A ROOM CODE — TRY AGAIN');
 });
 $('btn-room-host-back').addEventListener('click', () => {
+  roomsDir?.unhost();
   net?.close(); net = null;
   showView('mp');
+});
+// Best effort: pull our room from the public directory when the tab goes
+// away. A hard crash leaves the retained message behind, but list-side
+// readers drop entries whose heartbeat goes stale within FRESH_MS.
+window.addEventListener('pagehide', () => {
+  roomsDir?.unhost();
+  roomsDir?.close();
 });
 $('btn-room-copy').addEventListener('click', async () => {
   const code = ($('room-code') as HTMLElement).textContent ?? '';
@@ -566,13 +585,14 @@ $('btn-room-join-back').addEventListener('click', () => {
   net?.close(); net = null;
   showView('mp');
 });
-$('btn-room-join-go').addEventListener('click', async () => {
-  const code = (($('room-code-in') as HTMLInputElement).value.trim()).toUpperCase();
+// Shared join path: the code-entry view and the public room list both funnel
+// through here (same Net setup, same status target per caller).
+const startJoin = async (code: string, statusId: string) => {
   if (!/^[A-Z0-9]{4,8}$/.test(code)) {
-    setStatus('room-join-status', 'CODE LOOKS WRONG (4-8 LETTERS/DIGITS)');
+    setStatus(statusId, 'CODE LOOKS WRONG (4-8 LETTERS/DIGITS)');
     return;
   }
-  setStatus('room-join-status', 'CONNECTING…');
+  setStatus(statusId, 'CONNECTING…');
   const n = new Net();
   net = n;
   game.attachNet(n, false, mpName());
@@ -580,11 +600,72 @@ $('btn-room-join-go').addEventListener('click', async () => {
   game.onHostLost = () => window.location.reload(); // host gone: back to a clean state
   try {
     await n.joinRoom(code);
-    setStatus('room-join-status', 'CONNECTED — WAITING FOR HOST…');
+    setStatus(statusId, 'CONNECTED — WAITING FOR HOST…');
   } catch (e) {
-    setStatus('room-join-status', 'JOIN FAILED: ' + e);
+    setStatus(statusId, 'JOIN FAILED: ' + e);
   }
+};
+$('btn-room-join-go').addEventListener('click', () => {
+  const code = (($('room-code-in') as HTMLInputElement).value.trim()).toUpperCase();
+  void startJoin(code, 'room-join-status');
 });
+
+// ---- public room directory (MQTT over public brokers; see rooms.ts) --------
+// Lazy: nothing connects until someone opens the list or hosts a room, so
+// single-player sessions never touch the network.
+let roomsDir: RoomDirectory | null = null;
+const ensureDir = (): RoomDirectory => {
+  if (!roomsDir) {
+    roomsDir = new RoomDirectory();
+    roomsDir.onStatus = (s) => {
+      // Only the list view surfaces directory state; other views ignore it.
+      if (views['room-list'].style.display === 'none') return;
+      setStatus('room-list-status',
+        s === 'connecting' ? 'CONNECTING TO DIRECTORY…'
+        : s === 'error' ? 'DIRECTORY UNAVAILABLE — USE JOIN BY CODE'
+        : '');
+    };
+  }
+  return roomsDir;
+};
+const renderRooms = (list: RoomListing[]) => {
+  const box = $('room-list');
+  box.innerHTML = '';
+  if (!list.length) {
+    const p = document.createElement('p');
+    p.className = 'mplabel';
+    p.style.textAlign = 'center';
+    p.textContent = t('rl.empty');
+    box.appendChild(p);
+    return;
+  }
+  list.sort((a, b) => b.t - a.t); // freshest heartbeats first
+  for (const r of list) {
+    const row = document.createElement('div');
+    row.className = 'rl-row';
+    const code = document.createElement('span');
+    code.className = 'rl-code'; code.textContent = r.code;
+    const mode = document.createElement('span');
+    mode.className = 'rl-mode'; mode.textContent = MODE_NAMES[r.mode] ?? 'CO-OP';
+    const pl = document.createElement('span');
+    pl.className = 'rl-players'; pl.textContent = r.players + '/8';
+    const btn = document.createElement('button');
+    btn.className = 'mpbtn small'; btn.textContent = t('mp.joinbtn');
+    btn.addEventListener('click', () => { void startJoin(r.code, 'room-list-status'); });
+    row.append(code, mode, pl, btn);
+    box.appendChild(row);
+  }
+};
+$('btn-public').addEventListener('click', () => {
+  showView('room-list');
+  const d = ensureDir();
+  d.list(renderRooms);
+  if (d.status === 'idle' || d.status === 'error') {
+    setStatus('room-list-status', 'CONNECTING TO DIRECTORY…');
+    d.connect().catch(() => { /* onStatus already shows DIRECTORY UNAVAILABLE */ });
+  } else if (d.status === 'open') setStatus('room-list-status', '');
+});
+$('btn-room-list-back').addEventListener('click', () => showView('mp'));
 
 // Mouse look
 document.addEventListener('mousemove', (e) => {

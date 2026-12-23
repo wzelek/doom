@@ -28,6 +28,11 @@ import {
 import { mapGamepad, deadzone } from '../src/gamepad.js';
 import { hitscanFrom } from '../src/combat.js';
 import { glyphKey } from '../src/renderer.js';
+import {
+  vbiEncode, encodeConnect, encodeSubscribe, encodePublish, encodePingReq,
+  decode, parseListing, filterFresh, ROOMS_TOPIC, FRESH_MS,
+} from '../src/rooms.js';
+import { avatarHue, avatarNum } from '../src/models3d.js';
 import { rollPickupType } from '../src/game.js';
 import { mpApplySnap } from '../src/mp.js';
 import {
@@ -880,6 +885,77 @@ ok('RES_STEPS descend within (0,1]',
   // now resolves like the rest
   ok('font: unknown chars pass through; Ć covered',
     glyphKey('☃') === '☃' && glyphKey('ć') === 'Ć' && glyphKey('Ć') === 'Ć');
+}
+
+// ---- public room directory: MQTT codec + listing helpers ---------------------
+{
+  // remaining-length VBI: 1-byte boundary cases and the 2-byte rollover
+  ok('mqtt: vbiEncode boundaries',
+    JSON.stringify(vbiEncode(0)) === '[0]' &&
+    JSON.stringify(vbiEncode(127)) === '[127]' &&
+    JSON.stringify(vbiEncode(128)) === '[128,1]' &&
+    JSON.stringify(vbiEncode(16383)) === '[255,127]');
+
+  // CONNECT: fixed header 0x10, "MQTT" proto name, level 4, keepalive 60
+  const conn = encodeConnect('dmc-test');
+  ok('mqtt: connect packet shape',
+    conn[0] === 0x10 && conn.indexOf(0x4d) > 0 &&  // 'M' of "MQTT"
+    Array.from(conn).includes(60));
+
+  // PUBLISH: retained flag flips bit 0 of the fixed header; QoS 0 has no pid
+  const pub = encodePublish(ROOMS_TOPIC + 'ABC123', '{"m":0,"p":1,"t":5}', true);
+  ok('mqtt: publish retained bit',
+    (pub[0] & 1) === 1 && (encodePublish('t', 'x', false)[0] & 1) === 0);
+  const back = decode(pub);
+  ok('mqtt: publish roundtrip',
+    back.length === 1 && back[0].kind === 'publish' &&
+    back[0].topic === ROOMS_TOPIC + 'ABC123' &&
+    back[0].payload === '{"m":0,"p":1,"t":5}');
+
+  // multi-byte remaining length (>125 bytes of body) must survive the VBI split
+  const big = encodePublish(ROOMS_TOPIC + 'BIG', 'x'.repeat(200), true);
+  const bigBack = decode(big);
+  ok('mqtt: multi-byte remaining length',
+    bigBack.length === 1 && bigBack[0].payload === 'x'.repeat(200));
+
+  // concatenated packets in one WebSocket frame decode independently
+  const joined = new Uint8Array([...encodePingReq(), ...encodeSubscribe(7, 'doomcraft/v1/rooms/+')]);
+  const dec = decode(joined);
+  ok('mqtt: concatenated packets',
+    dec.length === 2 && dec[0].kind === 'pingresp' && dec[1].kind === 'other');
+
+  // SUBSCRIBE fixed header (type 8, requested-QoS bit set)
+  ok('mqtt: subscribe header', encodeSubscribe(1, 'doomcraft/v1/rooms/+')[0] === 0x82);
+
+  // listing parse + freshness filter
+  const now = 1_000_000;
+  const fresh = { code: 'ABC123', mode: 1, players: 2, t: now - 100 };
+  const stale = { code: 'OLD123', mode: 0, players: 1, t: now - FRESH_MS - 1 };
+  ok('rooms: parseListing accepts valid heartbeat',
+    JSON.stringify(parseListing(ROOMS_TOPIC + 'ABC123',
+      '{"m":1,"p":2,"t":' + (now - 100) + '}')) === JSON.stringify(fresh));
+  ok('rooms: parseListing rejects junk',
+    parseListing(ROOMS_TOPIC + 'X', 'not json') === null &&
+    parseListing('other/topic', '{}') === null &&
+    parseListing(ROOMS_TOPIC + 'X', '') === null);
+  ok('rooms: filterFresh drops stale heartbeats',
+    JSON.stringify(filterFresh([fresh, stale], now)) === JSON.stringify([fresh]));
+}
+
+// ---- per-player avatar palette (hue from nickname) ---------------------------
+{
+  // stable + case-insensitive: the same name wears the same hue on every peer
+  ok('avatar: hue is stable and case-insensitive',
+    avatarHue('ŁÓDŹ') === avatarHue('łódź') && avatarHue('ŁÓDŹ') >= 0 && avatarHue('ŁÓDŹ') < 360);
+  // distinct names spread across the wheel (fixed pair, deterministic hash)
+  ok('avatar: different names get different hues',
+    avatarHue('ALPHA') !== avatarHue('BETA'));
+  // HUD packing: channels land where css() reads them (r in the low byte)
+  const n = avatarNum('TEST');
+  const rgb = { r: n & 255, g: (n >> 8) & 255, b: (n >> 16) & 255 };
+  ok('avatar: roster tint packs rgb channels',
+    rgb.r >= 0 && rgb.r <= 255 && rgb.g >= 0 && rgb.g <= 255 && rgb.b >= 0 && rgb.b <= 255 &&
+    (rgb.r + rgb.g + rgb.b) > 0);
 }
 
 // ---- pickup roll table (exported weights) ------------------------------------

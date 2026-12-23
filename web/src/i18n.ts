@@ -64,6 +64,15 @@ const DICT: Record<string, [string, string]> = {
   ],
   'mp.roomcode': ['ROOM CODE:', 'KOD POKOJU:'],
   'mp.joinbtn': ['JOIN', 'DOŁĄCZ'],
+  'mp.public': ['PUBLIC ROOMS', 'PUBLICZNE POKOJE'],
+  'rl.title': ['PUBLIC ROOMS:', 'PUBLICZNE POKOJE:'],
+  'rl.empty': ['NO PUBLIC ROOMS RIGHT NOW — CREATE ONE!', 'BRAK POKOI — UTWÓR SWÓJ!'],
+  'rl.note': [
+    'Rooms stay listed while their host keeps the room open — joining works ' +
+    'exactly like JOIN BY CODE.',
+    'Pokoje widnieją na liście, dopóki gospodarz trzyma pokój otwarty — ' +
+    'dołączanie działa dokładnie jak DOŁĄCZ KODEM.',
+  ],
   'mp.h1': ['1. SEND THIS CODE TO THE JOINER:', '1. WYŚLIJ TEN KOD DOŁĄCZĄCEMU:'],
   'mp.h2': ['2. PASTE THEIR REPLY CODE HERE:', '2. WKLEJ TUTAJ ICH KOD ODPOWIEDZI:'],
   'mp.connect': ['CONNECT', 'POŁĄCZ'],

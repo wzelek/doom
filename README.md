@@ -48,7 +48,7 @@ No external asset libraries — textures, sprites, weapon viewmodels and sounds 
 - **Best records** — kills/time (co-op), wave+kills (survival) and frags (deathmatch) persist in `localStorage` and show up on the menu, each tagged with the **difficulty** it was set on; a per-difficulty record table rides along in storage for future records screens
 - **Hit-direction arrow** — a red arrow around the crosshair points at whatever just hurt you; when another **player** lands the hit it turns into an orange diamond, so PvP fire is tellable at a glance (works through the multiplayer damage channel too)
 - **Player identity in multiplayer** — every nickname maps to a stable armor hue (the same name wears the same colours on every machine), roster and scoreboard tints match it, and a small pixel-font nametag floats above each remote player (green for allies, orange for DM rivals)
-- **Multiplayer for up to 8 players** — three modes over WebRTC data channels: **CO-OP** (endless shared horde), **SURVIVAL** (endless monster waves, arcade respawn, game over when the whole team is down) and **DEATHMATCH** (players vs players, first to 15 frags wins; a kill never ends the game — the dead player respawns at a random safe spot). Quick match with a short room code (public broker pairs players, gameplay stays P2P), or manual copy-paste codes for zero-internet LAN. The host sanity-checks every client message (rate limit, position plausibility + walkability, fire-rate caps, shape checks), clients get a clear **HOST DISCONNECTED** screen when the room dies, holding **Tab** shows the scoreboard, and the deathmatch victory screen doubles as a **next-round mode vote** (keys 1-3 or tap; majority starts the new round). See [Multiplayer](#multiplayer)
+- **Multiplayer for up to 8 players** — three modes over WebRTC data channels: **CO-OP** (endless shared horde), **SURVIVAL** (endless monster waves, arcade respawn, game over when the whole team is down) and **DEATHMATCH** (players vs players, first to 15 frags wins; a kill never ends the game — the dead player respawns at a random safe spot). Quick match with a short room code (public broker pairs players, gameplay stays P2P), a **PUBLIC ROOMS** browser listing every open room on the internet (MQTT directory), or manual copy-paste codes for zero-internet LAN. The host sanity-checks every client message (rate limit, position plausibility + walkability, fire-rate caps, shape checks), clients get a clear **HOST DISCONNECTED** screen when the room dies, holding **Tab** shows the scoreboard, and the deathmatch victory screen doubles as a **next-round mode vote** (keys 1-3 or tap; majority starts the new round). See [Multiplayer](#multiplayer)
 - **Android app** — Capacitor shell around the web build; debug APK built by CI; hardware/gesture Back closes menus first, pauses the run, returns from end screens to the main menu, and only exits the app from the main menu
 - **Single-file web build** — `dist/index.html` is fully self-contained and runs straight from disk (`file://`), no server needed
 
@@ -106,6 +106,18 @@ Two ways to connect:
    symmetric/CGNAT networks supply your own TURN relay via the custom ICE
    list (`window.__DOOMCRAFT_ICE__`, `localStorage['doomcraft:ice']` or
    `?ice=<JSON array>`; see `getIceServers` in `web/src/net.ts`).
+
+**Public room list:**
+
+**MULTIPLAYER → PUBLIC ROOMS** shows every room currently open on the
+internet, with mode, player count and a JOIN button. Discovery rides on
+public MQTT brokers (EMQX / HiveMQ / Mosquitto, tried in order): a host
+publishes a retained heartbeat to `doomcraft/v1/rooms/<CODE>` every 3 s,
+browsers subscribe to the wildcard topic and get the live list. Listings
+whose heartbeat goes stale (>12 s) drop off automatically, so a crashed
+host vanishes without cleanup. The directory is best effort — join-by-code
+and invite links keep working when no broker is reachable; the broker list
+can be overridden with `?rooms=<url>` or `localStorage['doomcraft:rooms']`.
 
 **Manual LAN mode (zero internet):**
 
