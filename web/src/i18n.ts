@@ -52,17 +52,15 @@ const DICT: Record<string, [string, string]> = {
     'DEATHMATCH: gracze vs gracze (pierwszy do 15 fragów).',
   ],
   'mp.foot2': [
-    'Up to 8 players over the internet — no LAN needed.',
-    'Do 8 graczy przez internet — LAN nie jest potrzebny.',
+    'Up to 8 players over the internet.',
+    'Do 8 graczy przez internet.',
   ],
   'mp.sharecode': ['SHARE THIS ROOM CODE:', 'KOD TEGO POKOJU:'],
   'mp.copycode': ['COPY CODE', 'KOPIUJ KOD'],
   'mp.invite': ['COPY INVITE LINK', 'KOPIUJ LINK ZAPROSZENIA'],
   'mp.sharenote': [
-    'Share the code or the invite link — anyone on the internet can join ' +
-    '(no LAN needed).',
-    'Przekaż kod lub link — każdy przez internet może dołączyć (LAN nie jest ' +
-    'potrzebny).',
+    'Share the code or the invite link — anyone on the internet can join.',
+    'Przekaż kod lub link — każdy przez internet może dołączyć.',
   ],
   'mp.roomcode': ['ROOM CODE:', 'KOD POKOJU:'],
   'mp.joinbtn': ['JOIN', 'DOŁĄCZ'],

@@ -99,7 +99,7 @@ Two ways to connect:
    the join screen with the code prefilled).
 2. Phone B: **MULTIPLAYER → JOIN BY CODE**, types the code (or opens the
    invite link), presses **JOIN**. Both games start automatically; anyone with
-   the code can join — no LAN or shared hotspot needed.
+   the code can join.
 3. A public PeerJS broker only pairs the players (signalling); all gameplay
    traffic then flows directly peer-to-peer. STUN is on by default; for
    symmetric/CGNAT networks supply your own TURN relay via the custom ICE
