@@ -902,12 +902,22 @@ function genRocketGun(): Texture {
   const t = newTex();
   const tube: RGB = [120, 124, 132], dark: RGB = [70, 72, 80];
   rrect(t, 10, 24, 52, 36, 3, tube, 960, 6);                  // tube
-  rect(t, 10, 24, 52, 28, [156, 160, 168], 961, 4);
-  rrect(t, 10, 24, 14, 36, 2, dark, 962, 4);                   // rear cone
-  rrect(t, 48, 24, 52, 36, 2, dark, 963, 4);                   // front ring
-  rect(t, 54, 28, 58, 34, [192, 60, 52], 964, 0);              // red tip
-  rrect(t, 24, 40, 32, 52, 2, dark, 965, 5);                   // grip
-  rect(t, 34, 16, 38, 22, [192, 60, 52], 966, 0);              // sight
+  rect(t, 10, 24, 52, 27, [168, 172, 182], 961, 4);           // top highlight
+  rect(t, 10, 34, 52, 36, [52, 54, 60], 962, 3);              // bottom shade
+  rrect(t, 10, 24, 14, 36, 2, dark, 963, 4);                   // rear cone
+  rect(t, 11, 25, 13, 28, [98, 100, 108], 964, 3);            // cone highlight
+  rrect(t, 48, 24, 52, 36, 2, dark, 965, 4);                   // front ring
+  rect(t, 49, 25, 50, 35, [98, 100, 108], 966, 3);
+  rect(t, 54, 28, 58, 34, [192, 60, 52], 967, 0);              // red tip
+  rect(t, 54, 28, 58, 30, [232, 112, 92], 968, 0);             // tip highlight
+  rect(t, 18, 30, 44, 31, [96, 100, 108], 969, 2);             // panel line
+  rect(t, 22, 26, 23, 34, [88, 92, 100], 970, 2);              // band seam
+  rect(t, 40, 26, 41, 34, [88, 92, 100], 971, 2);
+  rrect(t, 24, 40, 32, 52, 2, dark, 972, 5);                   // grip
+  rect(t, 25, 42, 26, 50, [94, 96, 104], 973, 3);              // grip highlight
+  rect(t, 34, 16, 38, 22, [192, 60, 52], 974, 0);              // sight
+  rect(t, 34, 16, 38, 18, [232, 112, 92], 975, 0);
+  rect(t, 35, 19, 37, 22, [140, 44, 38], 976, 0);
   return t;
 }
 
@@ -915,11 +925,20 @@ function genPlasmaGun(): Texture {
   const t = newTex();
   const body: RGB = [96, 104, 140], dark: RGB = [60, 66, 96];
   rrect(t, 18, 20, 50, 40, 3, body, 970, 6);                   // body
-  rect(t, 18, 20, 50, 24, [130, 140, 180], 971, 4);
-  rrect(t, 50, 24, 58, 36, 2, dark, 972, 4);                   // barrel
-  rect(t, 24, 28, 42, 32, [80, 200, 255], 973, 0);             // energy line
-  rrect(t, 20, 42, 28, 54, 2, dark, 974, 5);                   // grip
-  disc(t, 56, 30, 3, [140, 225, 255], 975, 0);                 // emitter glow
+  rect(t, 18, 20, 50, 23, [140, 150, 190], 971, 4);            // top highlight
+  rect(t, 18, 38, 50, 40, [48, 52, 78], 972, 3);               // bottom shade
+  rrect(t, 50, 24, 58, 36, 2, dark, 973, 4);                   // barrel
+  rect(t, 51, 25, 57, 27, [88, 96, 132], 974, 3);              // barrel highlight
+  rect(t, 52, 28, 54, 34, [40, 44, 66], 975, 2);               // barrel groove
+  rect(t, 24, 28, 42, 32, [80, 200, 255], 976, 0);             // energy line
+  rect(t, 24, 28, 42, 29, [160, 230, 255], 977, 0);            // energy hot core
+  rect(t, 26, 24, 27, 36, dark, 978, 0);                       // coil rings
+  rect(t, 33, 24, 34, 36, dark, 979, 0);
+  rect(t, 40, 24, 41, 36, dark, 980, 0);
+  rrect(t, 20, 42, 28, 54, 2, dark, 981, 5);                   // grip
+  rect(t, 21, 44, 22, 52, [88, 96, 132], 982, 3);              // grip highlight
+  disc(t, 56, 30, 3, [140, 225, 255], 983, 0);                 // emitter glow
+  disc(t, 56, 30, 1, [220, 245, 255], 984, 0);
   return t;
 }
 
@@ -927,12 +946,21 @@ function genBFG(): Texture {
   const t = newTex();
   const shell: RGB = [84, 96, 84], dark: RGB = [52, 62, 52];
   rrect(t, 13, 16, 50, 44, 3, shell, 980, 7);                  // housing
-  rect(t, 13, 16, 50, 20, [116, 132, 116], 981, 5);
-  rrect(t, 50, 24, 58, 36, 2, dark, 982, 4);                   // muzzle
-  disc(t, 31, 30, 7, [64, 224, 80], 983, 0);                   // green core
-  disc(t, 31, 30, 4, [150, 255, 160], 984, 0);
-  rrect(t, 18, 46, 26, 56, 2, dark, 985, 5);                   // grip
-  rrect(t, 32, 46, 40, 56, 2, dark, 986, 5);
+  rect(t, 13, 16, 50, 19, [122, 138, 122], 981, 5);            // top highlight
+  rect(t, 13, 41, 50, 44, [38, 46, 38], 982, 4);               // bottom shade
+  rrect(t, 50, 24, 58, 36, 2, dark, 983, 4);                   // muzzle
+  rect(t, 51, 25, 57, 27, [76, 88, 76], 984, 3);               // muzzle highlight
+  rect(t, 46, 20, 47, 40, [64, 74, 64], 985, 2);               // panel seam
+  for (let i = 0; i < 3; i++)                                  // heat vents
+    rect(t, 16 + i * 3, 20, 17 + i * 3, 26, [58, 68, 58], 986 + i, 0);
+  disc(t, 31, 30, 8, [40, 160, 56], 990, 0);                   // core ring
+  disc(t, 31, 30, 7, [64, 224, 80], 991, 0);                   // green core
+  disc(t, 31, 30, 4, [150, 255, 160], 992, 0);
+  disc(t, 30, 29, 2, [220, 255, 230], 993, 0);                 // core hot spot
+  rrect(t, 18, 46, 26, 56, 2, dark, 994, 5);                   // grips
+  rrect(t, 32, 46, 40, 56, 2, dark, 995, 5);
+  rect(t, 19, 48, 20, 54, [78, 90, 78], 996, 3);
+  rect(t, 33, 48, 34, 54, [78, 90, 78], 997, 3);
   return t;
 }
 

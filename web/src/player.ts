@@ -20,6 +20,8 @@ export class Player {
   weaponFrame = 0; weaponTimer = 0; shootTimer = 0;
   bobPhase = 0; bobAmount = 0; moving = false;
   sprinting = false;          // last sprint flag while moving (viewmodel tilt)
+  sprintRamp = 0;             // 0..1 eased sprint wind-up (gait speed follows)
+  landT = 0;                  // >0: seconds left of the landing dip (camera sink)
   pitch = 0;               // vertical look offset in pixels (horizon shift)
   kills = 0; totalEnemies = 0;
   frags = 0; deaths = 0;   // deathmatch scoreboard (persist across respawns)
@@ -40,7 +42,7 @@ export class Player {
     this.currentWeapon = WEAPON_PISTOL; this.weaponFrame = 0;
     this.weaponTimer = 0; this.shootTimer = 0;
     this.bobPhase = 0; this.bobAmount = 0; this.moving = false;
-    this.sprinting = false;
+    this.sprinting = false; this.sprintRamp = 0; this.landT = 0;
     this.pitch = 0;
     this.jumpZ = 0; this.jumpVZ = 0; this.grounded = true;
     this.kills = 0;
@@ -130,8 +132,19 @@ export class Player {
     let ty = (sin * inputForward + cos * inputStrafe);
     const tl = Math.hypot(tx, ty);
     if (tl > 1) { tx /= tl; ty /= tl; }
-    const spd = sprint ? this.speed * 1.6 : this.speed;
-    const k = Math.min(1, (tl > 0.01 ? 10 : 8) * dt); // accel / friction rates
+    // Sprint wind-up: the fast gait eases in over ~0.25s instead of snapping,
+    // so a held Shift reads as building speed rather than a teleport.
+    const wantSprint = sprint && tl > 0.01;
+    this.sprintRamp += ((wantSprint ? 1 : 0) - this.sprintRamp) * Math.min(1, 4 * dt);
+    const spd = this.speed * (1 + 0.6 * this.sprintRamp);
+    // Accel curve: strong pull at low speed (direction changes answer
+    // instantly), easing off near top speed so momentum carries through and
+    // strafe-cuts feel like weight, not keyboard snapping.
+    const vlen0 = Math.hypot(this.vx, this.vy);
+    const rate = tl > 0.01
+      ? 14 - 6 * Math.min(1, vlen0 / Math.max(1, spd))  // 14 -> 8 near top
+      : 9;                                              // foot-brake glide
+    const k = Math.min(1, rate * dt);
     this.vx += (tx * spd - this.vx) * k;
     this.vy += (ty * spd - this.vy) * k;
     if (Math.abs(this.vx) < 0.02) this.vx = 0;
@@ -175,8 +188,15 @@ export class Player {
     if (!this.grounded) {
       this.jumpVZ -= JUMP_G * dt;
       this.jumpZ += this.jumpVZ * dt;
-      if (this.jumpZ <= 0) { this.jumpZ = 0; this.jumpVZ = 0; this.grounded = true; }
+      if (this.jumpZ <= 0) {
+        this.jumpZ = 0; this.jumpVZ = 0; this.grounded = true;
+        // Landing sink: a short camera/viewmodel dip + bob bump so the hop
+        // lands with weight instead of snapping back to ground height.
+        this.landT = 0.16;
+        this.bobAmount = Math.min(this.bobAmount + 3.5, 9);
+      }
     }
+    if (this.landT > 0) this.landT -= dt;
 
     if (this.hurtTimer > 0) this.hurtTimer -= dt;
     if (this.hitDirT > 0) this.hitDirT -= dt;

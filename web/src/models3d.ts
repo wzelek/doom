@@ -124,23 +124,43 @@ function playerArm(p: THREE.BufferGeometry[], glow: THREE.BufferGeometry[],
                    hx: number, hy: number, hz: number) {
   const sleeve: RGB = [46, 87, 48];
   const sleeveHi: RGB = [119, 178, 87];
-  const glove: RGB = [88, 73, 47];
-  const gloveHi: RGB = [123, 103, 65];
+  // olive tactical glove, DARK base: viewmodel lights run ~2.4x and ACES
+  // desaturates mid-tones toward khaki, so a light olive melts into the tan
+  // wood grips — only a dark saturated base survives the tonemap as olive
+  const glove: RGB = [22, 30, 16];
+  const gloveHi: RGB = [40, 52, 28];
+  // Sit the hand BESIDE the grip, not inside it: anchored hands hide behind
+  // the weapon body at viewmodel distance, so the palm/knuckles/fingers only
+  // read once they protrude to the visible side of the grip.
+  hx += (sx > 0 ? 0.035 : -0.035);
+  hy += 0.02;
   // elbow midway, slightly out and down for a natural bend
   const ex = (sx + hx) / 2 + (sx > 0 ? 0.05 : -0.05);
   const ey = (sy + hy) / 2 - 0.06;
   const ez = (sz + hz) / 2 + 0.04;
   limbBox(p, sx, sy, sz, ex, ey, ez, 0.11, sleeve);
   limbBox(p, ex, ey, ez, hx, hy, hz, 0.09, sleeve);
-  // lit edge stripe along the forearm
+  // lit edge stripe along the forearm + elbow pad so the bent arm catches light
   limbBox(p, ex + 0.03, ey + 0.03, ez, hx + 0.03, hy + 0.03, hz, 0.03, sleeveHi);
-  // cuff ring at the wrist
-  p.push(box(0.10, 0.05, 0.10, hx, hy + 0.02, hz, [30, 58, 32]));
-  // gloved palm + fingers wrapping the grip
-  p.push(box(0.09, 0.09, 0.09, hx, hy, hz, glove));
-  for (let i = -1; i <= 1; i++)
-    p.push(box(0.03, 0.05, 0.03, hx + i * 0.03, hy - 0.05, hz + 0.04, gloveHi));
-  p.push(box(0.03, 0.06, 0.03, hx + (sx > 0 ? -0.05 : 0.05), hy, hz + 0.02, glove)); // thumb
+  p.push(box(0.07, 0.07, 0.07, ex, ey + 0.045, ez, [30, 58, 32]));
+  // cuff ring at the wrist; no strap band across the hand top — at the
+  // top-down viewmodel angle any strap lid hides the knuckles underneath
+  p.push(box(0.09, 0.05, 0.09, hx, hy + 0.02, hz, [16, 24, 12]));
+  // Gloved hand: palm, raised back plate, four wrapped fingers with knuckle
+  // caps and an opposing thumb with a lit tip — the hand has to read as a
+  // hand at viewmodel distance, not a mitt.
+  p.push(box(0.10, 0.09, 0.10, hx, hy, hz, glove));
+  p.push(box(0.104, 0.026, 0.104, hx, hy + 0.036, hz, gloveHi));
+  for (let i = 0; i < 4; i++) {
+    const fx = hx - 0.036 + i * 0.024;
+    p.push(box(0.02, 0.06, 0.032, fx, hy - 0.055, hz + 0.045, glove));
+    // knuckle caps ride at palm-top level so they read from the top-down
+    // viewmodel camera instead of hiding under the palm overhang
+    p.push(box(0.02, 0.03, 0.02, fx, hy - 0.005, hz + 0.052, gloveHi));
+  }
+  const tx = hx + (sx > 0 ? -0.056 : 0.056);
+  p.push(box(0.028, 0.06, 0.03, tx, hy + 0.005, hz + 0.024, glove));
+  p.push(box(0.028, 0.016, 0.016, tx, hy + 0.032, hz + 0.03, gloveHi));
   void glow;
 }
 
@@ -796,7 +816,7 @@ interface WParts { body: THREE.BufferGeometry[]; glow: THREE.BufferGeometry[];
   spin?: THREE.BufferGeometry[]; }
 
 function wpnFist(): WParts {
-  const glove: RGB = [88, 73, 47], gloveHi: RGB = [123, 103, 65];
+  const glove: RGB = [58, 72, 44], gloveHi: RGB = [96, 116, 68];
   const sleeve: RGB = [46, 87, 48];
   const plate: RGB = [96, 104, 80];
   const body: THREE.BufferGeometry[] = [

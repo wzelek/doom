@@ -279,6 +279,10 @@ export class World3D {
   private wet = 0;
   private rainMode = '';
   private rainStreakTex!: THREE.CanvasTexture;
+  // Speed FOV: base vertical fov from settings + an eased sprint kick so raw
+  // speed shows up in the peripherals without ever snapping.
+  private baseVFov = 0;
+  private fovKick = 0;
   private rainPts: THREE.Points | null = null;
   private rainPos!: Float32Array;
   private rainSpd!: Float32Array;
@@ -373,6 +377,7 @@ export class World3D {
 
     // vertical FOV matching the horizontal setting at 4:3
     const vFov = 2 * Math.atan(Math.tan((settings.fov / 2) * PI / 180) * (RENDER_H / RENDER_W)) * 180 / PI;
+    this.baseVFov = vFov;
     this.camera = new THREE.PerspectiveCamera(vFov, RENDER_W / RENDER_H, 0.05, 700);
     this.camera.rotation.order = 'YXZ';
 
@@ -519,8 +524,9 @@ export class World3D {
   setFov(hFovDeg: number) {
     const vFov = 2 * Math.atan(
       Math.tan((hFovDeg / 2) * PI / 180) * (RENDER_H / RENDER_W)) * 180 / PI;
+    this.baseVFov = vFov;
     if (this.camera) {
-      this.camera.fov = vFov;
+      this.camera.fov = vFov + this.fovKick;
       this.camera.updateProjectionMatrix();
     }
   }
@@ -1538,17 +1544,21 @@ export class World3D {
     const bobX = Math.sin(p.bobPhase) * p.bobAmount * 0.015;
     const bobY = Math.abs(Math.cos(p.bobPhase)) * p.bobAmount * 0.02;
     const k = p.weaponTimer > 0 ? Math.min(1, p.weaponTimer / 0.15) : 0;
-    // held low-right and yawed so the side profile reads (classic FPS pose),
-    // far enough that perspective doesn't balloon the near end of the gun
+    // landing sink rides the viewmodel too, slightly weaker than the camera
+    const landSink = p.landT > 0
+      ? Math.sin(Math.min(1, p.landT / 0.16) * PI) * 0.03 : 0;
+    // held low-right and yawed so the side profile reads (classic FPS pose).
+    // High enough that the gloved hands stay above the HUD ammo box — the
+    // arms enter from the bottom corner, hands read on the grips.
     this.wpnRoot.position.set(
-      0.24 + bobX + this.wpnTilt * 0.03,
-      -0.30 + bobY - dip * 0.22 - this.wpnTilt * 0.06,
-      -0.9 + k * 0.05);
+      0.12 + bobX + this.wpnTilt * 0.03,
+      -0.17 + bobY - dip * 0.22 - this.wpnTilt * 0.06 - landSink,
+      -0.86 + k * 0.05);
     this.wpnRoot.rotation.set(
       0.05 + k * 0.3 + dip * 0.5 + this.wpnTilt * 0.12,
       0.15 - this.wpnTilt * 0.22,
       -this.wpnTilt * 0.14);
-    this.wpnRoot.scale.setScalar(0.85);
+    this.wpnRoot.scale.setScalar(0.95);
     // action parts: slide racks back, pump cycles, barrels spin, glow pulses
     if (wm.slide) wm.slide.position.z = k * 0.055;
     if (wm.pump) wm.pump.position.z = Math.sin(k * PI) * 0.055;
@@ -1708,7 +1718,17 @@ export class World3D {
     }
     this.camLastX = p.x;
     this.camLastY = p.y;
-    this.camera.position.set(p.x, EYE + this.camGroundY + p.jumpZ, p.y);
+    // Landing sink: a short sine dip right after touchdown sells the weight
+    // of the hop; sprint FOV kick widens the view a few degrees with speed.
+    const landDip = p.landT > 0
+      ? Math.sin(Math.min(1, p.landT / 0.16) * PI) * 0.045 : 0;
+    this.camera.position.set(p.x, EYE + this.camGroundY + p.jumpZ - landDip, p.y);
+    const wantKick = p.sprinting ? 6 : 0;
+    this.fovKick += (wantKick - this.fovKick) * Math.min(1, rdt * 5);
+    if (this.baseVFov && Math.abs(this.camera.fov - (this.baseVFov + this.fovKick)) > 0.01) {
+      this.camera.fov = this.baseVFov + this.fovKick;
+      this.camera.updateProjectionMatrix();
+    }
     this.camera.rotation.y = -p.angle * PI / 180 - PI / 2;
     // pitch is a screen-pixel horizon shift; convert to a look angle
     this.camera.rotation.x = Math.atan(p.pitch * 0.0025367);

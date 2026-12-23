@@ -208,6 +208,28 @@ ok('RES_STEPS descend within (0,1]',
     `dx=${(p.x - x0).toFixed(2)} dy=${(p.y - y0).toFixed(2)}`);
   for (let i = 0; i < 120; i++) p.update(1 / 60, 0, 0, 0);
   ok('momentum: released keys glide to a stop', Math.abs(p.vx) < 0.05 && Math.abs(p.vy) < 0.05);
+
+  // sprint wind-up: the fast gait eases in, it never snaps to full speed
+  const ps = new Player();
+  ps.reset(PLAYER_START.x, PLAYER_START.y, 0);
+  ps.update(1 / 60, 1, 0, 0, true);
+  ok('physics: sprint ramps in instead of snapping',
+    ps.sprintRamp > 0 && ps.sprintRamp < 0.2);
+  for (let i = 0; i < 60; i++) ps.update(1 / 60, 1, 0, 0, true);
+  ok('physics: sprint ramp saturates while held', ps.sprintRamp > 0.95);
+
+  // landing dip: a hop sets landT on touchdown and it decays back to zero
+  const pl = new Player();
+  pl.reset(PLAYER_START.x, PLAYER_START.y, 0);
+  pl.tryJump();
+  let landed = false;
+  for (let i = 0; i < 240; i++) {
+    pl.update(1 / 60, 0, 0, 0);
+    if (pl.grounded && pl.landT > 0) { landed = true; break; }
+  }
+  ok('physics: hop lands with a dip timer', landed);
+  for (let i = 0; i < 30; i++) pl.update(1 / 60, 0, 0, 0);
+  ok('physics: landing dip decays away', pl.landT <= 0);
 }
 
 // ---- director math (directors.ts): pace ramps, cap grows, elite buff ----

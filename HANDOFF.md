@@ -95,7 +95,7 @@ runner. Workflows: `build.yml` (typecheck, web zip, debug APK, release),
 | `src/screens.ts` | 330 | Death/victory/game-over screen drawing. |
 | `src/net.ts` | 330 | WebRTC wrapper (PeerJS broker for room codes, manual copy-paste fallback). |
 | `src/rooms.ts` | 300 | Public room directory: hand-rolled minimal MQTT 3.1.1 client over WebSocket (QoS 0 + retained), heartbeat/stale-filter, broker override. Codec is pure + unit-tested. |
-| `src/themes.ts` | 260 | Eight map identities: palette/sky/veg/hazard/grade + layout seeds (scatter, props, organic, pillars, pools, landmarks, terrain amp). Pure data + `?theme=` boot; map.ts reads it at generation time. |
+| `src/themes.ts` | 300 | Nine map identities: palette/sky/veg/hazard(+kind)/grade/tex-weathering + layout seeds (scatter, props, organic, pillars, pools, landmarks, terrain amp). Pure data + `?theme=` boot; map.ts reads it at generation time. |
 | `src/entities.ts` | 320 | `Enemy` (critter AI: sight/alarm, drift-toward-player idle, unstick fan), `RemotePlayer` glue, `Projectile`, `Pickup`, `Particle`. |
 | `src/types.ts` | 280 | Constants: `MAP_W/H=64`, `MAX_ENEMIES=60`, weapons/damage, critter stats, `TRACER_COLORS`, `RENDER_W/H` + `setRenderAspect()`. |
 | `src/combat.ts` | 260 | Hitscan/projectile combat: `hitscanFrom`, `fireWeapon`, `explodeRocket`, `applyEnemyDamage`, blast shove. |
@@ -144,13 +144,20 @@ mode), `vote`, `nova`/`novafx`, `dmkill`, `dmwin`, `gameover`, `full`,
 
 `regenerateWorld(id)` rebuilds the topology in place (WALL_MAP / PROPS /
 PROP_SOLID / LAVA_POOLS / BLOBS keep their references; rows are pushed into
-the same array), then `game.setTheme` reloads the grid facade and rebuilds
-World3D on a *fresh canvas element* — a force-lost context can't be
-re-acquired reliably (headless swiftshader refuses it), so the old canvas
-leaves the DOM. Per-theme layout knobs (seeds, scatter target, pool set,
+the same array — clearing BEFORE buildWorld, because buildBlobIndex indexes
+into BLOBS while it runs), then `game.setTheme` reloads the grid facade,
+regenerates the weathered texture canvases and rebuilds World3D on the
+*same canvas element* (dispose() does not lose the context; swapping the
+canvas element orphans the captured mouse/pointer-lock refs in main.ts).
+Per-theme layout knobs (seeds, scatter target, pool set,
 landmark count, terrain amplitude) make every identity a genuinely different
 map; briar keeps the shipped seeds so its world stays byte-identical and the
-suites keep their reference look.
+suites keep their reference look. Beyond layout each identity carries a
+`tex` weathering block (snowCap/cracks/strata/moss/wet/grain painted over
+the generated wall+floor canvases by textures.ts), a hazard `kind` that
+picks the pool surface canvas (lava/ice/tar/acid/rift/water) and a precip
+mode (rain/snow/embers/none) — the pool decals and the particle cloud are
+rebuilt per theme in scene3d.
 
 Connectivity is defended in layers: per-writer guards (scatter cut-vertex
 check, trunk ring rule, organic footprint tolerance, landmark snapshot +
@@ -182,7 +189,7 @@ depend on it.
 - 3 MP modes, up to 8 players, quick-match room codes (PeerJS broker),
   public room list (MQTT directory), per-player avatar hues + nametags
   above remote players, hold-to-fire on mouse (touch/gamepad had it).
-- 8 map identities (layout + palette + grade per theme), per-chapter world
+- 9 map identities (layout + palette + grade + tex weathering per theme), per-chapter world
   themes, MP map picker propagated via `welcome`.
 - 13 cute critter species (incl. owl/frog/red panda) that pop into blood +
   species-colored fluff on death; time-gated **elite** variant (4x HP, 1.7x
