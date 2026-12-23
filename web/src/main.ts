@@ -673,10 +673,17 @@ document.addEventListener('mousemove', (e) => {
   game.onMouseMove(e.movementX, e.movementY);
 });
 
-// Shoot: left mouse button or the fire key (Ctrl by default)
+// Shoot: left mouse button or the fire key (Ctrl by default). Held mouse =
+// held trigger: the update loop auto-fires at the weapon's rate while the
+// button stays down (mouseFiring), like touch / gamepad already do.
 document.addEventListener('mousedown', (e) => {
   if (document.pointerLockElement !== canvas) return;
-  if (e.button === 0) game.shoot();
+  if (e.button === 0) { game.mouseFiring = true; game.shoot(); }
+});
+// Clear on release even without pointer lock: a lock drop mid-hold must not
+// leave the trigger stuck (pointerlockchange / blur clear it as a backstop).
+document.addEventListener('mouseup', (e) => {
+  if (e.button === 0) game.mouseFiring = false;
 });
 
 window.addEventListener('keydown', (e) => {
@@ -768,6 +775,7 @@ document.addEventListener('pointerlockchange', () => {
   } else {
     const lost = hadPointerLock;
     hadPointerLock = false;
+    game.mouseFiring = false; // lock lost mid-hold: never leave the trigger stuck
     if (lost && !game.isPaused) game.togglePause();
   }
 });
@@ -775,6 +783,7 @@ document.addEventListener('pointerlockchange', () => {
 // Auto-pause and drop stuck keys when the tab/window loses focus
 const autoPause = () => {
   keys.clear();
+  game.mouseFiring = false; // tab switch mid-hold: drop the trigger too
   if (game.started && !game.isPaused && !game.deathScreen && !game.victoryScreen) {
     game.togglePause();
   }

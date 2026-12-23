@@ -111,6 +111,10 @@ export class Game {
   gameTime = 0;
   hitMarker = 0;     // crosshair flashes when an enemy is hit
   shakeTimer = 0;    // screen shake
+  // Held mouse button (PC): the update loop keeps calling shoot() at the
+  // weapon's fire rate, so the chaingun sings instead of clicking once per
+  // shot. Same rule touch.firing / pad.fire already follow.
+  mouseFiring = false;
   ambientTimer = 0;  // ambient audio mix tick (2 Hz)
   private moteTimer = 0; // sunlit dust-mote spawner
   weatherWanted = -1; // last weather target pushed to the 3D world (-1 = none yet)
@@ -1491,8 +1495,10 @@ export class Game {
     // through) living mobs — push overlapping pairs apart
     this.collideWithEnemies();
 
-    // Held FIRE button auto-fires at the weapon's fire rate
-    if (touch.enabled && touch.firing) this.shoot();
+    // Held trigger auto-fires at the weapon's fire rate: touch FIRE button,
+    // gamepad RT and the held mouse button all feed shoot() every frame and
+    // the shootTimer gate spaces the shots.
+    if ((touch.enabled && touch.firing) || this.mouseFiring) this.shoot();
 
     if (this.mpActive && !this.mpHost) {
       // MP client: the host owns enemies, projectiles and pickup state.
