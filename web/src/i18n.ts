@@ -62,6 +62,7 @@ const DICT: Record<string, [string, string]> = {
   'theme.tropical': ['TROPICAL', 'TROPIKALNA'],
   'theme.cosmic': ['COSMIC', 'KOSMICZNA'],
   'theme.industrial': ['INDUSTRIAL', 'PRZEMYSŁOWA'],
+  'theme.water': ['WATER', 'WODNA'],
   'rl.title': ['PUBLIC ROOMS:', 'PUBLICZNE POKOJE:'],
   'rl.empty': ['NO PUBLIC ROOMS RIGHT NOW — CREATE ONE!', 'BRAK POKOI — UTWÓR SWÓJ!'],
   'rl.note': [

@@ -677,6 +677,9 @@ export class Game {
   setTheme(id: ThemeId) {
     if (!THEME_IDS.includes(id) || id === activeThemeId()) return;
     regenerateWorld(id);
+    // per-theme weathering canvases: stone must read as snowed basalt /
+    // sandstone strata, not tinted stone — regenerate before the rebuild
+    generateAllTextures();
     this.map.load(WALL_MAP);
     this.world?.dispose();
     // Rebuild on the SAME canvas element: dispose() frees GPU resources but

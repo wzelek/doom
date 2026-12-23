@@ -995,8 +995,8 @@ ok('RES_STEPS descend within (0,1]',
 
 // ---- world themes: eight unique map identities -------------------------------
 {
-  ok('themes: eight unique ids',
-    THEME_IDS.length === 8 && new Set(THEME_IDS).size === 8);
+  ok('themes: every identity has a unique id',
+    THEME_IDS.length === 9 && new Set(THEME_IDS).size === 9);
   let bad = '';
   for (const id of THEME_IDS) {
     const th = THEMES[id];

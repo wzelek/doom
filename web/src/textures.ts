@@ -12,6 +12,7 @@ import {
   TEX_WALL_BASE, TEX_ENEMY_BASE, TEX_PICKUP_BASE, TEX_PROJ_BASE, TEX_FLOOR_BASE,
   TEX_FLOOR_MIP1, TEX_FLOOR_MIP2, TEX_PLAYER_BASE,
 } from './types.js';
+import { activeTheme, type WorldTheme } from './themes.js';
 
 export type Texture = Uint32Array;
 
@@ -135,6 +136,107 @@ function emboss(t: Texture, k: number): void {
 // ---- wall textures ---------------------------------------------------------
 
 // 1. Stone (gray speckled noise with broad tonal drift)
+// Per-theme weathering post-pass: snow caps, crack veins, sediment strata,
+// moss patches, wet sheen and film grain painted straight onto the generated
+// pixels. This is what turns "stone" into snowed basalt or sandstone strata
+// instead of a hue shift over the same canvas.
+function surfaceWeather(t: Uint32Array, p: WorldTheme['tex']): void {
+  const S = TEX_SIZE;
+  const cl = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : v) | 0;
+  const get = (i: number) => {
+    const c = t[i];
+    return [c & 255, (c >> 8) & 255, (c >> 16) & 255, (c >>> 24) & 255];
+  };
+  const set = (i: number, r: number, g: number, b: number, a: number) => {
+    t[i] = ((a << 24) | (b << 16) | (g << 8) | r) >>> 0;
+  };
+  if (p.strata > 0) {
+    for (let y = 0; y < S; y++) {
+      const f = 1 + (Math.sin(y * 0.45) + Math.sin(y * 0.13 + 2)) * 0.06 * p.strata;
+      for (let x = 0; x < S; x++) {
+        const i = y * S + x;
+        const [r, g, b, a] = get(i);
+        set(i, cl(r * f), cl(g * f), cl(b * f), a);
+      }
+    }
+  }
+  if (p.wet > 0) {
+    for (let y = Math.floor(S * 0.55); y < S; y++) {
+      const k = p.wet * 0.35 * ((y / S - 0.55) / 0.45);
+      for (let x = 0; x < S; x++) {
+        const i = y * S + x;
+        const [r, g, b, a] = get(i);
+        set(i, cl(r * (1 - k)), cl(g * (1 - k * 0.8)), cl(b * (1 - k * 0.5)), a);
+      }
+    }
+  }
+  if (p.snowCap > 0) {
+    const capH = Math.max(1, S * 0.4 * p.snowCap);
+    for (let y = 0; y < capH; y++) {
+      const k = p.snowCap * (1 - y / capH) * 0.85;
+      for (let x = 0; x < S; x++) {
+        const i = y * S + x;
+        const [r, g, b, a] = get(i);
+        set(i, cl(r + (255 - r) * k), cl(g + (255 - g) * k), cl(b + (255 - b) * k), a);
+      }
+    }
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++)
+        if (hash(x, y, 91) > 1 - p.snowCap * 0.22) {
+          const i = y * S + x;
+          const [r, g, b, a] = get(i);
+          set(i, cl(r + (250 - r) * 0.6), cl(g + (250 - g) * 0.6),
+            cl(b + (255 - b) * 0.6), a);
+        }
+  }
+  if (p.moss > 0) {
+    let seed = 0x51ed;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    for (let patch = 0; patch < 7; patch++) {
+      const cx = rnd() * S, cy = rnd() * S, r = 2 + rnd() * 4;
+      for (let y = Math.max(0, (cy - r) | 0); y < Math.min(S, cy + r); y++)
+        for (let x = Math.max(0, (cx - r) | 0); x < Math.min(S, cx + r); x++) {
+          const d = Math.hypot(x - cx, y - cy);
+          if (d > r) continue;
+          const k = p.moss * 0.7 * (1 - d / r);
+          const i = y * S + x;
+          const [rr, gg, bb, aa] = get(i);
+          set(i, cl(rr + (74 - rr) * k), cl(gg + (124 - gg) * k),
+            cl(bb + (52 - bb) * k), aa);
+        }
+    }
+  }
+  if (p.cracks > 0) {
+    let seed = 0x1234;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    const n = Math.round(p.cracks * 7);
+    for (let c = 0; c < n; c++) {
+      let x = rnd() * S, y = rnd() * S;
+      let ang = rnd() * Math.PI * 2;
+      const steps = 4 + Math.floor(rnd() * 6);
+      for (let st = 0; st < steps; st++) {
+        const xi = x | 0, yi = y | 0;
+        if (xi >= 0 && yi >= 0 && xi < S && yi < S) {
+          const i = yi * S + xi;
+          const [r, g, b, a] = get(i);
+          set(i, cl(r * 0.55), cl(g * 0.55), cl(b * 0.55), a);
+        }
+        ang += (rnd() - 0.5) * 1.6;
+        x += Math.cos(ang); y += Math.sin(ang);
+      }
+    }
+  }
+  if (p.grain > 0) {
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        const i = y * S + x;
+        const [r, g, b, a] = get(i);
+        const n = (hash(x, y, 7) - 0.5) * p.grain * 30;
+        set(i, cl(r + n), cl(g + n), cl(b + n), a);
+      }
+  }
+}
+
 function genStone(): Texture {
   const t = newTex();
   for (let ly = 0; ly < TEX_LOGICAL; ly++)
@@ -946,6 +1048,10 @@ export function generateAllTextures() {
   gTextures[TEX_WALL_BASE + 14] = genHedge();
   // HD relief pass: chiselled bevel on every wall block
   for (let i = 0; i < 15; i++) emboss(gTextures[TEX_WALL_BASE + i], 0.3);
+  // theme weathering on the stone-ish surfaces (doors/bars/log stay clean)
+  const weather = activeTheme().tex;
+  for (const i of [0, 1, 3, 4, 7, 8, 11, 12, 13])
+    surfaceWeather(gTextures[TEX_WALL_BASE + i], weather);
 
   // Enemies: 2 walk frames each (idle uses frame 0)
   for (let i = 0; i < NUM_SPRITE_TYPES; i++) {
@@ -981,6 +1087,7 @@ export function generateAllTextures() {
   // Floor
   const grass = genGrass();
   emboss(grass, 0.15); // lighter touch: survives the floor bake's 2x downscale
+  surfaceWeather(grass, weather);
   gTextures[TEX_FLOOR_BASE] = grass;
   // Distance-filtered mips: box-averaged grass so far rows stop shimmering
   gTextures[TEX_FLOOR_MIP1] = makeGrassMip(grass, 8);

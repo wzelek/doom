@@ -277,6 +277,8 @@ export class World3D {
   // lightning. `wet` fades 0..1 toward the target so rain never pops in.
   private weather = 0;
   private wet = 0;
+  private rainMode = '';
+  private rainStreakTex!: THREE.CanvasTexture;
   private rainPts: THREE.Points | null = null;
   private rainPos!: Float32Array;
   private rainSpd!: Float32Array;
@@ -674,11 +676,89 @@ export class World3D {
     this.buildLavaLights();
   }
 
+  // Pool surface per hazard kind: lava keeps the shipped molten canvas;
+  // water / ice / tar / acid / rift get their own painted surfaces, so the
+  // same walkable-decal mechanic reads as a different environment.
+  private poolCanvas(): HTMLCanvasElement {
+    const kind = activeTheme().hazard.kind;
+    if (kind === 'lava') return texCanvas(gTextures[TEX_WALL_BASE + 10]);
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 128;
+    const c = cv.getContext('2d')!;
+    const base: Record<string, [number, number, number]> = {
+      water: [46, 116, 178], ice: [168, 214, 236], tar: [26, 22, 20],
+      acid: [86, 158, 62], rift: [64, 28, 110],
+    };
+    const [r, g, b] = base[kind] ?? base.water;
+    c.fillStyle = `rgb(${r},${g},${b})`;
+    c.fillRect(0, 0, 128, 128);
+    let seed = 0xbeef;
+    const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+    if (kind === 'water') {
+      for (let y = 0; y < 128; y += 4) {          // ripple bands
+        c.fillStyle = 'rgba(96,168,208,0.5)';
+        c.fillRect(0, y, 128, 2);
+        c.fillStyle = 'rgba(30,88,140,0.4)';
+        c.fillRect(0, y + 2, 128, 2);
+      }
+      for (let i = 0; i < 90; i++) {              // sparkles
+        c.fillStyle = 'rgba(255,255,255,0.5)';
+        c.fillRect((rnd() * 128) | 0, (rnd() * 128) | 0, 2, 1);
+      }
+    } else if (kind === 'ice') {
+      for (let i = 0; i < 26; i++) {              // crack veins
+        c.strokeStyle = 'rgba(90,140,170,0.55)';
+        c.beginPath();
+        let x = rnd() * 128, y = rnd() * 128;
+        c.moveTo(x, y);
+        for (let s = 0; s < 4; s++) {
+          x += (rnd() - 0.5) * 30; y += (rnd() - 0.5) * 30;
+          c.lineTo(x, y);
+        }
+        c.stroke();
+      }
+      for (let i = 0; i < 60; i++) {
+        c.fillStyle = 'rgba(255,255,255,0.35)';
+        c.fillRect((rnd() * 128) | 0, (rnd() * 128) | 0, 2, 2);
+      }
+    } else if (kind === 'tar') {
+      for (let i = 0; i < 10; i++) {              // glossy sheen streaks
+        c.strokeStyle = 'rgba(120,110,100,0.25)';
+        c.lineWidth = 2 + rnd() * 3;
+        c.beginPath();
+        const x = rnd() * 128;
+        c.moveTo(x, 0);
+        c.bezierCurveTo(x + 20, 40, x - 20, 90, x + 10, 128);
+        c.stroke();
+      }
+    } else if (kind === 'acid') {
+      for (let i = 0; i < 40; i++) {              // bubbles
+        c.strokeStyle = 'rgba(190,255,150,0.5)';
+        c.beginPath();
+        c.arc(rnd() * 128, rnd() * 128, 2 + rnd() * 6, 0, Math.PI * 2);
+        c.stroke();
+      }
+    } else {                                       // rift: swirls + star specks
+      for (let i = 0; i < 8; i++) {
+        c.strokeStyle = 'rgba(190,120,255,0.4)';
+        c.lineWidth = 1 + rnd() * 2;
+        c.beginPath();
+        c.arc(rnd() * 128, rnd() * 128, 6 + rnd() * 22, rnd() * 6, rnd() * 6 + 2);
+        c.stroke();
+      }
+      for (let i = 0; i < 70; i++) {
+        c.fillStyle = 'rgba(255,220,255,0.5)';
+        c.fillRect((rnd() * 128) | 0, (rnd() * 128) | 0, 1, 1);
+      }
+    }
+    return cv;
+  }
+
   // Ground lava: flat melt decals displaced onto the terrain, sharing one
   // animated emissive texture (render() scrolls lavaTex and pulses lavaMat).
   private buildLavaPools() {
     if (!LAVA_POOLS.length) return;
-    const tex = this.mkTex(texCanvas(gTextures[TEX_WALL_BASE + 10]), true, true, 8);
+    const tex = this.mkTex(this.poolCanvas(), true, true, 8);
     const mat = new THREE.MeshBasicMaterial({ map: tex });
     this.lavaTex = tex;
     this.lavaMat = mat;
@@ -723,8 +803,9 @@ export class World3D {
     gr.addColorStop(1, 'rgba(180,205,230,0)');
     c2.fillStyle = gr;
     c2.fillRect(11, 0, 2, 24);
+    this.rainStreakTex = new THREE.CanvasTexture(cv);
     const m = new THREE.PointsMaterial({
-      map: new THREE.CanvasTexture(cv), size: 0.16, transparent: true,
+      map: this.rainStreakTex, size: 0.16, transparent: true,
       opacity: 0, depthWrite: false, sizeAttenuation: true,
     });
     this.rainPts = new THREE.Points(g, m);
@@ -1951,18 +2032,32 @@ export class World3D {
     this.wet += (this.weather - this.wet) * Math.min(1, rdt * 0.7);
     if (this.weather === 0 && this.wet < 0.005) this.wet = 0;
     const rain = this.rainPts!;
-    rain.visible = this.wet > 0.01;
+    // precipitation follows the theme: rain streaks (storm-only), slow swaying
+    // snow, rising embers, or nothing at all
+    const mode = activeTheme().precip;
+    const rm = rain.material as THREE.PointsMaterial;
+    if (this.rainMode !== mode) {
+      this.rainMode = mode;
+      rm.map = mode === 'rain' ? this.rainStreakTex : dotTexture();
+      rm.size = mode === 'rain' ? 0.16 : mode === 'snow' ? 0.13 : 0.1;
+      if (mode === 'snow') rm.color.setRGB(1, 1, 1);
+      else if (mode === 'embers') rm.color.setRGB(1, 0.55, 0.25);
+      else rm.color.setRGB(0.82, 0.87, 0.95);
+      rm.needsUpdate = true;
+    }
+    rain.visible = mode !== 'none' && (mode === 'rain' ? this.wet > 0.01 : true);
     if (rain.visible) {
       const pos = this.rainPos;
       const cx = this.camera.position.x, cy = this.camera.position.y;
       const cz = this.camera.position.z;
       const hb = this.RAIN_BOX / 2;
+      const fall = mode === 'snow' ? 0.12 : mode === 'embers' ? -0.1 : 1;
       for (let i = 0; i < this.RAIN_N; i++) {
         const j = i * 3;
-        pos[j + 1] -= this.rainSpd[i] * rdt;
-        pos[j] += 1.2 * rdt; // slight wind drift
-        if (pos[j + 1] < cy - this.RAIN_H / 2) {
-          pos[j + 1] += this.RAIN_H;
+        pos[j + 1] -= this.rainSpd[i] * fall * rdt;
+        pos[j] += (mode === 'snow' ? Math.sin(time * 1.7 + i) * 0.5 : 1.2) * rdt;
+        if (pos[j + 1] < cy - this.RAIN_H / 2 || pos[j + 1] > cy + this.RAIN_H / 2) {
+          pos[j + 1] = pos[j + 1] < cy ? cy + this.RAIN_H / 2 : cy - this.RAIN_H / 2;
           pos[j] = cx + (Math.random() - 0.5) * this.RAIN_BOX;
           pos[j + 2] = cz + (Math.random() - 0.5) * this.RAIN_BOX;
         }
@@ -1972,7 +2067,7 @@ export class World3D {
         else if (cz - pos[j + 2] > hb) pos[j + 2] += this.RAIN_BOX;
       }
       (rain.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
-      (rain.material as THREE.PointsMaterial).opacity = 0.7 * this.wet;
+      rm.opacity = mode === 'rain' ? 0.7 * this.wet : mode === 'snow' ? 0.85 : 0.8;
       // storm grading on top of the day/night baseline
       const f = this.scene.fog as THREE.Fog;
       f.color.lerp(STORM_GRAY, 0.5 * this.wet);
