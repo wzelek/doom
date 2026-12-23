@@ -29,7 +29,7 @@ import { WALL_MAP, PROPS, terrainH, LAVA_POOLS } from './map.js';
 import { gTextures } from './textures.js';
 import { settings, QUALITY_LOW, QUALITY_MED } from './settings.js';
 import {
-  CharRig, buildCritter, buildMarine, getCritterGeo,
+  CharRig, buildCritter, buildMarine, getCritterGeo, avatarHue,
   makePickup, makeProjectile, buildWeapon, WeaponModel, pulsePickupGlow,
 } from './models3d.js';
 // Pixel-font painter shared with the HUD canvas — nametags bake the same
@@ -314,6 +314,8 @@ export class World3D {
   private enemyHadPrev: Uint8Array = new Uint8Array(0);
   private enemyDieT: Float32Array = new Float32Array(0); // death anim start (-1 = alive)
   private remoteRigs: CharRig[] = [];
+  // nickname each remote slot's rig was last rebuilt for (avatar hue)
+  private remoteKeys: string[] = [];
   private pickupModels: THREE.Mesh[] = [];
   private pickupType: Int16Array = new Int16Array(0);
   private projModels: THREE.Mesh[] = [];
@@ -1247,6 +1249,24 @@ export class World3D {
   }
 
   // Health bar canvas redraw (only when the fill width actually changes)
+  // Swap a remote slot's rig for one in this player's avatar hue. Geometry
+  // carries the palette as vertex colours (the material stays free for the
+  // hit-flash tint), so uniqueness means rebuilding — done only when a slot
+  // changes hands, never per frame.
+  private rebuildRemoteRig(i: number, hue: number) {
+    const old = this.remoteRigs[i];
+    if (!old) return;
+    this.scene.remove(old.group);
+    old.body.geometry.dispose();
+    old.legL.geometry.dispose();
+    old.legR.geometry.dispose();
+    old.mat.dispose();
+    const rig = buildMarine(hue);
+    rig.group.rotation.order = 'YXZ';
+    this.scene.add(rig.group);
+    this.remoteRigs[i] = rig;
+  }
+
   private drawBar(bar: HpBar, frac: number) {
     const q = Math.max(2, Math.round(frac * 64));
     if (q === bar.last) return;
@@ -1680,6 +1700,12 @@ export class World3D {
     let tagUsed = 0;
     for (let i = 0; i < remotes.length && i < this.remoteRigs.length; i++) {
       const r = remotes[i];
+      // slot changes hands (or first sighting): rebuild in this player's hue
+      const nk = r.name ?? '';
+      if (nk && this.remoteKeys[i] !== nk) {
+        this.remoteKeys[i] = nk;
+        this.rebuildRemoteRig(i, avatarHue(nk));
+      }
       const rig = this.remoteRigs[i];
       rig.group.visible = true;
       rig.group.rotation.y = Math.atan2(

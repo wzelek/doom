@@ -8,6 +8,7 @@ import { RENDER_W, RENDER_H, MODE_DM, FRAG_LIMIT,
   ENTITY_DYING } from './types.js';
 import { CHAPTERS, chTitleKey, chGoalKey, goalTarget } from './story.js';
 import { t } from './i18n.js';
+import { avatarNum } from './models3d.js';
 
 // i18n keys for the deathmatch round-vote row (mode names)
 const MODE_KEY = ['mode.coop', 'mode.survival', 'mode.dm'];
@@ -282,10 +283,13 @@ export function drawPlayerList(g: Game, r: Renderer) {
     y += 7 * u + 4;
   };
   const self = g.player;
-  row(g.myName, dm ? self.frags + 'f' : Math.max(0, Math.round(self.health)), 0xff40e0e0);
+  // roster tints match each player's 3D avatar hue, so name <-> body map at
+  // a glance; dead stays grey in DM regardless of hue
+  row(g.myName, dm ? self.frags + 'f' : Math.max(0, Math.round(self.health)),
+    avatarNum(g.myName));
   for (const rm of g.remotes)
     row(rm.name, dm ? rm.frags + 'f' : Math.max(0, Math.round(rm.hp)),
-      rm.alive ? 0xffe0c080 : 0xffb0b0b0);
+      rm.alive ? avatarNum(rm.name) : 0xffb0b0b0);
 }
 
 // Full-screen scoreboard while Tab is held: everyone in the room, sorted by

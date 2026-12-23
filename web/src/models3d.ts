@@ -469,12 +469,41 @@ function buildCritterGeo(type: number) {
   return { body: bodyGeo, legL: lg, legR: rg };
 }
 
-export function buildMarine(): CharRig {
-  const armor: RGB = [46, 96, 176];
-  const armorHi: RGB = [96, 156, 226];
-  const armorLo: RGB = [28, 62, 122];
-  const pants: RGB = [40, 48, 66];
-  const pantsHi: RGB = [58, 68, 92];
+// ---- per-player avatar palette ---------------------------------------------
+// Every nickname maps to a stable armor hue, so each player reads as a
+// distinct marine at a glance instead of a clone of the same blue rig. The
+// hash is case-insensitive and identical on every peer, so the same name
+// wears the same colours everywhere; `hue === undefined` keeps the classic
+// blue for rigs that stand in for no one in particular.
+export function avatarHue(name: string): number {
+  let h = 7;
+  for (const ch of name.toUpperCase())
+    h = (h * 31 + (ch.codePointAt(0) ?? 0)) % 360;
+  return h;
+}
+
+function hsl(h: number, s: number, l: number): RGB {
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12;
+    return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return [f(0), f(8), f(4)];
+}
+
+// Roster/scoreboard tint matching the 3D armor: same hue, brighter. Packed
+// like the HUD palette (css() reads r from the low byte, so b<<16|g<<8|r).
+export function avatarNum(name: string): number {
+  const [r, g, b] = hsl(avatarHue(name), 0.55, 0.62);
+  return 0xff000000 | (b << 16) | (g << 8) | r;
+}
+
+export function buildMarine(hue?: number): CharRig {
+  const armor: RGB = hue === undefined ? [46, 96, 176] : hsl(hue, 0.45, 0.42);
+  const armorHi: RGB = hue === undefined ? [96, 156, 226] : hsl(hue, 0.55, 0.62);
+  const armorLo: RGB = hue === undefined ? [28, 62, 122] : hsl(hue, 0.5, 0.28);
+  const pants: RGB = hue === undefined ? [40, 48, 66] : hsl(hue, 0.18, 0.21);
+  const pantsHi: RGB = hue === undefined ? [58, 68, 92] : hsl(hue, 0.18, 0.31);
   const skin: RGB = [232, 196, 168];
   const steel: RGB = [120, 128, 140];
   const steelHi: RGB = [168, 176, 188];
