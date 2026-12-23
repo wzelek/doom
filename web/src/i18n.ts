@@ -12,18 +12,6 @@ export const LANG_KEY = 'doomcraft:lang';
 const DICT: Record<string, [string, string]> = {
   // ---- main menu ----
   'tagline': ['Chunky pixels. Big guns.', 'Kanciaste piksele. Duże działa.'],
-  'help.move': ['Move / strafe', 'Ruch / skok boczny'],
-  'help.look': ['Look around', 'Rozglądanie'],
-  'help.shoot': ['Shoot', 'Strzał'],
-  'help.weapon': ['Select weapon', 'Wybór broni'],
-  'help.menu': ['Menu / end game (ESC)', 'Menu / koniec gry (ESC)'],
-  'help.fs': ['Fullscreen / scoreboard', 'Pełny ekran / wyniki'],
-  'help.nova': ['Nova blast (5 diamonds)', 'Nowa fala (5 diamentów)'],
-  'help.joy': ['Virtual joystick — move', 'Wirtualna gałka — ruch'],
-  'help.drag': ['Drag — look around', 'Przeciąganie — rozglądanie'],
-  'help.fire': ['Shoot (hold = auto)', 'Strzał (trzymanie = auto)'],
-  'help.jump': ['Jump — hop low masses', 'Skok — przeskocz niskie bryły'],
-  'help.wpn': ['Weapon / menu', 'Broń / menu'],
   'btn.campaign': ['▶ CAMPAIGN', '▶ KAMPANIA'],
   'btn.solo': ['▶ SINGLE PLAYER', '▶ SOLO'],
   'btn.mp': ['▶ MULTIPLAYER', '▶ WIELOOSOBOWA'],
@@ -95,6 +83,7 @@ const DICT: Record<string, [string, string]> = {
   'set.off': ['OFF', 'WYŁĄCZONY'],
   'set.keys': ['KEY BINDINGS (click a button, then press a key):',
     'PRZYPISANIA (kliknij przycisk, wciśnij klawisz):'],
+
   'msg.wavein': ['INCOMING', 'NADCHODZI'],
   'msg.waveclear': ['CLEARED', 'OCZYSZCZONA'],
   'msg.health': ['+25 HEALTH', '+25 ZDROWIA'],

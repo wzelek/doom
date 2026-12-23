@@ -158,35 +158,6 @@
       margin: 4px 0 18px;
     }
     #overlay p { font-size: 16px; color: #e6dcc0; margin: 4px 0; }
-    .controls { margin: 0 auto; max-width: 480px; }
-    .controls .row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 14px;
-      margin: 2px 0;
-      padding: 4px 8px;
-      font-size: 13px;
-      color: #edf1d8;
-      text-shadow: 1px 1px 0 #1b120a;
-      background: rgba(16, 32, 17, 0.48);
-      border: 2px solid rgba(27, 18, 10, 0.72);
-      border-left: 4px solid #6fae3f;
-    }
-    .keys { display: flex; gap: 4px; flex-shrink: 0; }
-    kbd {
-      display: inline-block;
-      min-width: 20px;
-      padding: 1px 6px;
-      font: bold 11px/1.5 "Courier New", monospace;
-      color: #2f1d0e;
-      text-align: center;
-      background: var(--parchment);
-      border: 2px solid #21150b;
-      border-bottom: 4px solid #8a6a3e;
-      border-radius: 0;
-      box-shadow: 2px 2px 0 #13200f;
-    }
     #overlay .start {
       font-size: 22px;
       letter-spacing: 4px;
@@ -365,8 +336,6 @@
     }
     @media (max-width: 560px) {
       .menu { padding: 20px 14px 14px; }
-      .controls .row { font-size: 11px; }
-      kbd { font-size: 9px; padding: 0 4px; }
       .mpbtn { font-size: 13px; padding: 8px 12px; }
       .mpbtn.mode { font-size: 11px; padding: 6px 9px; }
       #overlay .start { font-size: 17px; letter-spacing: 2px; }
@@ -378,8 +347,6 @@
       .menu { padding: 12px 16px 10px; max-width: 600px; }
       #overlay h1 { font-size: clamp(24px, 7vh, 42px); letter-spacing: 5px; margin-bottom: 0; }
       #overlay .tagline { margin-bottom: 8px; font-size: 9px; letter-spacing: 2px; }
-      .controls .row { padding: 2px 6px; font-size: 10px; margin: 1px 0; }
-      kbd { font-size: 9px; padding: 0 4px; border-bottom-width: 2px; }
       .mp-buttons { margin: 8px 0 2px; gap: 6px; }
       .mpbtn { font-size: 11px; padding: 6px 10px; border-width: 2px; border-bottom-width: 4px; }
       .mpbtn.mode { font-size: 10px; padding: 4px 8px; }
@@ -398,9 +365,6 @@
     /* --- touch controls (shown on touch devices via body.touch) --- */
     #touch-ui { display: none; }
     body.touch.playing #touch-ui { display: block; }
-    body.touch .desktop-help, body.touch .desktop-start { display: none; }
-    .touch-help, .touch-start { display: none; }
-    body.touch .touch-help, body.touch .touch-start { display: block; }
 
     #joy-base {
       position: fixed;
@@ -506,24 +470,6 @@
     <div class="menu">
       <h1>DOOMCRAFT</h1>
       <p class="tagline" data-i18n="tagline">Chunky pixels. Big guns.</p>
-      <div class="controls desktop-help">
-        <div class="row"><span class="keys"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span><span data-i18n="help.move">Move / strafe</span></div>
-        <div class="row"><span class="keys"><kbd>Mouse</kbd><kbd>◀</kbd><kbd>▶</kbd></span><span data-i18n="help.look">Look around</span></div>
-        <div class="row"><span class="keys"><kbd>Click</kbd><kbd>Ctrl</kbd></span><span data-i18n="help.shoot">Shoot</span></div>
-        <div class="row"><span class="keys"><kbd>Space</kbd></span><span data-i18n="help.jump">Jump — hop low masses</span></div>
-        <div class="row"><span class="keys"><kbd>1</kbd><kbd>…</kbd><kbd>7</kbd></span><span data-i18n="help.weapon">Select weapon</span></div>
-        <div class="row"><span class="keys"><kbd>P</kbd><kbd>ESC</kbd></span><span data-i18n="help.menu">Menu / end game (ESC)</span></div>
-        <div class="row"><span class="keys"><kbd>F</kbd><kbd>Tab</kbd></span><span data-i18n="help.fs">Fullscreen / scoreboard</span></div>
-        <div class="row"><span class="keys"><kbd>X</kbd></span><span data-i18n="help.nova">Nova blast (5 diamonds)</span></div>
-      </div>
-      <div class="controls touch-help">
-        <div class="row"><span class="keys"><kbd>Left half</kbd></span><span data-i18n="help.joy">Virtual joystick — move</span></div>
-        <div class="row"><span class="keys"><kbd>Right half</kbd></span><span data-i18n="help.drag">Drag — look around</span></div>
-        <div class="row"><span class="keys"><kbd>FIRE</kbd></span><span data-i18n="help.fire">Shoot (hold = auto)</span></div>
-        <div class="row"><span class="keys"><kbd>JUMP</kbd></span><span data-i18n="help.jump">Jump — hop low masses</span></div>
-        <div class="row"><span class="keys"><kbd>WPN</kbd><kbd>MENU</kbd></span><span data-i18n="help.wpn">Weapon / menu</span></div>
-        <div class="row"><span class="keys"><kbd>NVA</kbd></span><span data-i18n="help.nova">Nova blast (5 diamonds)</span></div>
-      </div>
       <div id="view-main">
         <div class="mp-buttons">
           <button id="btn-campaign" class="mpbtn primary" data-i18n="btn.campaign">▶ CAMPAIGN</button>
@@ -643,6 +589,9 @@
       <div class="mp-buttons">
         <button id="btn-settings-reset" class="mpbtn small" data-i18n="set.reset">RESET DEFAULTS</button>
       </div>
+      <!-- no controls overview here on purpose: the KEY BINDINGS list above
+           already shows every key, and the gamepad footnote below covers pads;
+           touch buttons label themselves on screen. -->
       <p class="foot" style="text-align:center" data-i18n="set.padfoot">Gamepad (standard layout): sticks move/look, RT fire, LT sprint, LB/RB weapon, X nova, A confirm, Start menu, Back scoreboard.</p>
     </div>
   </div>
