@@ -7,7 +7,7 @@
 import type { Game } from './game.js';
 import {
   ENTITY_DYING, ENTITY_DEAD, ENTITY_WALKING, ENEMY_FENNEC, ENEMY_REDPANDA,
-  ENEMY_OWL, ENEMY_PANDA, MAX_ENEMIES,
+  ENEMY_OWL, ENEMY_PANDA, ENEMY_BUNNY, ENEMY_FROG, MAX_ENEMIES,
   BOSS_TRAIT_CHARGER, BOSS_TRAIT_SUMMONER, BOSS_TRAIT_QUAKER,
 } from './types.js';
 import {
@@ -61,6 +61,11 @@ export const CHAPTERS: StoryChapter[] = [
     ],
     goals: [
       { kind: 'survive', amount: 45, label: 'HOLD THE FORTRESS' },
+      {
+        kind: 'boss', label: 'SLAY THE FROST HERALD', bossName: 'FROST HERALD',
+        bossType: ENEMY_BUNNY, bossHp: 800, bossDmg: 22, bossSpeed: 2.1,
+        bossTrait: BOSS_TRAIT_CHARGER,
+      },
     ],
     outro: [
       'GATE SEALED.',
@@ -80,6 +85,11 @@ export const CHAPTERS: StoryChapter[] = [
       { kind: 'reach', point: 1, label: 'REACH BEACON ALPHA' },
       { kind: 'reach', point: 2, label: 'REACH BEACON BETA' },
       { kind: 'reach', point: 3, label: 'REACH BEACON GAMMA' },
+      {
+        kind: 'boss', label: 'BREAK THE PERMAFROST HEART', bossName: 'PERMAFROST',
+        bossType: ENEMY_FROG, bossHp: 850, bossDmg: 24, bossSpeed: 1.9,
+        bossTrait: BOSS_TRAIT_QUAKER,
+      },
     ],
     outro: [
       'LOGS DECRYPTED.',

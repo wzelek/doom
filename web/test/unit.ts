@@ -349,7 +349,7 @@ ok('RES_STEPS descend within (0,1]',
   ok('story: seven chapters with intro, goals and outro',
     CHAPTERS.length === 7 && CHAPTERS.every(c =>
       c.intro.length > 0 && c.goals.length > 0 && c.outro.length > 0));
-  ok('story: five named bosses across the chapters', bosses.length === 5 &&
+  ok('story: seven named bosses across the chapters', bosses.length === 7 &&
     bosses.every(b => !!b.bossName && (b.bossHp ?? 0) >= 800));
 
   // mock localStorage for progress persistence checks
